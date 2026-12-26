@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 410" role="img" aria-label="bloodtools measured benchmarks on Apple Silicon macOS (Blood 0.0.23)">
+  <rect width="780" height="410" rx="14" fill="#FAFBFD" stroke="#D8DEE6"/>
+  <text x="26" y="34" fill="#141416" font-family="ui-sans-serif, -apple-system, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Measured on Apple Silicon macOS · Blood 0.0.23 release binaries</text>
+  <text x="26" y="54" fill="#57606A" font-family="ui-sans-serif, -apple-system, Helvetica, Arial, sans-serif" font-size="12">All numbers measured live against real multi-thousand-file repos and 4.24 GB of agent transcripts.</text>
+
+  <!-- Panel 1: btest Seatbelt -->
+  <rect x="24" y="72" width="356" height="96" rx="10" fill="#FFFFFF" stroke="#D8DEE6"/>
+  <text x="40" y="95" fill="#141416" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="700">btest · 850 real macOS Seatbelt checks</text>
+  <text x="40" y="119" fill="#57606A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">sandbox-exec + py3</text>
+  <rect x="172" y="109" width="142" height="12" rx="4" fill="#D0D7DE"/>
+  <text x="320" y="119" fill="#24292F" font-family="ui-monospace, Menlo, monospace" font-size="11">26.67 s</text>
+  <text x="40" y="143" fill="#D3122A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">btest sandbox_pool</text>
+  <rect x="172" y="133" width="6" height="12" rx="3" fill="#E51732"/>
+  <text x="186" y="143" fill="#141416" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700">0.11 s (240x / 581x)</text>
+  <text x="40" y="160" fill="#57606A" font-family="ui-sans-serif, sans-serif" font-size="10.5">850/850 exact kernel EPERM parity · 0 python3 spawned</text>
+
+  <!-- Panel 2: bcomp pack -->
+  <rect x="400" y="72" width="356" height="96" rx="10" fill="#FFFFFF" stroke="#D8DEE6"/>
+  <text x="416" y="95" fill="#141416" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="700">bcomp · Context &amp; shell token cut (14d)</text>
+  <text x="416" y="119" fill="#57606A" font-family="ui-monospace, Menlo, monospace" font-size="11">raw files (pack)</text>
+  <rect x="540" y="109" width="148" height="12" rx="4" fill="#D0D7DE"/>
+  <text x="694" y="119" fill="#24292F" font-family="ui-monospace, Menlo, monospace" font-size="11">108.7k</text>
+  <text x="416" y="143" fill="#D3122A" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700">bcomp pack (10.8ms)</text>
+  <rect x="540" y="133" width="7" height="12" rx="3" fill="#E51732"/>
+  <text x="555" y="143" fill="#141416" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700">3.98k tok (-96.3%)</text>
+  <text x="416" y="160" fill="#57606A" font-family="ui-sans-serif, sans-serif" font-size="10.5">1.48B ctx tok saved (14d) · 0.087 ms median · 0 cache busts</text>
+
+  <!-- Panel 3: bbrain -->
+  <rect x="24" y="182" width="356" height="96" rx="10" fill="#FFFFFF" stroke="#D8DEE6"/>
+  <text x="40" y="205" fill="#141416" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="700">bbrain · 83,093 items offline (11,978 commits)</text>
+  <text x="40" y="229" fill="#57606A" font-family="ui-monospace, Menlo, monospace" font-size="11">online dupe check</text>
+  <rect x="172" y="219" width="142" height="12" rx="4" fill="#D0D7DE"/>
+  <text x="320" y="229" fill="#24292F" font-family="ui-monospace, Menlo, monospace" font-size="11">~2000ms</text>
+  <text x="40" y="253" fill="#D3122A" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700">bbrain dupes/query</text>
+  <rect x="172" y="243" width="6" height="12" rx="3" fill="#E51732"/>
+  <text x="186" y="253" fill="#141416" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700">3.46 / 3.97 ms</text>
+  <text x="40" y="270" fill="#57606A" font-family="ui-sans-serif, sans-serif" font-size="10.5">1.13 ms git refresh · 11 MB RAM · 8/8 torture PASS · 0 net</text>
+
+  <!-- Panel 4: bdiff-live -->
+  <rect x="400" y="182" width="356" height="96" rx="10" fill="#FFFFFF" stroke="#D8DEE6"/>
+  <text x="416" y="205" fill="#141416" font-family="ui-sans-serif, -apple-system, sans-serif" font-size="13" font-weight="700">bdiff-live · 16-worktree live collision watch</text>
+  <text x="416" y="229" fill="#57606A" font-family="ui-monospace, Menlo, monospace" font-size="11">target budget</text>
+  <rect x="540" y="219" width="148" height="12" rx="4" fill="#D0D7DE"/>
+  <text x="694" y="229" fill="#24292F" font-family="ui-monospace, Menlo, monospace" font-size="11">20.0 ms</text>
+  <text x="416" y="253" fill="#D3122A" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700">bdiff-live watch</text>
+  <rect x="540" y="243" width="6" height="12" rx="3" fill="#E51732"/>
+  <text x="555" y="253" fill="#141416" font-family="ui-monospace, Menlo, monospace" font-size="11" font-weight="700">0.19 ms (12 MB RAM)</text>
+  <text x="416" y="270" fill="#57606A" font-family="ui-sans-serif, sans-serif" font-size="10.5">0.05 ms clear · silent on half-saved syntax · 0 secret leaks</text>
+
+  <!-- Panel 5: bsynth -->
+  <rect x="24" y="292" width="234" height="96" rx="10" fill="#FFFFFF" stroke="#D8DEE6"/>
+  <text x="38" y="315" fill="#141416" font-family="ui-sans-serif, sans-serif" font-size="13" font-weight="700">bsynth · Chaos prover</text>
+  <text x="38" y="344" fill="#D3122A" font-family="ui-monospace, Menlo, monospace" font-size="20" font-weight="700">1.05M/sec</text>
+  <text x="38" y="364" fill="#24292F" font-family="ui-sans-serif, sans-serif" font-size="11">2.06 MB RAM · 2–4 step proofs</text>
+  <text x="38" y="380" fill="#57606A" font-family="ui-sans-serif, sans-serif" font-size="10.5">397k LOC scanned in 784 ms</text>
+
+  <!-- Panel 6: bmerge -->
+  <rect x="273" y="292" width="234" height="96" rx="10" fill="#FFFFFF" stroke="#D8DEE6"/>
+  <text x="287" y="315" fill="#141416" font-family="ui-sans-serif, sans-serif" font-size="13" font-weight="700">bmerge · Batch train</text>
+  <text x="287" y="344" fill="#D3122A" font-family="ui-monospace, Menlo, monospace" font-size="20" font-weight="700">8 -> 1 gate</text>
+  <text x="287" y="364" fill="#24292F" font-family="ui-sans-serif, sans-serif" font-size="11">47 ms fold · 2.41x parallel bisect</text>
+  <text x="287" y="380" fill="#57606A" font-family="ui-sans-serif, sans-serif" font-size="10.5">Pinpoints single &amp; pairwise bugs</text>
+
+  <!-- Panel 7: broute -->
+  <rect x="522" y="292" width="234" height="96" rx="10" fill="#FFFFFF" stroke="#D8DEE6"/>
+  <text x="536" y="315" fill="#141416" font-family="ui-sans-serif, sans-serif" font-size="13" font-weight="700">broute · Model router</text>
+  <text x="536" y="344" fill="#D3122A" font-family="ui-monospace, Menlo, monospace" font-size="20" font-weight="700">5–17 µs</text>
+  <text x="536" y="364" fill="#24292F" font-family="ui-sans-serif, sans-serif" font-size="11">736 MB/s mine · 11.1 MB RAM</text>
+  <text x="536" y="380" fill="#57606A" font-family="ui-sans-serif, sans-serif" font-size="10.5">Qualification-first + spin killer</text>
+</svg>
