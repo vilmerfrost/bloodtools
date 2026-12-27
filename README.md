@@ -3,9 +3,9 @@
   <img src="logo/wordmark-light.svg" alt="bloodtools" height="56">
 </picture>
 
-A zero-UI suite of **8** native [Blood](https://blood-lang.org) (`0.0.23+`) systems tools built for high-parallelism AI coding agents — replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, and cold SSH shells with sub-millisecond native binaries.
+A zero-UI suite of **8** native [Blood](https://blood-lang.org) (`0.0.25+`) systems tools built for high-parallelism AI coding agents — replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, and cold SSH shells with sub-millisecond native binaries.
 
-Every tool lives in its own standalone repository, compiles in ~0.2s, runs offline with tiny RAM (`2–27 MB`), ships with adversarial torture suites (`84/84` checks passing across the suite), exposes a thin stdio MCP server where applicable, and includes an instant `B*_OFF=1` escape hatch.
+Every tool lives in its own standalone repository, compiles in ~0.2s, is verified green on **both macOS `arm64` and Linux `x86_64`**, runs offline with tiny RAM (`2–27 MB`), ships with adversarial torture suites (`84/84` checks passing across the suite), exposes a thin stdio MCP server where applicable, and includes an instant `B*_OFF=1` escape hatch.
 
 ## The Suite (8 Tools)
 
@@ -14,7 +14,7 @@ Every tool lives in its own standalone repository, compiles in ~0.2s, runs offli
 | **`btest`** | [vilmerfrost/btest](https://github.com/vilmerfrost/btest) | Cold `python3` + `sandbox-exec` test storms | **Stage 1–3 complete:** **`22,494`** real outcomes verified across `1,271` modules (**`0`** false greens) · **`240x`–`581x`** native macOS Seatbelt pool · **`141.6x`** warm AST cache (`114 ms` / `26 MB`) · **Stage 2 `bpy`** pure-Blood Python VM (`67` real modules / `402` tests, `libpython_loaded=false`, `9 MB` RSS) · **Stage 3 `bpy-aot`** **`13.4x–24.1x`** native ARM64 speedup (`7 MB` RSS), **`--chaos`** (`time.sleep(5)` in **`0.17 ms`**, `1,000` crash futures in `26 ms`), & **`btest watch`** (`22.6 ms` live re-check -> `0 ms` hit) · `50/50` mutations · `12/12` torture PASS |
 | **`bcomp`** | [vilmerfrost/bcomp](https://github.com/vilmerfrost/bcomp) | Noisy shell/MCP dumps, full-file reads & Turn-0 wallpaper | **`1.28 GB/s`** 5-provider auditor (Antigravity, Claude, Codex, Muse, Droid) · **`99.87M`** raw / **`4.35B`** context tokens saved over 14d at **`56.9 µs`** (`0` cache busts) · **`-96.3%`** task capsules (`10.8 ms`) · **`-77.0%`** `turn0-export` · `mcp`/`search`/`snapshot` compressors · `12/12` torture PASS |
 | **`bbrain`** | [vilmerfrost/bbrain](https://github.com/vilmerfrost/bbrain) | Slow online dupe hints & repeated rebuilds | Searches the **Linux kernel (`1,001,463` items, `35M` LOC, `11.49M` postings) in `3.19 ms` (`12.16 MB` RAM)** & **VS Code (`174,335` commits) in `5.91 ms`** (`1.12 ms` git refresh) · offline `pkg/blas` hybrid semantic search · `Done != Live` (reverts, re-lands, flags) · `0.95 ms` under 600-process WAL storm (`0` lock errors) · `0.35 ms` MCP · `14/14` torture PASS |
-| **`bsynth`** | [vilmerfrost/bsynth](https://github.com/vilmerfrost/bsynth) | Single-timeline tests missing crash/lock/TOCTOU races | **`1,053,689` chaos timelines/sec** (`2.1 MB` RAM) · scans **VS Code (`3.10M` LOC) in `624 ms` (`26.8 MB` RAM)** & CPython (`406k` LOC) in `255 ms` across Python/TS/Blood/Go/Rust/SQLite · **`0.04 ms` (`40 µs`)** MCP `check_file` · `--sarif` 2.1.0 · E2E `nightwatch` verified live with `50k/50k` chaos + real unit tests · `10/10` torture PASS |
+| **`bsynth`** | [vilmerfrost/bsynth](https://github.com/vilmerfrost/bsynth) | Single-timeline tests missing crash/lock/TOCTOU races | **`1.05M–2.41M` chaos timelines/sec** (`2–4 MB` RAM) · scans **VS Code (`3.10M` LOC) in `624 ms` (`26.8 MB` RAM)** & CPython (`406k` LOC) in `255 ms` across **8 ecosystems** (Python, TS, Blood, Go, Rust, SQLite, GitHub Actions, Vue, Azure Bicep — `800k` chaos timelines `0` violations) · **`0.04 ms` (`40 µs`)** MCP `check_file` · `--sarif` 2.1.0 · E2E `nightwatch` verified live with `50k/50k` chaos + real unit tests · `10/10` torture PASS |
 | **`bdiff-live`** | [vilmerfrost/bdiff-live](https://github.com/vilmerfrost/bdiff-live) | Late merge-train surprises across parallel worktrees | **`0.12 ms`** (`119 µs`) `claim-check` · **`0.19 ms`** live cross-lane signature/flag/schema watch across 16 worktrees (`12 MB` RAM) · survived **`24,567` concurrent live reads** (`57–96 µs`, `0` crashes, `0` ghosts) · `29 µs` MCP · `8/8` torture PASS · `0` secret leaks |
 | **`bmerge`** | [vilmerfrost/bmerge](https://github.com/vilmerfrost/bmerge) | Serial one-by-one merge queues | Folds **8 clean branches in `47 ms` -> `1` gate run** · **`2.41x`** parallel bisect (`--jobs 4`) · atomic **`315 ms`** CAS `apply` & **`40 ms`** `rollback` · 16-branch mixed chaos (clean + conflict + 2 poisons + pairwise) · `6/6` CAS-race & binary/symlink torture PASS |
 | **`broute`** | [vilmerfrost/broute](https://github.com/vilmerfrost/broute) | Guesswork model routing, 429 walls & spinning agents | **`644 MB/s`** multi-account fleet miner (`5.61 GB` / `5,932` files in **`13.1 MB` RAM**) · **`14–56 µs`** live-quota account-shift-first routing across Claude/Codex/Antigravity/Droid/Muse · **`0`** superseded models ever picked · incremental `pread` spin watcher & MCP |
@@ -22,7 +22,7 @@ Every tool lives in its own standalone repository, compiles in ~0.2s, runs offli
 
 ## Live Benchmarks
 
-Measured on Apple Silicon macOS with Blood `0.0.23` release binaries against real multi-million-line repositories (`torvalds/linux`, `microsoft/vscode`, `python/cpython`, `celery/celery`, and a 1,271-module production Python monorepo) and `8.46 GB` of local multi-provider agent transcripts.
+Measured on Apple Silicon macOS `arm64` and Linux `x86_64` with Blood `0.0.25` release binaries against real multi-million-line repositories (`torvalds/linux`, `microsoft/vscode`, `python/cpython`, `celery/celery`, and a 1,271-module production Python monorepo) and `8.46 GB` of local multi-provider agent transcripts.
 
 <!-- picture -->
 <picture>
@@ -46,7 +46,7 @@ Measured on Apple Silicon macOS with Blood `0.0.23` release binaries against rea
 
 ## Install All 8 Tools (macOS & Linux)
 
-Requires [Blood `0.0.23+`](https://blood-lang.org) (`blood` on `PATH`) and `git` (plus a C compiler for `btest` and `bssh`'s tiny POSIX shims).
+Requires [Blood `0.0.25+`](https://blood-lang.org) (`blood` on `PATH`) and `git` (plus a C compiler for `btest` and `bssh`'s tiny POSIX shims).
 
 ```sh
 git clone https://github.com/vilmerfrost/bloodtools.git
