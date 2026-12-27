@@ -3,7 +3,7 @@ set -euo pipefail
 
 PREFIX="${PREFIX:-$HOME/.local/bin}"
 SRC_DIR="${SRC_DIR:-$HOME/.local/share/bloodtools}"
-ALL_TOOLS=(btest bcomp bbrain bdiff-live bmerge bsynth broute bssh)
+ALL_TOOLS=(btest bcomp bbrain bdiff-live bmerge bsynth broute bssh bview)
 
 if [ "$#" -gt 0 ]; then
   TOOLS=("$@")
