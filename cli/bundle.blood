@@ -1,0 +1,605 @@
+namespace bloodtools
+
+pub const STREAM_CHUNK: u64 = 262_144u64
+pub const MAX_MANIFEST_BYTES: u64 = 1_048_576u64
+
+@derive(Eq, Show)
+pub struct BundleEntry {
+    pub name: str,
+    pub offset: u64,
+    pub size: u64,
+    pub sha256_hex: str,
+}
+
+@derive(Eq, Show)
+pub struct BundleManifest {
+    pub manifest_offset: u64,
+    pub base_size: u64,
+    pub entries: Vec<BundleEntry>,
+}
+
+pub struct PackSummary {
+    pub out_path: str,
+    pub base_size: u64,
+    pub total_size: u64,
+    pub entries: Vec<BundleEntry>,
+}
+
+pub struct VerifyRow {
+    pub name: str,
+    pub size: u64,
+    pub expected_sha256: str,
+    pub actual_sha256: str,
+    pub ok: bool,
+}
+
+pub struct UnpackRow {
+    pub name: str,
+    pub dest_path: str,
+    pub size: u64,
+    pub sha256_hex: str,
+}
+
+pub fn hex_encode(bytes: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(bytes.len() * 2u64)
+    let i: u64 = 0u64
+    while i < bytes.len() {
+        let b = bytes[i]
+        out.push_byte(std.enc.hex_digit_lower((b >> 4u8).to_u64()))
+        out.push_byte(std.enc.hex_digit_lower((b & 15u8).to_u64()))
+        i = i + 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn is_valid_sha256_hex(s: str) -> bool {
+    if s.len() != 64u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < 64u64 {
+        let c = s.byte(i)
+        let is_digit = c >= 48u8 && c <= 57u8
+        let is_hex = c >= 97u8 && c <= 102u8
+        if !is_digit && !is_hex {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn encode_trailer(manifest_offset: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(TRAILER_LEN)
+    out.push_str(BUNDLE_MAGIC)
+    out.push_u64_le(manifest_offset)
+    out
+}
+
+pub fn decode_trailer(raw: [u8]) -> Option<u64> {
+    if raw.len() != TRAILER_LEN {
+        return .None
+    }
+    let magic = std.bytes.of_str(BUNDLE_MAGIC)
+    let i: u64 = 0u64
+    while i < 8u64 {
+        if raw[i] != magic[i] {
+            return .None
+        }
+        i = i + 1u64
+    }
+    let r = std.bytes.Reader.new(raw[8u64..16u64])
+    r.u64_le()
+}
+
+pub fn encode_manifest(entries: Vec<BundleEntry>) -> str {
+    let out = std.bytes.Bytes.with_capacity(entries.len() * 96u64)
+    for e in entries {
+        out.push_str(e.name)
+        out.push_byte(9u8)
+        out.push_u64(e.offset)
+        out.push_byte(9u8)
+        out.push_u64(e.size)
+        out.push_byte(9u8)
+        out.push_str(e.sha256_hex)
+        out.push_byte(10u8)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn parse_u64_field(raw: str, label: str) -> u64 fails { CliError } {
+    try {
+        std.num.parse_u64(raw)?
+    } catch {
+        std.Malformed { .. } => fail CliError.BundleInvalid { detail: "invalid ${label} '${raw}' in bundle manifest" },
+        std.Overflow { .. } => fail CliError.BundleInvalid { detail: "overflow in ${label} '${raw}' in bundle manifest" },
+    }
+}
+
+pub fn decode_manifest(text: str, manifest_offset: u64) -> BundleManifest fails { CliError } {
+    let entries: Vec<BundleEntry> = []
+    let min_offset: u64 = manifest_offset
+    let lines = text.lines()
+    for line in lines {
+        let trimmed = line.trim()
+        if trimmed.is_empty() {
+            continue
+        }
+        let parts = trimmed.split("\t")
+        if parts.len() != 4u64 {
+            fail CliError.BundleInvalid { detail: "malformed manifest line (expected 4 tab-separated fields)" }
+        }
+        let name = parts[0].clone()
+        if !is_valid_tool_name(name) {
+            fail CliError.BundleInvalid { detail: "invalid tool name '${name}' in bundle manifest" }
+        }
+        let offset = parse_u64_field(parts[1], "offset")?
+        let size = parse_u64_field(parts[2], "size")?
+        let sha = parts[3].clone()
+        if !is_valid_sha256_hex(sha) {
+            fail CliError.BundleInvalid { detail: "invalid sha256 '${sha}' for '${name}'" }
+        }
+        if offset > manifest_offset || size > manifest_offset - offset {
+            fail CliError.BundleInvalid { detail: "out-of-bounds range for '${name}'" }
+        }
+        if offset < min_offset {
+            min_offset = offset
+        }
+        entries.push(BundleEntry { name, offset, size, sha256_hex: sha })
+    }
+    BundleManifest {
+        manifest_offset,
+        base_size: min_offset,
+        entries,
+    }
+}
+
+priv fn read_exact_range_fd(fd: std.os.Fd, offset: u64, len: u64) -> std.bytes.Bytes needs { std.sys.Fs } fails { CliError } {
+    let out = std.bytes.Bytes.with_capacity(len)
+    let pos: u64 = offset
+    let rem: u64 = len
+    while rem > 0u64 {
+        let want = if rem > STREAM_CHUNK { STREAM_CHUNK } else { rem }
+        let n = try {
+            std.sys.Fs.read_at(fd, pos, want, mut out)?
+        } catch {
+            e => fail CliError.IoFailed { detail: "read_at failed: ${e.kind.message()}" },
+        }
+        if n == 0u64 {
+            fail CliError.BundleInvalid { detail: "unexpected EOF reading bundle range" }
+        }
+        pos = pos + n
+        rem = rem - n
+    }
+    out
+}
+
+priv fn read_bundle_manifest_fd(fd: std.os.Fd, path: str) -> Option<BundleManifest> needs { std.sys.Fs } fails { CliError } {
+    let fsize = try {
+        std.sys.Fs.size(fd)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot stat '${path}': ${e.kind.message()}" },
+    }
+    if fsize < TRAILER_LEN {
+        return .None
+    }
+    let trailer = read_exact_range_fd(fd, fsize - TRAILER_LEN, TRAILER_LEN)?
+    let manifest_offset = match decode_trailer(trailer.view_of()) {
+        .Some(off) => off,
+        .None => return .None,
+    }
+    let trailer_start = fsize - TRAILER_LEN
+    if manifest_offset > trailer_start {
+        fail CliError.BundleInvalid { detail: "bundle manifest offset past EOF" }
+    }
+    let mlen = trailer_start - manifest_offset
+    if mlen > MAX_MANIFEST_BYTES {
+        fail CliError.BundleInvalid { detail: "bundle manifest exceeds 1 MiB limit" }
+    }
+    let mbytes = read_exact_range_fd(fd, manifest_offset, mlen)?
+    let mtext = try {
+        mbytes.to_str()?
+    } catch {
+        std.Malformed { .. } => fail CliError.BundleInvalid { detail: "bundle manifest is not valid UTF-8" },
+    }
+    .Some(decode_manifest(mtext, manifest_offset)?)
+}
+
+pub fn read_bundle_manifest(path: str) -> Option<BundleManifest> needs { std.sys.Fs } fails { CliError } {
+    let fd = try {
+        std.sys.Fs.open(path, .Read)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot open '${path}': ${e.kind.message()}" },
+    }
+    let res: Result<Option<BundleManifest>, CliError> = try {
+        read_bundle_manifest_fd(fd, path)?
+    }
+    std.sys.Fs.close_quiet(move fd)
+    res?
+}
+
+pub fn find_bundle_entry(manifest: BundleManifest, name: str) -> Option<BundleEntry> {
+    for e in manifest.entries {
+        if e.name == name {
+            return .Some(BundleEntry {
+                name: e.name.clone(),
+                offset: e.offset,
+                size: e.size,
+                sha256_hex: e.sha256_hex.clone(),
+            })
+        }
+    }
+    .None
+}
+
+priv fn stream_copy_and_hash_range(
+    src_fd: std.os.Fd,
+    offset: u64,
+    len: u64,
+    dst_fd: std.os.Fd,
+    mut hasher: std.crypto.Sha256,
+) -> u64 needs { std.sys.Fs } fails { CliError } {
+    let chunk = std.bytes.Bytes.with_capacity(STREAM_CHUNK)
+    let pos: u64 = offset
+    let rem: u64 = len
+    let copied: u64 = 0u64
+    while rem > 0u64 {
+        chunk.clear()
+        let want = if rem > STREAM_CHUNK { STREAM_CHUNK } else { rem }
+        let n = try {
+            std.sys.Fs.read_at(src_fd, pos, want, mut chunk)?
+        } catch {
+            e => fail CliError.IoFailed { detail: "read_at failed: ${e.kind.message()}" },
+        }
+        if n == 0u64 {
+            fail CliError.BundleInvalid { detail: "unexpected EOF during stream copy" }
+        }
+        hasher.update(chunk.view_of())
+        try {
+            std.sys.Fs.write_all(dst_fd, chunk.view_of())?
+        } catch {
+            e => fail CliError.IoFailed { detail: "write failed: ${e.kind.message()}" },
+        }
+        pos = pos + n
+        rem = rem - n
+        copied = copied + n
+    }
+    copied
+}
+
+priv fn stream_hash_range(src_fd: std.os.Fd, offset: u64, len: u64) -> str needs { std.sys.Fs } fails { CliError } {
+    let chunk = std.bytes.Bytes.with_capacity(STREAM_CHUNK)
+    let hasher = std.crypto.Sha256.new()
+    let pos: u64 = offset
+    let rem: u64 = len
+    while rem > 0u64 {
+        chunk.clear()
+        let want = if rem > STREAM_CHUNK { STREAM_CHUNK } else { rem }
+        let n = try {
+            std.sys.Fs.read_at(src_fd, pos, want, mut chunk)?
+        } catch {
+            e => fail CliError.IoFailed { detail: "read_at failed: ${e.kind.message()}" },
+        }
+        if n == 0u64 {
+            fail CliError.BundleInvalid { detail: "unexpected EOF during SHA-256 verification" }
+        }
+        hasher.update(chunk.view_of())
+        pos = pos + n
+        rem = rem - n
+    }
+    let digest = hasher.finish()
+    hex_encode(digest)
+}
+
+priv fn copy_file_into_fd(src_path: str, dst_fd: std.os.Fd) -> (u64, str) needs { std.sys.Fs } fails { CliError } {
+    let src_fd = try {
+        std.sys.Fs.open(src_path, .Read)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot open '${src_path}': ${e.kind.message()}" },
+    }
+    let res: Result<(u64, str), CliError> = try {
+        let fsize = try {
+            std.sys.Fs.size(src_fd)?
+        } catch {
+            e => fail CliError.IoFailed { detail: "cannot stat '${src_path}': ${e.kind.message()}" },
+        }
+        let hasher = std.crypto.Sha256.new()
+        let copied = stream_copy_and_hash_range(src_fd, 0u64, fsize, dst_fd, mut hasher)?
+        let digest = hasher.finish()
+        (copied, hex_encode(digest))
+    }
+    std.sys.Fs.close_quiet(move src_fd)
+    res?
+}
+
+priv fn copy_prefix_into_fd(src_path: str, len: u64, dst_fd: std.os.Fd) -> u64 needs { std.sys.Fs } fails { CliError } {
+    let src_fd = try {
+        std.sys.Fs.open(src_path, .Read)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot open '${src_path}': ${e.kind.message()}" },
+    }
+    let res: Result<u64, CliError> = try {
+        let hasher = std.crypto.Sha256.new()
+        stream_copy_and_hash_range(src_fd, 0u64, len, dst_fd, mut hasher)?
+    }
+    std.sys.Fs.close_quiet(move src_fd)
+    res?
+}
+
+priv fn open_temp_executable(dest_path: str) -> (str, std.os.Fd) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let tmp_path = "${dest_path}.tmp.${std.sys.Process.pid()}.${std.sys.Clock.now()}"
+    let tmp_os = std.path.OsPath.from_str(tmp_path)
+    let fd = try {
+        std.sys.Fs.open_mode_os(tmp_os, .CreateNew, 0o755u32)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot create temp file '${tmp_path}': ${e.kind.message()}" },
+    }
+    (tmp_path, move fd)
+}
+
+priv fn finalize_temp_executable(tmp_path: str, dest_path: str, move fd: std.os.Fd) needs { std.sys.Fs } fails { CliError } {
+    let mode_res: Result<(), std.sys.IoError> = try {
+        std.sys.set_file_mode(fd, 0o755u32)?
+    }
+    let close_res: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.close(move fd)?
+    }
+    if mode_res is .Err(e) {
+        let _rm = try { std.sys.Fs.remove(tmp_path)? }
+        fail CliError.IoFailed { detail: "chmod 0755 failed for '${dest_path}': ${e.kind.message()}" }
+    }
+    if close_res is .Err(e) {
+        let _rm = try { std.sys.Fs.remove(tmp_path)? }
+        fail CliError.IoFailed { detail: "close failed for '${dest_path}': ${e.kind.message()}" }
+    }
+    let tmp_os = std.path.OsPath.from_str(tmp_path)
+    let dst_os = std.path.OsPath.from_str(dest_path)
+    try {
+        std.sys.Fs.rename_os(tmp_os, dst_os)?
+    } catch {
+        e => {
+            let _rm = try { std.sys.Fs.remove(tmp_path)? }
+            fail CliError.IoFailed { detail: "atomic rename to '${dest_path}' failed: ${e.kind.message()}" }
+        },
+    }
+}
+
+pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let self_stat = try {
+        std.sys.Fs.stat(self_bin)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot stat base binary '${self_bin}': ${e.kind.message()}" },
+    }
+    let base_len = match read_bundle_manifest(self_bin)? {
+        .Some(m) => m.base_size,
+        .None => self_stat.len,
+    }
+    let parent_res: Result<str, std.NotFound> = try { std.path.parent(out_path)? }
+    if parent_res is .Ok(p) {
+        if !p.is_empty() {
+            let _mk = try { std.sys.Fs.make_dir_all(p)? }
+        }
+    }
+    let (tmp_path, dst_fd) = open_temp_executable(out_path)?
+    let entries: Vec<BundleEntry> = []
+    let cursor: u64 = 0u64
+    let write_res: Result<u64, CliError> = try {
+        let base_written = copy_prefix_into_fd(self_bin, base_len, dst_fd)?
+        cursor = base_written
+        let known = all_known_tools()
+        for t in known {
+            let cand = std.path.join(bin_dir, t.name)
+            let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(cand)? }
+            if st_res is .Ok(st) {
+                if st.kind == .File && st.len > 0u64 {
+                    let entry_off = cursor
+                    let (sz, sha) = copy_file_into_fd(cand, dst_fd)?
+                    cursor = cursor + sz
+                    entries.push(BundleEntry {
+                        name: t.name.clone(),
+                        offset: entry_off,
+                        size: sz,
+                        sha256_hex: sha,
+                    })
+                }
+            }
+        }
+        if entries.is_empty() {
+            fail CliError.NotFound { detail: "no known bloodtools binaries found in '${bin_dir}'" }
+        }
+        let manifest_offset = cursor
+        let manifest_text = encode_manifest(entries)
+        let manifest_bytes = std.bytes.of_str(manifest_text)
+        try {
+            std.sys.Fs.write_all(dst_fd, manifest_bytes.view_of())?
+        } catch {
+            e => fail CliError.IoFailed { detail: "failed writing manifest: ${e.kind.message()}" },
+        }
+        cursor = cursor + manifest_bytes.len()
+        let trailer = encode_trailer(manifest_offset)
+        try {
+            std.sys.Fs.write_all(dst_fd, trailer.view_of())?
+        } catch {
+            e => fail CliError.IoFailed { detail: "failed writing trailer: ${e.kind.message()}" },
+        }
+        cursor + trailer.len()
+    }
+    let total_size = match move write_res {
+        .Ok(sz) => sz,
+        .Err(err) => {
+            std.sys.Fs.close_quiet(move dst_fd)
+            let _rm = try { std.sys.Fs.remove(tmp_path)? }
+            fail err
+        },
+    }
+    finalize_temp_executable(tmp_path, out_path, move dst_fd)?
+    PackSummary {
+        out_path: out_path.clone(),
+        base_size: base_len,
+        total_size,
+        entries,
+    }
+}
+
+pub fn verify_bundle(bundle_path: str) -> Vec<VerifyRow> needs { std.sys.Fs } fails { CliError } {
+    let manifest = match read_bundle_manifest(bundle_path)? {
+        .Some(m) => m,
+        .None => fail CliError.BundleInvalid { detail: "'${bundle_path}' is not a packed bloodtools bundle (missing BLDTLS01 trailer)" },
+    }
+    let fd = try {
+        std.sys.Fs.open(bundle_path, .Read)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot open '${bundle_path}': ${e.kind.message()}" },
+    }
+    let res: Result<Vec<VerifyRow>, CliError> = try {
+        let rows: Vec<VerifyRow> = Vec.with_capacity(manifest.entries.len())
+        for e in manifest.entries {
+            let actual = stream_hash_range(fd, e.offset, e.size)?
+            let ok = actual == e.sha256_hex
+            rows.push(VerifyRow {
+                name: e.name.clone(),
+                size: e.size,
+                expected_sha256: e.sha256_hex.clone(),
+                actual_sha256: actual,
+                ok,
+            })
+        }
+        rows
+    }
+    std.sys.Fs.close_quiet(move fd)
+    res?
+}
+
+priv fn extract_entry_from_src_fd(
+    src_fd: std.os.Fd,
+    entry: BundleEntry,
+    dest_path: str,
+) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let (tmp_path, dst_fd) = open_temp_executable(dest_path)?
+    let copy_res: Result<str, CliError> = try {
+        let hasher = std.crypto.Sha256.new()
+        let _copied = stream_copy_and_hash_range(src_fd, entry.offset, entry.size, dst_fd, mut hasher)?
+        let digest = hasher.finish()
+        hex_encode(digest)
+    }
+    let actual_sha = match move copy_res {
+        .Ok(s) => s,
+        .Err(err) => {
+            std.sys.Fs.close_quiet(move dst_fd)
+            let _rm = try { std.sys.Fs.remove(tmp_path)? }
+            fail err
+        },
+    }
+    if actual_sha != entry.sha256_hex {
+        std.sys.Fs.close_quiet(move dst_fd)
+        let _rm = try { std.sys.Fs.remove(tmp_path)? }
+        fail CliError.HashMismatch {
+            tool: entry.name.clone(),
+            expected: entry.sha256_hex.clone(),
+            actual: actual_sha,
+        }
+    }
+    finalize_temp_executable(tmp_path, dest_path, move dst_fd)?
+}
+
+pub fn extract_bundle_entry(
+    bundle_path: str,
+    entry: BundleEntry,
+    dest_path: str,
+) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let parent_res: Result<str, std.NotFound> = try { std.path.parent(dest_path)? }
+    if parent_res is .Ok(p) {
+        if !p.is_empty() {
+            try {
+                std.sys.Fs.make_dir_all(p)?
+            } catch {
+                e => fail CliError.IoFailed { detail: "cannot create directory '${p}': ${e.kind.message()}" },
+            }
+        }
+    }
+    let src_fd = try {
+        std.sys.Fs.open(bundle_path, .Read)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot open '${bundle_path}': ${e.kind.message()}" },
+    }
+    let res: Result<(), CliError> = try {
+        extract_entry_from_src_fd(src_fd, entry, dest_path)?
+    }
+    std.sys.Fs.close_quiet(move src_fd)
+    res?
+}
+
+pub fn ensure_cached_entry(
+    bundle_path: str,
+    entry: BundleEntry,
+) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let cache_root = match std.sys.Env.var_non_empty("XDG_CACHE_HOME") {
+        .Some(v) => v,
+        .None => match std.sys.Env.var_non_empty("HOME") {
+            .Some(h) => std.path.join(h, ".cache"),
+            .None => "/tmp",
+        },
+    }
+    let bucket = std.path.join(std.path.join(cache_root, "bloodtools"), sha12_prefix(entry.sha256_hex))
+    let dest = std.path.join(bucket, entry.name)
+    let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(dest)? }
+    if st_res is .Ok(st) {
+        if st.kind == .File && st.len == entry.size {
+            return dest
+        }
+    }
+    extract_bundle_entry(bundle_path, entry, dest)?
+    dest
+}
+
+pub fn unpack_bundle(
+    bundle_path: str,
+    prefix: str,
+    create_symlinks: bool,
+) -> Vec<UnpackRow> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let manifest = match read_bundle_manifest(bundle_path)? {
+        .Some(m) => m,
+        .None => fail CliError.BundleInvalid { detail: "'${bundle_path}' is not a packed bloodtools bundle (missing BLDTLS01 trailer)" },
+    }
+    try {
+        std.sys.Fs.make_dir_all(prefix)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot create '${prefix}': ${e.kind.message()}" },
+    }
+    let bin_root = if create_symlinks {
+        let sub = std.path.join(prefix, ".bloodtools-bin")
+        try {
+            std.sys.Fs.make_dir_all(sub)?
+        } catch {
+            e => fail CliError.IoFailed { detail: "cannot create '${sub}': ${e.kind.message()}" },
+        }
+        sub
+    } else {
+        prefix.clone()
+    }
+    let rows: Vec<UnpackRow> = Vec.with_capacity(manifest.entries.len())
+    for e in manifest.entries {
+        let extract_dest = std.path.join(bin_root, e.name)
+        extract_bundle_entry(bundle_path, e, extract_dest)?
+        let final_dest = if create_symlinks {
+            let link_path = std.path.join(prefix, e.name)
+            let _rm = try { std.sys.Fs.remove(link_path)? }
+            let target = std.path.join(".bloodtools-bin", e.name)
+            try {
+                std.sys.Fs.symlink(target, link_path)?
+            } catch {
+                err => fail CliError.IoFailed { detail: "symlink '${link_path}' -> '${target}' failed: ${err.kind.message()}" },
+            }
+            link_path
+        } else {
+            extract_dest
+        }
+        rows.push(UnpackRow {
+            name: e.name.clone(),
+            dest_path: final_dest,
+            size: e.size,
+            sha256_hex: e.sha256_hex.clone(),
+        })
+    }
+    rows
+}

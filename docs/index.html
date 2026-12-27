@@ -228,7 +228,32 @@ a:focus-visible, button:focus-visible {
   background: var(--surface);
   border: 1px solid var(--rule-strong);
   border-left: 3px solid var(--crimson);
-  margin-bottom: 28px;
+  margin-bottom: 12px;
+}
+.install-variants {
+  max-width: 820px;
+  margin-bottom: 24px;
+}
+.install-variant-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.install-variant-lbl {
+  color: var(--ink-2);
+}
+.install-variant-code {
+  padding: 2px 7px;
+  background: var(--surface-2);
+  border: 1px solid var(--rule-strong);
+  color: var(--ink);
+  font-size: 12px;
+}
+.install-variant-sep {
+  color: var(--ink-muted);
 }
 .install-cmd-scroll {
   display: flex;
@@ -981,17 +1006,20 @@ a:focus-visible, button:focus-visible {
 <section class="hero-band" id="top">
 <div class="wrap hero-grid">
 <div>
-<div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>Blood 0.0.25 · Nine Standalone Tools</span></div>
+<div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>Blood 0.0.25 · Nine Standalone Tools · v0.1.0 Prebuilt</span></div>
 <h1 class="hero-title">Developer tools at <mark class="stamp">native speed</mark></h1>
-<p class="hero-sub">Nine tiny standalone apps written in Blood. Built to replace sluggish scripts, heavy browsers, and bloated test runners — for <span class="hi">humans and AI coding agents</span>.</p>
+<p class="hero-sub">Nine tiny standalone apps written in Blood. Prebuilt for macOS arm64 &amp; Linux x86_64 with zero compiler needed — built to replace sluggish scripts, heavy browsers, and bloated test runners for <span class="hi">humans and AI coding agents</span>.</p>
 <div class="install-line">
-<div class="install-cmd-scroll"><span class="install-prompt" aria-hidden="true">$</span><code class="install-cmd" id="install-cmd">curl -fsSL https://raw.githubusercontent.com/vilmerfrost/bloodtools/main/install.sh | sh</code></div>
-<button class="btn-crimson" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/vilmerfrost/bloodtools/main/install.sh | sh" aria-label="Copy install command">Copy</button>
+<div class="install-cmd-scroll"><span class="install-prompt" aria-hidden="true">$</span><code class="install-cmd" id="install-cmd">curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh</code></div>
+<button class="btn-crimson" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh" aria-label="Copy install command">Copy</button>
+</div>
+<div class="install-variants">
+<div class="install-variant-row"><span class="install-variant-lbl">1-file E2B/VPS drop-in:</span><code class="install-variant-code">--single-file</code><button class="btn-copy-inline" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file" aria-label="Copy single-file install command">Copy</button><span class="install-variant-sep" aria-hidden="true">·</span><span class="install-variant-lbl">Build from source:</span><code class="install-variant-code">--from-source</code></div>
 </div>
 <div class="hero-specs">
-<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Zero runtime freezes</span>
+<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Prebuilt &lt; 2 s install</span>
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Single-digit MB memory</span>
-<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Instant startup</span>
+<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>1-file BLDTLS01 bundle</span>
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Runs 100% offline</span>
 </div>
 </div>
@@ -1239,7 +1267,7 @@ a:focus-visible, button:focus-visible {
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>2.7 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>1.7 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
 <a class="footer-link" href="https://blood-lang.org" target="_blank" rel="noopener noreferrer">Blood Language</a>

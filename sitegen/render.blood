@@ -53,20 +53,29 @@ priv fn push_nav(mut h: std.bytes.Bytes) {
 }
 
 priv fn push_hero(mut h: std.bytes.Bytes) {
-    let install_cmd = "curl -fsSL https://raw.githubusercontent.com/vilmerfrost/bloodtools/main/install.sh | sh"
+    let install_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
+    let single_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     h.push_str("<main id=\"main\">\n<section class=\"hero-band\" id=\"top\">\n<div class=\"wrap hero-grid\">\n<div>\n")
-    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.25 · Nine Standalone Tools</span></div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.25 · Nine Standalone Tools · v0.1.0 Prebuilt</span></div>\n")
     h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
-    h.push_str("<p class=\"hero-sub\">Nine tiny standalone apps written in Blood. Built to replace sluggish scripts, heavy browsers, and bloated test runners — for <span class=\"hi\">humans and AI coding agents</span>.</p>\n")
+    h.push_str("<p class=\"hero-sub\">Nine tiny standalone apps written in Blood. Prebuilt for macOS arm64 &amp; Linux x86_64 with zero compiler needed — built to replace sluggish scripts, heavy browsers, and bloated test runners for <span class=\"hi\">humans and AI coding agents</span>.</p>\n")
     h.push_str("<div class=\"install-line\">\n")
     h.push_str("<div class=\"install-cmd-scroll\"><span class=\"install-prompt\" aria-hidden=\"true\">$</span>")
     h.push_str("<code class=\"install-cmd\" id=\"install-cmd\">${html_escape(install_cmd)}</code></div>\n")
     h.push_str("<button class=\"btn-crimson\" type=\"button\" data-copy=\"${html_escape(install_cmd)}\" aria-label=\"Copy install command\">Copy</button>\n")
     h.push_str("</div>\n")
+    h.push_str("<div class=\"install-variants\">\n")
+    h.push_str("<div class=\"install-variant-row\"><span class=\"install-variant-lbl\">1-file E2B/VPS drop-in:</span>")
+    h.push_str("<code class=\"install-variant-code\">--single-file</code>")
+    h.push_str("<button class=\"btn-copy-inline\" type=\"button\" data-copy=\"${html_escape(single_cmd)}\" aria-label=\"Copy single-file install command\">Copy</button>")
+    h.push_str("<span class=\"install-variant-sep\" aria-hidden=\"true\">·</span>")
+    h.push_str("<span class=\"install-variant-lbl\">Build from source:</span>")
+    h.push_str("<code class=\"install-variant-code\">--from-source</code>")
+    h.push_str("</div>\n</div>\n")
     h.push_str("<div class=\"hero-specs\">\n")
-    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>Zero runtime freezes</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>Prebuilt &lt; 2 s install</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>Single-digit MB memory</span>\n")
-    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>Instant startup</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>1-file BLDTLS01 bundle</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>Runs 100% offline</span>\n")
     h.push_str("</div>\n</div>\n")
     h.push_str("<div class=\"hero-art\">\n")

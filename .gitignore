@@ -3,3 +3,7 @@
 sitegen/sitegen
 sitegen/.blood
 sitegen/.blood-cache
+cli/bloodtools
+cli/.blood
+cli/.blood-cache
+

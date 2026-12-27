@@ -1,0 +1,292 @@
+namespace bloodtools
+
+pub fn usage_text() -> str {
+    "bloodtools ${VERSION} — unified pure-Blood multi-call CLI & single-file bundle\n\nUsage:\n  bloodtools [list] [--json]                              List suite tools and status\n  bloodtools <tool> [args...]                             Dispatch to a suite tool (or via symlink)\n  bloodtools doctor [--json]                              Check PATH, tool health & environment\n  bloodtools pack --bin-dir DIR --out FILE [--self PATH]  Build single-file BLDTLS01 bundle\n  bloodtools unpack [--prefix DIR] [--symlinks]           Extract & verify embedded binaries\n  bloodtools verify [--file PATH]                         Verify SHA-256 of embedded binaries\n  bloodtools install-links [--src-root DIR] [--prefix DIR] [--force]\n                                                          Symlink bloodtools + built tools into prefix\n  bloodtools mcp-config [bview|bbrain|bsynth|bcomp|bdiff-live|bssh|all]\n                                                          Print MCP server JSON config\n  bloodtools version | --version | --help                 Print version or usage\n"
+}
+
+priv fn take_flag_value(args: Vec<str>, idx: u64, flag: str) -> str fails { CliError } {
+    if idx + 1u64 >= args.len() {
+        fail CliError.InvalidArgs { detail: "missing value for ${flag}" }
+    }
+    args[idx + 1u64].clone()
+}
+
+priv fn default_prefix() -> str needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty("HOME") {
+        .Some(h) => std.path.join(std.path.join(h, ".local"), "bin"),
+        .None => "/usr/local/bin",
+    }
+}
+
+priv fn run_pack_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let bin_dir = ""
+    let out_path = ""
+    let base_self = self_path.clone()
+    let i: u64 = 1u64
+    let parsed: Result<(), CliError> = try {
+        while i < args.len() {
+            let a = args[i]
+            if a == "--bin-dir" {
+                bin_dir = take_flag_value(args, i, "--bin-dir")?
+                i = i + 2u64
+            } else if a == "--out" {
+                out_path = take_flag_value(args, i, "--out")?
+                i = i + 2u64
+            } else if a == "--self" {
+                base_self = take_flag_value(args, i, "--self")?
+                i = i + 2u64
+            } else {
+                fail CliError.InvalidArgs { detail: "unknown flag '${a}' for pack" }
+            }
+        }
+        if bin_dir.is_empty() || out_path.is_empty() {
+            fail CliError.InvalidArgs { detail: "pack requires --bin-dir <dir> and --out <file>" }
+        }
+    }
+    if parsed is .Err(err) {
+        std.sys.Stdio.eprintln("bloodtools pack error: ${err.describe()}")
+        return 2u8
+    }
+    let summary = try {
+        pack_bundle(base_self, bin_dir, out_path)?
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("bloodtools pack error: ${err.describe()}")
+            return 1u8
+        },
+    }
+    write_stdout("Packed ${summary.entries.len()} tool(s) into ${summary.out_path} (${format_size(summary.total_size)}, base ${format_size(summary.base_size)})\n")
+    for e in summary.entries {
+        write_stdout("  + ${pad_right(e.name, 12u64)} ${pad_right(format_size(e.size), 10u64)} sha256:${sha12_prefix(e.sha256_hex)}\n")
+    }
+    0u8
+}
+
+priv fn run_unpack_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let prefix = default_prefix()
+    let symlinks = false
+    let i: u64 = 1u64
+    let parsed: Result<(), CliError> = try {
+        while i < args.len() {
+            let a = args[i]
+            if a == "--prefix" {
+                prefix = take_flag_value(args, i, "--prefix")?
+                i = i + 2u64
+            } else if a == "--symlinks" {
+                symlinks = true
+                i = i + 1u64
+            } else {
+                fail CliError.InvalidArgs { detail: "unknown flag '${a}' for unpack" }
+            }
+        }
+    }
+    if parsed is .Err(err) {
+        std.sys.Stdio.eprintln("bloodtools unpack error: ${err.describe()}")
+        return 2u8
+    }
+    let rows = try {
+        unpack_bundle(self_path, prefix, symlinks)?
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("bloodtools unpack error: ${err.describe()}")
+            return 1u8
+        },
+    }
+    write_stdout("Unpacked ${rows.len()} verified tool(s) into ${prefix}\n")
+    for r in rows {
+        write_stdout("  [OK] ${pad_right(r.name, 12u64)} ${pad_right(format_size(r.size), 10u64)} ${r.dest_path}\n")
+    }
+    0u8
+}
+
+priv fn run_verify_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let target = self_path.clone()
+    let i: u64 = 1u64
+    let parsed: Result<(), CliError> = try {
+        while i < args.len() {
+            let a = args[i]
+            if a == "--file" {
+                target = take_flag_value(args, i, "--file")?
+                i = i + 2u64
+            } else {
+                fail CliError.InvalidArgs { detail: "unknown flag '${a}' for verify" }
+            }
+        }
+    }
+    if parsed is .Err(err) {
+        std.sys.Stdio.eprintln("bloodtools verify error: ${err.describe()}")
+        return 2u8
+    }
+    let rows = try {
+        verify_bundle(target)?
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("bloodtools verify error: ${err.describe()}")
+            return 1u8
+        },
+    }
+    let passed: u64 = 0u64
+    for r in rows {
+        let tag = if r.ok { "PASS" } else { "FAIL" }
+        if r.ok { passed = passed + 1u64 }
+        write_stdout("  [${tag}] ${pad_right(r.name, 12u64)} ${pad_right(format_size(r.size), 10u64)} sha256:${sha12_prefix(r.actual_sha256)}\n")
+    }
+    write_stdout("Verified ${passed}/${rows.len()} embedded tool(s) in ${target}\n")
+    if passed == rows.len() { 0u8 } else { 1u8 }
+}
+
+priv fn run_install_links_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let src_root = "."
+    let prefix = default_prefix()
+    let force = false
+    let i: u64 = 1u64
+    let parsed: Result<(), CliError> = try {
+        while i < args.len() {
+            let a = args[i]
+            if a == "--src-root" {
+                src_root = take_flag_value(args, i, "--src-root")?
+                i = i + 2u64
+            } else if a == "--prefix" {
+                prefix = take_flag_value(args, i, "--prefix")?
+                i = i + 2u64
+            } else if a == "--force" {
+                force = true
+                i = i + 1u64
+            } else {
+                fail CliError.InvalidArgs { detail: "unknown flag '${a}' for install-links" }
+            }
+        }
+    }
+    if parsed is .Err(err) {
+        std.sys.Stdio.eprintln("bloodtools install-links error: ${err.describe()}")
+        return 2u8
+    }
+    let res = try {
+        run_install_links(src_root, prefix, force, self_path)?
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("bloodtools install-links error: ${err.describe()}")
+            return 1u8
+        },
+    }
+    for line in res.lines {
+        write_stdout("${line}\n")
+    }
+    write_stdout("Summary: ${res.linked} linked, ${res.skipped} skipped, ${res.missing} missing\n")
+    0u8
+}
+
+priv fn argv0_dir_from(raw_argv0: str) -> str {
+    if !raw_argv0.contains("/") && !raw_argv0.contains("\\") {
+        return ""
+    }
+    match (try { std.path.parent(raw_argv0)? }) {
+        .Ok(d) => d,
+        .Err(_) => "",
+    }
+}
+
+pub fn run_cli(
+    raw_argv0: str,
+    args: Vec<str>,
+    self_path: str,
+) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let argv0_dir = argv0_dir_from(raw_argv0)
+    let base = parse_argv0_basename(raw_argv0)
+    if is_known_tool(base) {
+        return exec_tool(base, args, self_path, argv0_dir)
+    }
+    if args.is_empty() {
+        let out = try {
+            render_list_output(self_path, argv0_dir, false)?
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("bloodtools error: ${err.describe()}")
+                return 1u8
+            },
+        }
+        write_stdout(out)
+        return 0u8
+    }
+    let cmd = args[0]
+    if cmd == "-h" || cmd == "--help" || cmd == "help" {
+        write_stdout(usage_text())
+        return 0u8
+    }
+    if cmd == "-V" || cmd == "--version" || cmd == "version" {
+        write_stdout("bloodtools ${VERSION}\n")
+        return 0u8
+    }
+    if cmd == "list" {
+        let json_mode = args.len() > 1u64 && args[1] == "--json"
+        let out = try {
+            render_list_output(self_path, argv0_dir, json_mode)?
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("bloodtools list error: ${err.describe()}")
+                return 1u8
+            },
+        }
+        write_stdout(out)
+        return 0u8
+    }
+    if cmd == "doctor" {
+        let json_mode = args.len() > 1u64 && args[1] == "--json"
+        let rep = try {
+            run_doctor(self_path, argv0_dir)?
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("bloodtools doctor error: ${err.describe()}")
+                return 1u8
+            },
+        }
+        write_stdout(format_doctor_report(rep, json_mode))
+        return 0u8
+    }
+    if cmd == "pack" {
+        return run_pack_cmd(args, self_path)
+    }
+    if cmd == "unpack" {
+        return run_unpack_cmd(args, self_path)
+    }
+    if cmd == "verify" {
+        return run_verify_cmd(args, self_path)
+    }
+    if cmd == "install-links" {
+        return run_install_links_cmd(args, self_path)
+    }
+    if cmd == "mcp-config" {
+        let target = if args.len() > 1u64 { args[1].clone() } else { "all" }
+        let json_out = try {
+            render_mcp_config(target)?
+        } catch {
+            err => {
+                std.sys.Stdio.eprintln("bloodtools mcp-config error: ${err.describe()}")
+                return 2u8
+            },
+        }
+        write_stdout(json_out)
+        return 0u8
+    }
+    if is_known_tool(cmd) {
+        let rest = args.slice(1u64, args.len())
+        return exec_tool(cmd, rest, self_path, argv0_dir)
+    }
+    std.sys.Stdio.eprintln("bloodtools: unknown command '${cmd}' (run 'bloodtools --help')")
+    2u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let raw_argv0 = match std.os.argv0_bytes() {
+            .Some(b) => std.text.from_utf8_lossy(b.view_of()),
+            .None => "bloodtools",
+        }
+        let self_path = match (try { std.sys.Process.self_path()? }) {
+            .Ok(p) => p,
+            .Err(_) => raw_argv0.clone(),
+        }
+        let args = std.os.args()
+        run_cli(raw_argv0, args, self_path)
+    }
+}

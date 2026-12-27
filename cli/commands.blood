@@ -1,0 +1,435 @@
+namespace bloodtools
+
+pub struct DoctorToolCheck {
+    pub name: str,
+    pub status: str,
+    pub detail: str,
+    pub ok: bool,
+}
+
+pub struct DoctorDepCheck {
+    pub name: str,
+    pub found: bool,
+    pub detail: str,
+}
+
+pub struct DoctorReport {
+    pub install_dir: str,
+    pub on_path: bool,
+    pub bundled: bool,
+    pub tools: Vec<DoctorToolCheck>,
+    pub deps: Vec<DoctorDepCheck>,
+    pub healthy_tools: u64,
+    pub total_tools: u64,
+}
+
+pub struct LinkResult {
+    pub linked: u64,
+    pub skipped: u64,
+    pub missing: u64,
+    pub lines: Vec<str>,
+}
+
+pub fn write_stdout(text: str) needs { std.sys.Stdio } {
+    let _r = try { std.sys.Stdio.write_out(text)? }
+}
+
+priv fn origin_label(origin: ToolOrigin) -> str {
+    match origin {
+        .Embedded => "embedded",
+        .Sibling => "installed",
+        .PathEnv => "installed",
+        .Missing => "missing",
+    }
+}
+
+pub fn render_list_output(
+    self_path: str,
+    argv0_dir: str,
+    json_mode: bool,
+) -> str needs { std.sys.Fs, std.sys.Env } fails { CliError } {
+    let manifest = read_bundle_manifest(self_path)?
+    let tools = all_known_tools()
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    if json_mode {
+        out.push_str("{\"version\":\"${VERSION}\",\"bundled\":")
+        out.push_str(if manifest is .Some(_) { "true" } else { "false" })
+        out.push_str(",\"tools\":[")
+        let first = true
+        for t in tools {
+            let info = resolve_tool_info(t.name, self_path, argv0_dir, manifest)
+            if t.optional && info.origin == .Missing {
+                continue
+            }
+            if !first {
+                out.push_byte(44u8)
+            }
+            first = false
+            out.push_str("{\"name\":\"${json_escape(t.name)}\",\"status\":\"${origin_label(info.origin)}\",\"size\":${info.size},\"path\":\"${json_escape(info.path)}\",\"summary\":\"${json_escape(t.summary)}\"}")
+        }
+        out.push_str("]}\n")
+        return std.text.from_utf8_lossy(out.view_of())
+    }
+    let mode_tag = if manifest is .Some(_) { "single-file bundle" } else { "hub" }
+    out.push_str("bloodtools ${VERSION} (${mode_tag})\n\n")
+    out.push_str("${pad_right("TOOL", 12u64)} ${pad_right("STATUS", 11u64)} ${pad_right("SIZE", 10u64)} PATH\n")
+    out.push_str("${pad_right("----", 12u64)} ${pad_right("------", 11u64)} ${pad_right("----", 10u64)} ----\n")
+    for t in tools {
+        let info = resolve_tool_info(t.name, self_path, argv0_dir, manifest)
+        if t.optional && info.origin == .Missing {
+            continue
+        }
+        let sz_str = if info.size > 0u64 { format_size(info.size) } else { "-" }
+        let path_str = if info.path.is_empty() { "-" } else { info.path }
+        out.push_str("${pad_right(t.name, 12u64)} ${pad_right(origin_label(info.origin), 11u64)} ${pad_right(sz_str, 10u64)} ${path_str}\n")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn first_line_trimmed(s: str) -> str {
+    let lines = s.lines()
+    for line in lines {
+        let t = line.trim()
+        if !t.is_empty() {
+            return t
+        }
+    }
+    ""
+}
+
+priv fn probe_command(program: str, args: Vec<str>) -> (bool, str) needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: "",
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 5_000_000_000u64,
+    }
+    let out = try {
+        std.sys.Process.run_status(cmd)?
+    } catch {
+        e => return (false, "exec error: ${e.kind.message()}"),
+    }
+    let ok = match out.status {
+        .Code { code } => code == 0u8,
+        .Signal { .. } => false,
+        .Unknown => false,
+    }
+    let line = first_line_trimmed(out.stdout)
+    let detail = if !line.is_empty() {
+        line
+    } else {
+        let eline = first_line_trimmed(out.stderr)
+        if !eline.is_empty() { eline } else { "exit ${out.status}" }
+    }
+    (ok, detail)
+}
+
+priv fn is_dir_on_path(dir: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if dir.is_empty() {
+        return false
+    }
+    let norm_dir = std.path.normalize(dir)
+    let resolved_dir: str = match (try { std.sys.Fs.resolve(dir)? }) {
+        .Ok(r) => r,
+        .Err(_) => norm_dir.clone(),
+    }
+    if std.sys.Env.var_non_empty("PATH") is .Some(raw_path) {
+        let entries = std.path.split_paths(raw_path)
+        for e in entries {
+            if e.is_empty() {
+                continue
+            }
+            if std.path.normalize(e) == norm_dir {
+                return true
+            }
+            if (try { std.sys.Fs.resolve(e)? }) is .Ok(re) {
+                if re == resolved_dir {
+                    return true
+                }
+            }
+        }
+    }
+    false
+}
+
+priv fn probe_chrome() -> DoctorDepCheck needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let candidates: Vec<str> = [
+        "google-chrome",
+        "chromium",
+        "chromium-browser",
+        "chrome",
+    ]
+    for c in candidates {
+        if std.sys.which(c, .BinaryOnly) is .Some(found) {
+            let (_ok, ver) = probe_command(found, ["--version"])
+            return DoctorDepCheck { name: "chrome/chromium (bview)", found: true, detail: "${found} (${ver})" }
+        }
+    }
+    let mac_paths: Vec<str> = [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    ]
+    for mp in mac_paths {
+        let ex: Result<bool, std.sys.IoError> = try { std.sys.Fs.exists(mp)? }
+        if ex is .Ok(true) {
+            let (_ok, ver) = probe_command(mp, ["--version"])
+            return DoctorDepCheck { name: "chrome/chromium (bview)", found: true, detail: "${mp} (${ver})" }
+        }
+    }
+    DoctorDepCheck { name: "chrome/chromium (bview)", found: false, detail: "not found (optional; needed for bview)" }
+}
+
+priv fn probe_dep_binary(label: str, bin: str, arg: str) -> DoctorDepCheck needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    match std.sys.which(bin, .BinaryOnly) {
+        .Some(found) => {
+            let (ok, detail) = probe_command(found, [arg.clone()])
+            let msg = if ok { "${found} (${detail})" } else { "${found} (${detail})" }
+            DoctorDepCheck { name: label.clone(), found: true, detail: msg }
+        },
+        .None => DoctorDepCheck { name: label.clone(), found: false, detail: "not found on PATH" },
+    }
+}
+
+pub fn run_doctor(
+    self_path: str,
+    argv0_dir: str,
+) -> DoctorReport needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let manifest = read_bundle_manifest(self_path)?
+    let bundled = manifest is .Some(_)
+    let install_dir = if !argv0_dir.is_empty() {
+        argv0_dir.clone()
+    } else {
+        match (try { std.path.parent(self_path)? }) {
+            .Ok(d) => d,
+            .Err(_) => "",
+        }
+    }
+    let on_path = is_dir_on_path(install_dir)
+    let tools = all_known_tools()
+    let tool_checks: Vec<DoctorToolCheck> = []
+    let healthy: u64 = 0u64
+    let total: u64 = 0u64
+    for t in tools {
+        let info = resolve_tool_info(t.name, self_path, argv0_dir, manifest)
+        if t.optional && info.origin == .Missing {
+            continue
+        }
+        total = total + 1u64
+        if info.origin == .Missing {
+            tool_checks.push(DoctorToolCheck {
+                name: t.name.clone(),
+                status: "missing",
+                detail: "not installed",
+                ok: false,
+            })
+            continue
+        }
+        let exec_path = if info.origin == .Embedded {
+            match manifest {
+                .Some(m) => match find_bundle_entry(m, t.name) {
+                    .Some(e) => ensure_cached_entry(self_path, e)?,
+                    .None => info.path.clone(),
+                },
+                .None => info.path.clone(),
+            }
+        } else {
+            info.path.clone()
+        }
+        let (ok_v, det_v) = probe_command(exec_path, ["--version"])
+        let (ok, det) = if ok_v {
+            (true, det_v)
+        } else {
+            probe_command(exec_path, ["--help"])
+        }
+        if ok {
+            healthy = healthy + 1u64
+        }
+        tool_checks.push(DoctorToolCheck {
+            name: t.name.clone(),
+            status: origin_label(info.origin),
+            detail: det,
+            ok,
+        })
+    }
+    let deps: Vec<DoctorDepCheck> = []
+    deps.push(probe_dep_binary("blood toolchain", "blood", "--version"))
+    deps.push(probe_chrome())
+    deps.push(probe_dep_binary("docker (btest)", "docker", "--version"))
+    DoctorReport {
+        install_dir,
+        on_path,
+        bundled,
+        tools: tool_checks,
+        deps,
+        healthy_tools: healthy,
+        total_tools: total,
+    }
+}
+
+pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048u64)
+    if json_mode {
+        out.push_str("{\"version\":\"${VERSION}\",\"install_dir\":\"${json_escape(rep.install_dir)}\",\"on_path\":")
+        out.push_str(if rep.on_path { "true" } else { "false" })
+        out.push_str(",\"bundled\":")
+        out.push_str(if rep.bundled { "true" } else { "false" })
+        out.push_str(",\"healthy_tools\":${rep.healthy_tools},\"total_tools\":${rep.total_tools},\"tools\":[")
+        let i: u64 = 0u64
+        while i < rep.tools.len() {
+            if i > 0u64 { out.push_byte(44u8) }
+            let tc = rep.tools[i]
+            out.push_str("{\"name\":\"${json_escape(tc.name)}\",\"status\":\"${json_escape(tc.status)}\",\"ok\":")
+            out.push_str(if tc.ok { "true" } else { "false" })
+            out.push_str(",\"detail\":\"${json_escape(tc.detail)}\"}")
+            i = i + 1u64
+        }
+        out.push_str("],\"deps\":[")
+        let j: u64 = 0u64
+        while j < rep.deps.len() {
+            if j > 0u64 { out.push_byte(44u8) }
+            let dc = rep.deps[j]
+            out.push_str("{\"name\":\"${json_escape(dc.name)}\",\"found\":")
+            out.push_str(if dc.found { "true" } else { "false" })
+            out.push_str(",\"detail\":\"${json_escape(dc.detail)}\"}")
+            j = j + 1u64
+        }
+        out.push_str("]}\n")
+        return std.text.from_utf8_lossy(out.view_of())
+    }
+    let path_badge = if rep.on_path { "PASS" } else { "WARN" }
+    out.push_str("bloodtools doctor (${VERSION})\n")
+    out.push_str("  install dir : ${rep.install_dir}\n")
+    out.push_str("  on PATH     : [${path_badge}] ")
+    out.push_str(if rep.on_path { "yes\n" } else { "no — add ${rep.install_dir} to PATH\n" })
+    out.push_str("\nTools (${rep.healthy_tools}/${rep.total_tools} healthy):\n")
+    for tc in rep.tools {
+        let badge = if tc.ok { "PASS" } else { "FAIL" }
+        out.push_str("  [${badge}] ${pad_right(tc.name, 12u64)} (${pad_right(tc.status, 9u64)}) ${tc.detail}\n")
+    }
+    out.push_str("\nEnvironment:\n")
+    for dc in rep.deps {
+        let badge = if dc.found { "OK  " } else { "MISS" }
+        out.push_str("  [${badge}] ${pad_right(dc.name, 24u64)} ${dc.detail}\n")
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn link_one_binary(
+    name: str,
+    target_path: str,
+    prefix: str,
+    force: bool,
+) -> (u8, str) needs { std.sys.Fs } fails { CliError } {
+    let dest = std.path.join(prefix, name)
+    let resolved_target = match (try { std.sys.Fs.resolve(target_path)? }) {
+        .Ok(r) => r,
+        .Err(_) => target_path.clone(),
+    }
+    let exists_lstat = (try { std.sys.Fs.lstat(dest)? }) is .Ok(_)
+    if exists_lstat {
+        if !force {
+            return (1u8, "  [SKIP] ${dest} already exists (use --force to replace)")
+        }
+        try {
+            std.sys.Fs.remove(dest)?
+        } catch {
+            e => fail CliError.IoFailed { detail: "cannot remove '${dest}': ${e.kind.message()}" },
+        }
+    }
+    try {
+        std.sys.Fs.symlink(resolved_target, dest)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot symlink '${dest}' -> '${resolved_target}': ${e.kind.message()}" },
+    }
+    (0u8, "  [LINK] ${dest} -> ${resolved_target}")
+}
+
+pub fn run_install_links(
+    src_root: str,
+    prefix: str,
+    force: bool,
+    self_path: str,
+) -> LinkResult needs { std.sys.Fs } fails { CliError } {
+    try {
+        std.sys.Fs.make_dir_all(prefix)?
+    } catch {
+        e => fail CliError.IoFailed { detail: "cannot create '${prefix}': ${e.kind.message()}" },
+    }
+    let linked: u64 = 0u64
+    let skipped: u64 = 0u64
+    let missing: u64 = 0u64
+    let lines: Vec<str> = []
+    let (st_self, line_self) = link_one_binary("bloodtools", self_path, prefix, force)?
+    if st_self == 0u8 { linked = linked + 1u64 } else { skipped = skipped + 1u64 }
+    lines.push(line_self)
+    let tools = all_known_tools()
+    for t in tools {
+        let bin_path = std.path.join(std.path.join(src_root, t.name), t.name)
+        let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(bin_path)? }
+        if st_res is .Ok(st) {
+            if st.kind == .File {
+                let (code, msg) = link_one_binary(t.name, bin_path, prefix, force)?
+                if code == 0u8 { linked = linked + 1u64 } else { skipped = skipped + 1u64 }
+                lines.push(msg)
+                continue
+            }
+        }
+        if !t.optional {
+            missing = missing + 1u64
+            lines.push("  [MISS] ${bin_path}")
+        }
+    }
+    LinkResult { linked, skipped, missing, lines }
+}
+
+priv fn mcp_entry_json(name: str) -> Option<str> {
+    if name == "bview" {
+        return .Some("    \"bview\": {\n      \"command\": \"bview\",\n      \"args\": [\"mcp\"]\n    }")
+    }
+    if name == "bbrain" {
+        return .Some("    \"bbrain\": {\n      \"command\": \"bbrain\",\n      \"args\": [\"mcp\", \"--db\", \"~/.local/share/bbrain/brain.db\"]\n    }")
+    }
+    if name == "bsynth" {
+        return .Some("    \"bsynth\": {\n      \"command\": \"bsynth\",\n      \"args\": [\"mcp\"]\n    }")
+    }
+    if name == "bcomp" {
+        return .Some("    \"bcomp\": {\n      \"command\": \"bcomp\",\n      \"args\": [\"mcp\"]\n    }")
+    }
+    if name == "bdiff-live" {
+        return .Some("    \"bdiff-live\": {\n      \"command\": \"bdiff-live\",\n      \"args\": [\"mcp\"]\n    }")
+    }
+    if name == "bssh" {
+        return .Some("    \"bssh\": {\n      \"command\": \"bssh\",\n      \"args\": [\"mcp\"]\n    }")
+    }
+    .None
+}
+
+pub fn render_mcp_config(target: str) -> str fails { CliError } {
+    let names: Vec<str> = if target.is_empty() || target == "all" {
+        ["bview", "bbrain", "bsynth", "bcomp", "bdiff-live", "bssh"]
+    } else {
+        if mcp_entry_json(target) is .None {
+            fail CliError.InvalidArgs {
+                detail: "unknown MCP server '${target}' (expected bview|bbrain|bsynth|bcomp|bdiff-live|bssh|all)",
+            }
+        }
+        [target.clone()]
+    }
+    let out = std.bytes.Bytes.with_capacity(512u64)
+    out.push_str("{\n  \"mcpServers\": {\n")
+    let i: u64 = 0u64
+    while i < names.len() {
+        if mcp_entry_json(names[i]) is .Some(entry) {
+            if i > 0u64 {
+                out.push_str(",\n")
+            }
+            out.push_str(entry)
+        }
+        i = i + 1u64
+    }
+    out.push_str("\n  }\n}\n")
+    std.text.from_utf8_lossy(out.view_of())
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "bloodtools"
+    version: "0.1.0"
+    entry: "bloodtools.main"
+}

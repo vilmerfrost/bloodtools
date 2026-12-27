@@ -48,18 +48,43 @@ Measured on Apple Silicon macOS `arm64` and Linux `x86_64` with Blood `0.0.25` r
   Landing        ──▶ bmerge (batch fold + parallel O(log N) poison/pairwise bisect + atomic CAS apply/rollback)
 ```
 
-## Install All 9 Tools (macOS & Linux)
+## 1-Line Install (macOS `arm64` & Linux `x86_64`)
 
-Requires [Blood `0.0.25+`](https://blood-lang.org) (`blood` on `PATH`) and `git` (plus a C compiler for `btest` and `bssh`'s tiny POSIX shims).
+Prebuilt, SHA-256 verified release binaries — installs in `< 2 s` into `~/.local/bin` with **zero Blood compiler** and **zero `sudo`**:
 
 ```sh
-git clone https://github.com/vilmerfrost/bloodtools.git
-cd bloodtools
-./install.sh                    # builds & installs all 9 tools into ~/.local/bin
-./install.sh btest bview bssh   # or install specific tools only
+curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh
 ```
 
-Set `PREFIX=/custom/bin` to change the install destination, or `SRC_DIR=/path/to/blood` to build from existing local checkouts.
+### Single-File Drop-In (E2B Sandboxes, Containers & VPS)
+
+Downloads the single self-contained `BLDTLS01` multi-call executable (`bloodtools`) and symlinks all 9 tools to it (extracts each tool once on first use into `${XDG_CACHE_HOME:-$HOME/.cache}/bloodtools/<sha12>/<tool>` with SHA-256 verification):
+
+```sh
+curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file
+```
+
+### Options & Building From Source
+
+```sh
+# Install specific tools or a custom prefix
+curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --prefix /usr/local/bin --tool btest --tool bview
+
+# Build from source (automatic fallback on unsupported architectures; requires Blood 0.0.25+ & git)
+curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source
+```
+
+### Unified `bloodtools` CLI (`cli/`)
+
+Every install ships the pure-Blood `bloodtools` hub & multi-call CLI:
+
+```sh
+bloodtools list                  # status table for all 9 tools (add --json for scripts)
+bloodtools doctor                # verify PATH, tool health, blood, chrome/chromium, docker
+bloodtools verify                # verify SHA-256 of every embedded binary in a packed bundle
+bloodtools unpack --prefix DIR   # extract & verify all embedded binaries from a single-file bundle
+bloodtools mcp-config [all|bview|bbrain|bsynth|bcomp|bdiff-live|bssh]
+```
 
 ## License
 

@@ -1,0 +1,177 @@
+namespace bloodtools
+
+pub const VERSION: str = "0.1.0"
+pub const BUNDLE_MAGIC: str = "BLDTLS01"
+pub const TRAILER_LEN: u64 = 16u64
+
+pub struct ToolSpec {
+    pub name: str,
+    pub summary: str,
+    pub optional: bool,
+    pub has_mcp: bool,
+}
+
+pub enum CliError {
+    InvalidArgs { detail: str },
+    BundleInvalid { detail: str },
+    HashMismatch { tool: str, expected: str, actual: str },
+    IoFailed { detail: str },
+    NotFound { detail: str },
+}
+
+pub fn CliError.describe(err: CliError) -> str {
+    match err {
+        .InvalidArgs { detail } => detail.clone(),
+        .BundleInvalid { detail } => detail.clone(),
+        .HashMismatch { tool, expected, actual } =>
+            "SHA-256 mismatch for ${tool}: expected ${expected}, got ${actual}",
+        .IoFailed { detail } => detail.clone(),
+        .NotFound { detail } => detail.clone(),
+    }
+}
+
+pub fn suite_tools() -> Vec<ToolSpec> {
+    let out: Vec<ToolSpec> = Vec.with_capacity(9u64)
+    out.push(ToolSpec { name: "btest", summary: "Native Python/Postgres test & chaos runner", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "bview", summary: "Headless Chrome pool, A11y/visual QA & load tester", optional: false, has_mcp: true })
+    out.push(ToolSpec { name: "bbrain", summary: "Offline million-symbol codebase memory & search", optional: false, has_mcp: true })
+    out.push(ToolSpec { name: "bsynth", summary: "Multi-language crash & race chaos prover", optional: false, has_mcp: true })
+    out.push(ToolSpec { name: "bcomp", summary: "Sub-millisecond agent log & context compressor", optional: false, has_mcp: true })
+    out.push(ToolSpec { name: "bdiff-live", summary: "Real-time cross-worktree conflict & contract watch", optional: false, has_mcp: true })
+    out.push(ToolSpec { name: "bmerge", summary: "Batch branch folder, parallel bisect & atomic CAS land", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "broute", summary: "Live-quota multi-account model router & spin watcher", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "bssh", summary: "Encrypted remote exec, delta sync, PTY & federated hub", optional: false, has_mcp: true })
+    out
+}
+
+pub fn all_known_tools() -> Vec<ToolSpec> {
+    let out = suite_tools()
+    out.push(ToolSpec { name: "bpython", summary: "Optional pure-Blood Python runtime", optional: true, has_mcp: false })
+    out
+}
+
+pub fn is_known_tool(name: str) -> bool {
+    let tools = all_known_tools()
+    for t in tools {
+        if t.name == name {
+            return true
+        }
+    }
+    false
+}
+
+pub fn is_valid_tool_name(name: str) -> bool {
+    if name.is_empty() || name.len() > 64u64 {
+        return false
+    }
+    if name == "." || name == ".." {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < name.len() {
+        let c = name.byte(i)
+        let is_lower = c >= 97u8 && c <= 122u8
+        let is_digit = c >= 48u8 && c <= 57u8
+        let is_sep = c == 45u8 || c == 95u8
+        if !is_lower && !is_digit && !is_sep {
+            return false
+        }
+        i = i + 1u64
+    }
+    true
+}
+
+pub fn parse_argv0_basename(raw_argv0: str) -> str {
+    let trimmed = raw_argv0.trim()
+    if trimmed.is_empty() {
+        return ""
+    }
+    let end = trimmed.len()
+    while end > 0u64 {
+        let c = trimmed.byte(end - 1u64)
+        if c == 47u8 || c == 92u8 {
+            end = end - 1u64
+        } else {
+            break
+        }
+    }
+    if end == 0u64 {
+        return ""
+    }
+    let start: u64 = end
+    while start > 0u64 {
+        let c = trimmed.byte(start - 1u64)
+        if c == 47u8 || c == 92u8 {
+            break
+        }
+        start = start - 1u64
+    }
+    let base = trimmed[start..end].clone()
+    if base.ends_with(".exe") && base.len() > 4u64 {
+        return base[0u64..(base.len() - 4u64)].clone()
+    }
+    base
+}
+
+pub fn format_size(bytes: u64) -> str {
+    if bytes >= 1_048_576u64 {
+        let tenths = (bytes * 10u64 + 524_288u64) / 1_048_576u64
+        let whole = tenths / 10u64
+        let frac = tenths % 10u64
+        return "${whole}.${frac} MB"
+    }
+    if bytes >= 1024u64 {
+        let kb = (bytes + 512u64) / 1024u64
+        return "${kb} KB"
+    }
+    "${bytes} B"
+}
+
+pub fn json_escape(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len() + 8u64)
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let c = raw.byte(i)
+        if c == 92u8 {
+            out.push_str("\\\\")
+        } else if c == 34u8 {
+            out.push_str("\\\"")
+        } else if c == 10u8 {
+            out.push_str("\\n")
+        } else if c == 13u8 {
+            out.push_str("\\r")
+        } else if c == 9u8 {
+            out.push_str("\\t")
+        } else if c < 32u8 {
+            out.push_str("\\u00")
+            out.push_byte(std.enc.hex_digit_lower((c >> 4u8).to_u64()))
+            out.push_byte(std.enc.hex_digit_lower((c & 15u8).to_u64()))
+        } else {
+            out.push_byte(c)
+        }
+        i = i + 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn pad_right(s: str, width: u64) -> str {
+    if s.len() >= width {
+        return s.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(width)
+    out.push_str(s)
+    let rem = width - s.len()
+    let i: u64 = 0u64
+    while i < rem {
+        out.push_byte(32u8)
+        i = i + 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn sha12_prefix(hex: str) -> str {
+    if hex.len() <= 12u64 {
+        return hex.clone()
+    }
+    hex[0u64..12u64].clone()
+}

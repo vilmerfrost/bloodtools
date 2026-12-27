@@ -1,0 +1,174 @@
+namespace bloodtools
+
+@derive(Copy, Eq, Show)
+pub enum ToolOrigin {
+    Embedded,
+    Sibling,
+    PathEnv,
+    Missing,
+}
+
+pub struct ResolvedTool {
+    pub origin: ToolOrigin,
+    pub path: str,
+    pub size: u64,
+    pub sha256_hex: str,
+}
+
+priv fn same_file_as_self(candidate: str, self_stat: Option<std.sys.Stat>, self_resolved: str) -> bool needs { std.sys.Fs } {
+    if self_stat is .Some(sst) {
+        let cst_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(candidate)? }
+        if cst_res is .Ok(cst) {
+            if sst.file_id() is .Some(sid) && cst.file_id() is .Some(cid) {
+                if sid == cid {
+                    return true
+                }
+            }
+        }
+    }
+    let cres: Result<str, std.sys.IoError> = try { std.sys.Fs.resolve(candidate)? }
+    if cres is .Ok(rp) {
+        if !self_resolved.is_empty() && rp == self_resolved {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_executable_file(path: str) -> Option<u64> needs { std.sys.Fs } {
+    let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(path)? }
+    if st_res is .Ok(st) {
+        if st.kind == .File {
+            if st.mode == 0u16 || (st.mode & 0o111u16) != 0u16 {
+                return .Some(st.len)
+            }
+        }
+    }
+    .None
+}
+
+priv fn inspect_candidate(
+    candidate: str,
+    self_stat: Option<std.sys.Stat>,
+    self_resolved: str,
+) -> Option<u64> needs { std.sys.Fs } {
+    let sz = match is_executable_file(candidate) {
+        .Some(v) => v,
+        .None => return .None,
+    }
+    if same_file_as_self(candidate, self_stat, self_resolved) {
+        return .None
+    }
+    .Some(sz)
+}
+
+pub fn resolve_tool_info(
+    tool_name: str,
+    self_path: str,
+    argv0_dir: str,
+    manifest: Option<BundleManifest>,
+) -> ResolvedTool needs { std.sys.Fs, std.sys.Env } {
+    if manifest is .Some(m) {
+        if find_bundle_entry(m, tool_name) is .Some(e) {
+            return ResolvedTool {
+                origin: .Embedded,
+                path: "${self_path}#${tool_name}",
+                size: e.size,
+                sha256_hex: e.sha256_hex,
+            }
+        }
+    }
+    let self_stat: Option<std.sys.Stat> = match (try { std.sys.Fs.stat(self_path)? }) {
+        .Ok(st) => .Some(st),
+        .Err(_) => .None,
+    }
+    let self_resolved: str = match (try { std.sys.Fs.resolve(self_path)? }) {
+        .Ok(rp) => rp,
+        .Err(_) => self_path.clone(),
+    }
+    let self_dir_res: Result<str, std.NotFound> = try { std.path.parent(self_path)? }
+    if self_dir_res is .Ok(dir) {
+        let sib = std.path.join(dir, tool_name)
+        if inspect_candidate(sib, self_stat, self_resolved) is .Some(sz) {
+            return ResolvedTool { origin: .Sibling, path: sib, size: sz, sha256_hex: "" }
+        }
+    }
+    if !argv0_dir.is_empty() {
+        let alt = std.path.join(argv0_dir, tool_name)
+        if inspect_candidate(alt, self_stat, self_resolved) is .Some(sz) {
+            return ResolvedTool { origin: .Sibling, path: alt, size: sz, sha256_hex: "" }
+        }
+    }
+    if std.sys.Env.var_non_empty("PATH") is .Some(raw_path) {
+        let dirs = std.path.split_paths(raw_path)
+        for d in dirs {
+            if d.is_empty() {
+                continue
+            }
+            let cand = std.path.join(d, tool_name)
+            if inspect_candidate(cand, self_stat, self_resolved) is .Some(sz) {
+                return ResolvedTool { origin: .PathEnv, path: cand, size: sz, sha256_hex: "" }
+            }
+        }
+    }
+    ResolvedTool { origin: .Missing, path: "", size: 0u64, sha256_hex: "" }
+}
+
+pub fn resolve_executable_for_run(
+    tool_name: str,
+    self_path: str,
+    argv0_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let manifest = read_bundle_manifest(self_path)?
+    if manifest is .Some(m) {
+        if find_bundle_entry(m, tool_name) is .Some(entry) {
+            return ensure_cached_entry(self_path, entry)?
+        }
+    }
+    let info = resolve_tool_info(tool_name, self_path, argv0_dir, .None)
+    match info.origin {
+        .Sibling => info.path,
+        .PathEnv => info.path,
+        .Embedded => info.path,
+        .Missing => fail CliError.NotFound {
+            detail: "tool '${tool_name}' is not embedded in this binary, not alongside bloodtools, and not on PATH",
+        },
+    }
+}
+
+pub fn exec_tool(
+    tool_name: str,
+    tool_args: Vec<str>,
+    self_path: str,
+    argv0_dir: str,
+) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let bin_path = try {
+        resolve_executable_for_run(tool_name, self_path, argv0_dir)?
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("bloodtools error: ${err.describe()}")
+            return 127u8
+        },
+    }
+    let cmd = std.sys.Command {
+        program: bin_path,
+        args: tool_args.clone(),
+        cwd: "",
+        stdout: .Inherit,
+        stderr: .Inherit,
+        timeout_ns: 0u64,
+    }
+    let out = try {
+        std.sys.Process.run_status(cmd)?
+    } catch {
+        e => {
+            std.sys.Stdio.eprintln("bloodtools error: failed to launch '${tool_name}': ${e.kind.message()}")
+            return 126u8
+        },
+    }
+    match out.status {
+        .Code { code } => code,
+        .Signal { number } => 128u8 + number,
+        .Unknown => 1u8,
+    }
+}

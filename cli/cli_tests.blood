@@ -1,0 +1,142 @@
+namespace bloodtools
+
+test "argv0_basename_parsing" {
+    assert(parse_argv0_basename("bview") == "bview")
+    assert(parse_argv0_basename("./bmerge") == "bmerge")
+    assert(parse_argv0_basename("/usr/local/bin/bdiff-live") == "bdiff-live")
+    assert(parse_argv0_basename("/opt/bin/bsynth///") == "bsynth")
+    assert(parse_argv0_basename("C:\\bin\\bcomp.exe") == "bcomp")
+    assert(parse_argv0_basename("") == "")
+    assert(is_known_tool("btest"))
+    assert(is_known_tool("bview"))
+    assert(is_known_tool("bdiff-live"))
+    assert(is_known_tool("bpython"))
+    assert(!is_known_tool("bloodtools"))
+    assert(!is_known_tool("unknown-tool"))
+}
+
+test "sha256_vectors_and_trailer_roundtrip" {
+    let empty_sha = hex_encode(std.crypto.sha256(std.bytes.of_str("").view_of()))
+    assert(empty_sha == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+    let abc_sha = hex_encode(std.crypto.sha256(std.bytes.of_str("abc").view_of()))
+    assert(abc_sha == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+
+    let off = 12_345_678_901u64
+    let tr = encode_trailer(off)
+    assert(tr.len() == 16u64)
+    assert(decode_trailer(tr.view_of()) == .Some(off))
+
+    let bad = std.bytes.of_str("NOTMAGIC00000000")
+    assert(decode_trailer(bad.view_of()) == .None)
+}
+
+test "manifest_encode_decode_and_validation" {
+    let sha_a = hex_encode(std.crypto.sha256(std.bytes.of_str("payload-a").view_of()))
+    let sha_b = hex_encode(std.crypto.sha256(std.bytes.of_str("payload-b").view_of()))
+    let entries: Vec<BundleEntry> = [
+        BundleEntry { name: "bsynth", offset: 100u64, size: 9u64, sha256_hex: sha_a.clone() },
+        BundleEntry { name: "bmerge", offset: 109u64, size: 9u64, sha256_hex: sha_b.clone() },
+    ]
+    let encoded = encode_manifest(entries)
+    let decoded = decode_manifest(encoded, 118u64)?
+    assert(decoded.base_size == 100u64)
+    assert(decoded.manifest_offset == 118u64)
+    assert(decoded.entries.len() == 2u64)
+    assert(decoded.entries[0].name == "bsynth")
+    assert(decoded.entries[1].name == "bmerge")
+
+    // Reject out-of-bounds entry
+    assert((try { decode_manifest("bsynth\t110\t20\t${sha_a}\n", 118u64)? }) is .Err(_))
+    // Reject traversal tool name
+    assert((try { decode_manifest("../evil\t0\t1\t${sha_a}\n", 10u64)? }) is .Err(_))
+    // Reject bad sha256 length
+    assert((try { decode_manifest("bsynth\t0\t1\tdeadbeef\n", 10u64)? }) is .Err(_))
+}
+
+test "pack_verify_unpack_and_tamper_detection" {
+    provide { std.sys.Host } {
+        let root = "/tmp/bloodtools-unit-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+        let bin_dir = std.path.join(root, "bins")
+        let unpack_dir = std.path.join(root, "unpacked")
+        let sym_dir = std.path.join(root, "unpacked-sym")
+        std.sys.Fs.make_dir_all(bin_dir)?
+
+        let fake_self = std.path.join(root, "bloodtools-base")
+        std.sys.Fs.write(fake_self, std.bytes.of_str("#!/bin/sh\necho base\n"))?
+
+        let bsynth_data = std.bytes.of_str("#!/bin/sh\necho bsynth-mock\n")
+        let bcomp_data = std.bytes.of_str("#!/bin/sh\necho bcomp-mock\n")
+        std.sys.Fs.write(std.path.join(bin_dir, "bsynth"), bsynth_data)?
+        std.sys.Fs.write(std.path.join(bin_dir, "bcomp"), bcomp_data)?
+
+        let bundle_path = std.path.join(root, "bloodtools-packed")
+        let summary = pack_bundle(fake_self, bin_dir, bundle_path)?
+        assert(summary.entries.len() == 2u64)
+
+        let vrows = verify_bundle(bundle_path)?
+        assert(vrows.len() == 2u64)
+        assert(vrows[0].ok)
+        assert(vrows[1].ok)
+
+        // Re-packing an already packed bundle preserves base_size cleanly
+        let repacked = std.path.join(root, "bloodtools-repacked")
+        let resummary = pack_bundle(bundle_path, bin_dir, repacked)?
+        assert(resummary.base_size == summary.base_size)
+        assert(resummary.total_size == summary.total_size)
+
+        // Unpack directly and check SHA-256 matches original bytes
+        let urows = unpack_bundle(bundle_path, unpack_dir, false)?
+        assert(urows.len() == 2u64)
+        let got_bsynth = std.sys.Fs.read(std.path.join(unpack_dir, "bsynth"))?
+        assert(hex_encode(std.crypto.sha256(got_bsynth.view_of())) == hex_encode(std.crypto.sha256(bsynth_data.view_of())))
+
+        // Unpack with --symlinks
+        let srows = unpack_bundle(bundle_path, sym_dir, true)?
+        assert(srows.len() == 2u64)
+        let lst = std.sys.Fs.lstat(std.path.join(sym_dir, "bcomp"))?
+        assert(lst.kind == .Symlink)
+
+        // List output (table + json) shows embedded status
+        let list_txt = render_list_output(bundle_path, root, false)?
+        assert(list_txt.contains("embedded"))
+        assert(list_txt.contains("bsynth"))
+        let list_json = render_list_output(bundle_path, root, true)?
+        assert(list_json.contains("\"bundled\":true"))
+
+        // Tamper a payload byte and confirm verify catches SHA-256 mismatch
+        let raw = std.sys.Fs.read(bundle_path)?
+        let tamper_at = summary.entries[0].offset
+        let tampered = std.bytes.Bytes.from_vec(move raw)
+        let s_mut = tampered.slice_mut(tamper_at, tamper_at + 1u64)
+        s_mut[0] = s_mut[0] ^ 0xFFu8
+        let bad_bundle = std.path.join(root, "bloodtools-tampered")
+        std.sys.Fs.write(bad_bundle, tampered.into_vec())?
+        let bad_rows = verify_bundle(bad_bundle)?
+        assert(!bad_rows[0].ok)
+
+        // Doctor + mcp-config + install-links smoke
+        let mcp_all = render_mcp_config("all")?
+        assert(mcp_all.contains("\"bview\""))
+        assert(mcp_all.contains("\"bbrain\""))
+        assert(mcp_all.contains("\"bsynth\""))
+        assert(mcp_all.contains("\"bcomp\""))
+        let mcp_one = render_mcp_config("bview")?
+        assert(mcp_one.contains("\"bview\""))
+        assert((try { render_mcp_config("nope")? }) is .Err(_))
+
+        let link_src = std.path.join(root, "src")
+        std.sys.Fs.make_dir_all(std.path.join(link_src, "bmerge"))?
+        std.sys.Fs.write(std.path.join(std.path.join(link_src, "bmerge"), "bmerge"), bcomp_data)?
+        let link_prefix = std.path.join(root, "prefix")
+        let lres = run_install_links(link_src, link_prefix, true, fake_self)?
+        assert(lres.linked == 2u64)
+
+        let doc = run_doctor(bundle_path, root)?
+        let doc_txt = format_doctor_report(doc, false)
+        assert(doc_txt.contains("bloodtools doctor"))
+        let doc_json = format_doctor_report(doc, true)
+        assert(doc_json.contains("\"bundled\":true"))
+
+        let _rm = try { std.sys.Fs.remove_tree(root)? }
+    }
+}
