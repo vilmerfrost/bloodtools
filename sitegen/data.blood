@@ -1,0 +1,289 @@
+namespace sitegen
+
+pub struct ToolCard {
+    pub index: str,
+    pub slug: str,
+    pub name: str,
+    pub category: str,
+    pub category_label: str,
+    pub summary: str,
+    pub stat_primary: str,
+    pub stat_secondary: str,
+    pub cli: str,
+    pub repo_url: str,
+}
+
+pub struct BenchmarkRow {
+    pub tool: str,
+    pub workload: str,
+    pub baseline_label: str,
+    pub blood_label: str,
+    pub ratio_label: str,
+    pub ram_label: str,
+    pub bar_pct: u64,
+}
+
+pub struct SpotlightItem {
+    pub badge: str,
+    pub title: str,
+    pub subtitle: str,
+    pub points: Vec<str>,
+    pub metric_a_val: str,
+    pub metric_a_lbl: str,
+    pub metric_b_val: str,
+    pub metric_b_lbl: str,
+}
+
+pub struct SvgAsset {
+    pub filename: str,
+    pub content: str,
+}
+
+pub fn all_tools() -> Vec<ToolCard> {
+    let out: Vec<ToolCard> = Vec.with_capacity(9u64)
+    out.push(ToolCard {
+        index: "01",
+        slug: "btest",
+        name: "btest",
+        category: "testing",
+        category_label: "Testing & QA",
+        summary: "Pure-Blood Python VM, AOT compiler, Postgres Wire v3 client, chaos prover, and E2B warm-cache runner.",
+        stat_primary: "1,957× warm · 315× discovery",
+        stat_secondary: "13.2 MB RSS · 24/24 torture",
+        cli: "btest pytest tests/ --pg-pool",
+        repo_url: "https://github.com/vilmerfrost/btest",
+    })
+    out.push(ToolCard {
+        index: "02",
+        slug: "bview",
+        name: "bview",
+        category: "testing",
+        category_label: "Testing & QA",
+        summary: "Invisible 10-agent headless Chrome pool, visual & WCAG A11y bug hunter, safe load tester, and ZK blind login.",
+        stat_primary: "35,478 req/s · -98.8% map",
+        stat_secondary: "12.9 MB RSS · 30/30 torture",
+        cli: "bview audit http://127.0.0.1:8787 --a11y",
+        repo_url: "https://github.com/vilmerfrost/bview",
+    })
+    out.push(ToolCard {
+        index: "03",
+        slug: "bssh",
+        name: "bssh",
+        category: "remote",
+        category_label: "Remote & Fleet",
+        summary: "ChaCha20-Poly1305 encrypted tunnel, 99.9% daemon-side log filter, Federated Fleet Hub, and offline mobile PWA.",
+        stat_primary: "39 µs RTT · 1.04 ms hub switch",
+        stat_secondary: "3.91 MB idle · 22/22 torture",
+        cli: "bssh run --group @linux --auto-pick -- cargo test",
+        repo_url: "https://github.com/vilmerfrost/bssh",
+    })
+    out.push(ToolCard {
+        index: "04",
+        slug: "bsynth",
+        name: "bsynth",
+        category: "synthesis",
+        category_label: "Synthesis",
+        summary: "Deterministic crash, lock, and TOCTOU chaos prover across 8 ecosystems with SARIF 2.1.0 and self-healing Nightwatch.",
+        stat_primary: "2.41M timelines/s · 624 ms VS Code",
+        stat_secondary: "3.97 MB torture · 10/10 pass",
+        cli: "bsynth scan --repo . --prove --sarif",
+        repo_url: "https://github.com/vilmerfrost/bsynth",
+    })
+    out.push(ToolCard {
+        index: "05",
+        slug: "bbrain",
+        name: "bbrain",
+        category: "context",
+        category_label: "Code & Context",
+        summary: "Offline hybrid BM25 + BLAS semantic code and git index resolving Done != Live across reverts, re-lands, and flags.",
+        stat_primary: "3.19 ms on 1M Linux symbols",
+        stat_secondary: "12.2 MB RSS · 14/14 torture",
+        cli: "bbrain query \"monotonic fencing token\"",
+        repo_url: "https://github.com/vilmerfrost/bbrain",
+    })
+    out.push(ToolCard {
+        index: "06",
+        slug: "bcomp",
+        name: "bcomp",
+        category: "context",
+        category_label: "Code & Context",
+        summary: "5-provider streaming token auditor, 57 µs shell/MCP/snapshot compressor, -96.3% task capsules, and zero-bust JIT rules.",
+        stat_primary: "1.28 GB/s · 99.87M tok saved",
+        stat_secondary: "56.9 µs p50 · 12/12 torture",
+        cli: "bcomp run -- pytest -q",
+        repo_url: "https://github.com/vilmerfrost/bcomp",
+    })
+    out.push(ToolCard {
+        index: "07",
+        slug: "bdiff-live",
+        name: "bdiff-live",
+        category: "context",
+        category_label: "Code & Context",
+        summary: "Live FSEvents/inotify cross-worktree signature, flag, schema, and 3-way conflict watcher for parallel agent lanes.",
+        stat_primary: "0.12 ms claim-check · 0.19 ms watch",
+        stat_secondary: "12.0 MB idle · 8/8 torture",
+        cli: "bdiff-live claim-check --file src/api.py",
+        repo_url: "https://github.com/vilmerfrost/bdiff-live",
+    })
+    out.push(ToolCard {
+        index: "08",
+        slug: "bmerge",
+        name: "bmerge",
+        category: "remote",
+        category_label: "Remote & Fleet",
+        summary: "Speculative batch merge-train folder, parallel O(log N) poison and pairwise bisector, and atomic CAS apply/rollback.",
+        stat_primary: "47 ms 8-branch fold · 2.41× bisect",
+        stat_secondary: "315 ms CAS apply · 6/6 torture",
+        cli: "bmerge plan --repo . --base main --jobs 4",
+        repo_url: "https://github.com/vilmerfrost/bmerge",
+    })
+    out.push(ToolCard {
+        index: "09",
+        slug: "broute",
+        name: "broute",
+        category: "remote",
+        category_label: "Remote & Fleet",
+        summary: "Multi-account fleet quota miner, same-flagship account-shift-first router across 5 providers, and incremental spin watch.",
+        stat_primary: "644 MB/s · 56 µs live-quota pick",
+        stat_secondary: "13.1 MB RSS · 0 superseded",
+        cli: "broute pick --live-quota --task code",
+        repo_url: "https://github.com/vilmerfrost/broute",
+    })
+    out
+}
+
+pub fn all_benchmarks() -> Vec<BenchmarkRow> {
+    let out: Vec<BenchmarkRow> = Vec.with_capacity(9u64)
+    out.push(BenchmarkRow {
+        tool: "btest",
+        workload: "47-module Docker Postgres pytest batch (warm cache)",
+        baseline_label: "76.91 s stock pytest",
+        blood_label: "39.3 ms",
+        ratio_label: "1,957× faster",
+        ram_label: "13.2 MB",
+        bar_pct: 100u64,
+    })
+    out.push(BenchmarkRow {
+        tool: "btest",
+        workload: "132-unit selftests discovery + directive parse",
+        baseline_label: "2,353 ms Bash 3.2",
+        blood_label: "7.46 ms",
+        ratio_label: "315.4× faster",
+        ram_label: "4.1 MB",
+        bar_pct: 94u64,
+    })
+    out.push(BenchmarkRow {
+        tool: "bview",
+        workload: "Bloated SPA DOM receipt vs bview map JSON",
+        baseline_label: "69.3 KB raw DOM",
+        blood_label: "813 B",
+        ratio_label: "-98.8% bytes",
+        ram_label: "12.9 MB",
+        bar_pct: 91u64,
+    })
+    out.push(BenchmarkRow {
+        tool: "bbrain",
+        workload: "torvalds/linux (1.00M symbols, 35M LOC) query p50",
+        baseline_label: "1.24 GB+ / >224 s",
+        blood_label: "3.19 ms",
+        ratio_label: "p50 offline",
+        ram_label: "12.2 MB",
+        bar_pct: 89u64,
+    })
+    out.push(BenchmarkRow {
+        tool: "bssh",
+        workload: "Remote 2.06 MB build log wire transfer + tunnel RTT",
+        baseline_label: "2,289 KB raw SSH",
+        blood_label: "1.96 KB / 39 µs",
+        ratio_label: "-99.9% wire",
+        ram_label: "3.9 MB",
+        bar_pct: 96u64,
+    })
+    out.push(BenchmarkRow {
+        tool: "bsynth",
+        workload: "microsoft/vscode (3.10M LOC, 10,086 files) --prove",
+        baseline_label: "15.83 s single-pass",
+        blood_label: "624 ms",
+        ratio_label: "25.4× faster",
+        ram_label: "26.8 MB",
+        bar_pct: 82u64,
+    })
+    out.push(BenchmarkRow {
+        tool: "bcomp",
+        workload: "14-day 5-provider transcript replay (8.46 GB, 238.7k calls)",
+        baseline_label: "207.2M raw tokens",
+        blood_label: "109.2M tok",
+        ratio_label: "-47.3% / 57 µs",
+        ram_label: "71.0 MB",
+        bar_pct: 76u64,
+    })
+    out.push(BenchmarkRow {
+        tool: "bdiff-live",
+        workload: "16-lane cross-worktree conflict & contract scan",
+        baseline_label: "1,238 ms merge-tree",
+        blood_label: "160 ms / 0.19 ms",
+        ratio_label: "7.7× + live",
+        ram_label: "12.0 MB",
+        bar_pct: 78u64,
+    })
+    out.push(BenchmarkRow {
+        tool: "bmerge",
+        workload: "8-branch mixed merge train (2 poisons, --jobs 4)",
+        baseline_label: "3.13 s serial bisect",
+        blood_label: "1.30 s / 47 ms fold",
+        ratio_label: "2.41× bisect",
+        ram_label: "8.4 MB",
+        bar_pct: 68u64,
+    })
+    out
+}
+
+pub fn all_spotlights() -> Vec<SpotlightItem> {
+    let out: Vec<SpotlightItem> = Vec.with_capacity(3u64)
+    out.push(SpotlightItem {
+        badge: "BROWSER & QA",
+        title: "bview Invisible Chrome Pool",
+        subtitle: "Zero focus-stealing windows, compact agent maps, and Zero-Knowledge blind login.",
+        points: [
+            "10 isolated BrowserContext sessions sharing one --headless=new daemon (0 leaks, 0 stolen focus)",
+            "Pure-Blood geometry & WCAG 2.1 A11y engine catches overlaps, clipped focus rings, and low contrast",
+            "Zero-Knowledge 1Password blind login (0600 allowlist) + 2 ms RAM-only auth-clone across workers",
+            "35,478 req/s safe Keep-Alive load tester with loopback lock and automatic circuit breaker",
+        ],
+        metric_a_val: "30 / 30",
+        metric_a_lbl: "Torture checks",
+        metric_b_val: "-98.8%",
+        metric_b_lbl: "DOM map bytes",
+    })
+    out.push(SpotlightItem {
+        badge: "EXECUTION & CI",
+        title: "btest Zero-Python & E2B Packs",
+        subtitle: "Run real Python & Postgres tests natively with 0 ms ephemeral VM warm wake-ups.",
+        points: [
+            "2.9 KB SHA-256-sealed cache packs wake fresh E2B sandboxes at 0.00 ms exec with 0 host paths",
+            "Pure-Blood Postgres Wire v3 + SCRAM-SHA-256 + --pg-pool clones per-test template databases",
+            "Stage 3 bpy-aot compiles numeric Python suites to native ARM64/x86_64 binaries (up to 24.1×)",
+            "DetClock + CrashFs multiverse chaos shrinks non-atomic bugs into 1-step deterministic seeds",
+        ],
+        metric_a_val: "2.9 KB",
+        metric_a_lbl: "E2B cache pack",
+        metric_b_val: "0 ms",
+        metric_b_lbl: "Warm skip exec",
+    })
+    out.push(SpotlightItem {
+        badge: "FLEET & MOBILE",
+        title: "bssh Federated Mesh & PWA",
+        subtitle: "Encrypted multi-host agent broker with 1-click Tailscale switching from desktop or iPhone.",
+        points: [
+            "Ed25519 + X25519 + ChaCha20-Poly1305 daemon running in 3.91 MB idle RAM at 39 µs median RTT",
+            "Federated Web Hub multiplexes live PTYs across hosts with 1.04 ms switch and 0 external CDNs",
+            "Declarative @groups fan-out, 76 µs native SYSINFO telemetry, and auto_pick concurrency broker",
+            "APFS CoW --workspace-lane isolation, terminal QR pairing, and daemon-enforced sudo policy guard",
+        ],
+        metric_a_val: "3.91 MB",
+        metric_a_lbl: "Idle hub RSS",
+        metric_b_val: "99.91%",
+        metric_b_lbl: "Log reduction",
+    })
+    out
+}

@@ -1,2 +1,5 @@
 .DS_Store
 *.log
+sitegen/sitegen
+sitegen/.blood
+sitegen/.blood-cache

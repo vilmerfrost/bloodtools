@@ -1,62 +1,1206 @@
-<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>bloodtools · Developer guide</title>
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bloodtools — Native Developer &amp; Agent Tools in Blood</title>
+<meta name="description" content="Nine native Blood 0.0.25 systems tools for humans and AI coding agents. Zero GC, single-digit megabytes, sub-millisecond performance.">
+<link rel="icon" type="image/svg+xml" href="assets/mark.svg">
+<script>(function(){try{var t=localStorage.getItem('bt-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(_){}})();</script>
 <style>
-*{box-sizing:border-box}body{margin:auto;padding:0 6vw 4rem;max-width:1180px;background:#faf9f6;color:#201f20;font:17px/1.55 system-ui}header,footer,summary{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dcd9d4;padding:20px 0}a{color:#aa1937;text-underline-offset:4px}header b,summary b,small,code{font-family:ui-monospace,monospace}header b:before{content:'◆ ';color:#cf1236}h1{font-size:clamp(42px,6.6vw,80px);letter-spacing:-.065em;line-height:1.04;margin:64px 0 24px}p{max-width:66ch}h2{margin:48px 0 12px;letter-spacing:-.04em}pre{background:#211f21;color:#fffbf6;padding:20px;border-radius:6px;overflow:auto;font-size:15px}summary{cursor:pointer;gap:12px}summary b{width:32%;color:#aa1937}summary span{flex:1}summary:after{content:'+'}details[open] summary:after{content:'−'}details[open]{padding-bottom:24px}summary:hover,summary:focus-visible{background:#f5ece9}small{color:#76535a}footer{margin-top:42px;font-size:14px}details{scroll-margin:20px}summary::-webkit-details-marker{display:none}
-</style>
-<header><b>bloodtools</b><a href="https://github.com/vilmerfrost/bloodtools">GitHub ↗</a></header>
-<main><h1>Nine tools for parallel<br>development in Blood.</h1>
-<p>Build a command-line toolkit for coding agents. Start with one tool or install the suite to run tests, compare changes across worktrees and coordinate merges.</p>
-<h2>Build from source</h2>
-<p>On macOS or Linux, install <a href="https://blood-lang.org/">Blood</a> 0.0.25 or newer and Git. Put both on your PATH. For btest and bssh, add a C compiler.</p>
-<pre><code>git clone https://github.com/vilmerfrost/bloodtools.git
-cd bloodtools
-./install.sh</code></pre>
-<p>The installer clones each project into <code>~/.local/share/bloodtools</code> and runs <code>blood build --release</code>. Add <code>~/.local/bin</code> to your PATH or set <code>PREFIX</code> to a different bin directory before installing.</p>
-<h2>Tool reference</h2>
-<p>Choose a tool for its install command and benchmark. Run individual commands from the bloodtools checkout. Figures come from the <a href="https://github.com/vilmerfrost/bloodtools#the-suite-9-tools">project benchmarks</a> and depend on hardware and workload.</p>
-<details id="btest"><summary><b>btest</b><span>Run tests</span></summary>
-<p>Reuse workers across test runs while iterating on a compiler wrapper. Compare results with your existing runner before switching CI.</p><pre><code>./install.sh btest</code></pre>
-<small>BENCHMARK</small><p>22,494 outcomes checked across 1,271 modules.</p>
-<a href="https://github.com/vilmerfrost/btest#readme">btest usage and source ↗</a> · <a href="#btest">Permalink</a></details>
-<details id="bcomp"><summary><b>bcomp</b><span>Compress logs</span></summary>
-<p>Reduce verbose build output before handing it to a coding agent. Keep the original trace for debugging.</p><pre><code>./install.sh bcomp</code></pre>
-<small>BENCHMARK</small><p>1.28 GB/s on the five-provider audit.</p>
-<a href="https://github.com/vilmerfrost/bcomp#readme">bcomp usage and source ↗</a> · <a href="#bcomp">Permalink</a></details>
-<details id="bbrain"><summary><b>bbrain</b><span>Search code</span></summary>
-<p>Index a local checkout to find existing implementations before adding another helper.</p><pre><code>./install.sh bbrain</code></pre>
-<small>BENCHMARK</small><p>3.19 ms search on the indexed Linux kernel.</p>
-<a href="https://github.com/vilmerfrost/bbrain#readme">bbrain usage and source ↗</a> · <a href="#bbrain">Permalink</a></details>
-<details id="bsynth"><summary><b>bsynth</b><span>Test concurrency</span></summary>
-<p>Explore different event orders for a worker queue and look for races that a single test run can miss.</p><pre><code>./install.sh bsynth</code></pre>
-<small>BENCHMARK</small><p>1.05–2.41 million simulated timelines per second.</p>
-<a href="https://github.com/vilmerfrost/bsynth#readme">bsynth usage and source ↗</a> · <a href="#bsynth">Permalink</a></details>
-<details id="bdiff-live"><summary><b>bdiff-live</b><span>Compare worktrees</span></summary>
-<p>Watch parallel changes for incompatible signatures, flags and schemas before merging.</p><pre><code>./install.sh bdiff-live</code></pre>
-<small>BENCHMARK</small><p>0.19 ms for a live check across 16 worktrees.</p>
-<a href="https://github.com/vilmerfrost/bdiff-live#readme">bdiff-live usage and source ↗</a> · <a href="#bdiff-live">Permalink</a></details>
-<details id="bmerge"><summary><b>bmerge</b><span>Batch branches</span></summary>
-<p>Combine independent changes for a shared test run. Bisect a failing batch to isolate the branch responsible.</p><pre><code>./install.sh bmerge</code></pre>
-<small>BENCHMARK</small><p>47 ms to combine eight clean branches.</p>
-<a href="https://github.com/vilmerfrost/bmerge#readme">bmerge usage and source ↗</a> · <a href="#bmerge">Permalink</a></details>
-<details id="broute"><summary><b>broute</b><span>Route model requests</span></summary>
-<p>Use available capacity to choose where to send the next coding task. Review quota data before launching a batch.</p><pre><code>./install.sh broute</code></pre>
-<small>BENCHMARK</small><p>14–56 µs for account selection.</p>
-<a href="https://github.com/vilmerfrost/broute#readme">broute usage and source ↗</a> · <a href="#broute">Permalink</a></details>
-<details id="bssh"><summary><b>bssh</b><span>Work remotely</span></summary>
-<p>Reuse connections to a remote build host and compress logs before streaming them back.</p><pre><code>./install.sh bssh</code></pre>
-<small>BENCHMARK</small><p>3.91 MB of memory for an idle tunnel.</p>
-<a href="https://github.com/vilmerfrost/bssh#readme">bssh usage and source ↗</a> · <a href="#bssh">Permalink</a></details>
-<details id="bview"><summary><b>bview</b><span>Inspect web output</span></summary>
-<p>Check the web interface of a Blood project in a headless browser and capture a compact view for an agent.</p><pre><code>./install.sh bview</code></pre>
-<small>BENCHMARK</small><p>2.91 MB for the idle daemon, excluding the browser.</p>
-<a href="https://github.com/vilmerfrost/bview#readme">bview usage and source ↗</a> · <a href="#bview">Permalink</a></details>
-</main><footer>MIT · Vilmer Frost<a href="#">Back to top ↑</a></footer>
-<script>
-function showTool(){
- const el=document.getElementById(location.hash.slice(1))
- if(el){el.open=true;el.scrollIntoView()}
+:root,
+[data-theme="dark"] {
+  --bg: #050506;
+  --surface: #0B0B0D;
+  --surface-elev: #131317;
+  --surface-code: #09090C;
+  --card-cutout: #131317;
+  --border: #1E1E24;
+  --border-strong: #2E2E38;
+  --ink: #F2F2F2;
+  --ink-2: #B8B8C2;
+  --ink-muted: #91919E;
+  --accent: #E51732;
+  --accent-hover: #C8122A;
+  --accent-text: #FF4D64;
+  --accent-soft: rgba(229, 23, 50, 0.14);
+  --bar-track: #1A1A21;
+  --focus-ring: #FF4D64;
 }
-addEventListener('hashchange',showTool)
-showTool()
-</script></html>
+[data-theme="light"] {
+  --bg: #FAFAFA;
+  --surface: #FFFFFF;
+  --surface-elev: #FFFFFF;
+  --surface-code: #F4F4F6;
+  --card-cutout: #FFFFFF;
+  --border: #E4E4E7;
+  --border-strong: #C9C9D1;
+  --ink: #09090B;
+  --ink-2: #3F3F46;
+  --ink-muted: #52525B;
+  --accent: #E51732;
+  --accent-hover: #BD1027;
+  --accent-text: #BE1027;
+  --accent-soft: rgba(229, 23, 50, 0.08);
+  --bar-track: #EAEAEF;
+  --focus-ring: #BE1027;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Helvetica, Arial, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  scroll-behavior: smooth;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  overflow-x: clip;
+}
+code, pre, .mono {
+  font-family: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.num { font-variant-numeric: tabular-nums; }
+a { color: inherit; text-decoration: none; }
+a:focus-visible, button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: 8px;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  z-index: 100;
+  background: var(--accent);
+  color: #FFFFFF;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 3px;
+}
+.skip-link:focus {
+  width: auto;
+  height: auto;
+  padding: 8px 14px;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+}
+.wrap {
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+[data-theme="dark"] .wm-light { display: none; }
+[data-theme="light"] .wm-dark { display: none; }
+[data-theme="dark"] .chart-light { display: none; }
+[data-theme="light"] .chart-dark { display: none; }
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.nav-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 64px;
+  padding: 10px 0;
+}
+.brand-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 2px 0;
+  flex-shrink: 0;
+}
+.brand-link img {
+  display: block;
+  height: 30px;
+  width: auto;
+}
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.nav-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-2);
+  border-radius: 4px;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+.nav-link:hover {
+  color: var(--ink);
+  background: var(--surface-elev);
+}
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  min-width: 88px;
+  padding: 0 14px;
+  background: var(--surface-elev);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease;
+}
+.theme-toggle:hover { border-color: var(--accent); }
+.theme-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  display: inline-block;
+}
+.hero {
+  position: relative;
+  padding: 64px 0 48px;
+  border-bottom: 1px solid var(--border);
+}
+.hero::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, var(--accent) 50%, transparent 100%);
+  opacity: 0.8;
+}
+.hero-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.hero-eyebrow {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+.hero-title {
+  margin: 0 0 18px;
+  max-width: 860px;
+  font-size: clamp(2.1rem, 4.5vw, 3.4rem);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.032em;
+  color: var(--ink);
+}
+.hero-title .accent-word { color: var(--accent-text); }
+.hero-sub {
+  margin: 0 0 32px;
+  max-width: 680px;
+  font-size: clamp(1rem, 1.5vw, 1.15rem);
+  color: var(--ink-2);
+  line-height: 1.6;
+}
+.install-box {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  max-width: 880px;
+  padding: 8px 8px 8px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  margin-bottom: 40px;
+}
+.install-box:focus-within { border-color: var(--accent); }
+.install-cmd-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  padding: 4px 0;
+}
+.install-prompt {
+  color: var(--accent-text);
+  font-weight: 700;
+  user-select: none;
+  flex-shrink: 0;
+}
+.install-cmd {
+  font-size: 13px;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  min-width: 88px;
+  padding: 0 16px;
+  background: var(--accent);
+  color: #FFFFFF;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+.btn-primary:hover { background: var(--accent-hover); }
+.stat-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.stat-cell {
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.stat-val {
+  font-size: clamp(1.15rem, 2.2vw, 1.5rem);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.stat-lbl {
+  margin-top: 4px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+.section {
+  padding: 64px 0;
+  border-bottom: 1px solid var(--border);
+}
+.section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 28px;
+  flex-wrap: wrap;
+}
+.section-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--accent-text);
+  margin-bottom: 8px;
+}
+.section-title {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.5vw, 2.05rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+.section-desc {
+  margin: 8px 0 0;
+  max-width: 620px;
+  font-size: 15px;
+  color: var(--ink-2);
+}
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 24px;
+  padding: 4px 0;
+  overflow: visible;
+}
+.filter-tab {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 6px 14px;
+  background: var(--surface);
+  color: var(--ink-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.filter-tab:hover {
+  border-color: var(--ink-muted);
+  color: var(--ink);
+}
+.filter-tab[aria-selected="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.tools-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.tool-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 20px;
+  transition: border-color 0.18s ease;
+}
+.tool-card:hover { border-color: var(--accent); }
+.tool-card.hidden { display: none; }
+.tool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.tool-id-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.tool-icon-wrap {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  flex-shrink: 0;
+}
+.tool-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.tool-cat {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+.tool-idx {
+  font-size: 12px;
+  color: var(--ink-muted);
+  align-self: flex-start;
+}
+.tool-summary {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--ink-2);
+  flex: 1 1 auto;
+}
+.tool-stats {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+}
+.tool-stat-primary {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.tool-stat-secondary {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--ink-muted);
+}
+.tool-cli-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 10px;
+  background: var(--surface-code);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  margin-bottom: 12px;
+}
+.tool-cli {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.btn-copy-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  min-width: 60px;
+  padding: 0 10px;
+  background: var(--surface-elev);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.btn-copy-sm:hover { border-color: var(--accent); }
+.tool-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.repo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.repo-link:hover { text-decoration: underline; }
+.bench-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.bench-header {
+  display: grid;
+  grid-template-columns: 100px minmax(220px, 1.8fr) 168px 156px 124px 78px;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+.bench-row {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.bench-row:last-child { border-bottom: 0; }
+.bench-cols {
+  display: grid;
+  grid-template-columns: 100px minmax(220px, 1.8fr) 168px 156px 124px 78px;
+  gap: 12px;
+  align-items: center;
+}
+.bench-tool {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.bench-workload {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+.bench-base {
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.bench-blood {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.bench-ratio {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--accent-text);
+}
+.bench-ram {
+  font-size: 13px;
+  color: var(--ink-2);
+  text-align: right;
+}
+.bench-bar-track {
+  margin-top: 10px;
+  height: 4px;
+  width: 100%;
+  background: var(--bar-track);
+  border-radius: 2px;
+}
+.bench-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.bench-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.bench-svg-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.bench-svg-link:hover { text-decoration: underline; }
+.spotlight-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+}
+.spotlight-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-elev);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 24px;
+}
+.spotlight-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--accent-text);
+  margin-bottom: 10px;
+}
+.spotlight-title {
+  margin: 0 0 8px;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+.spotlight-sub {
+  margin: 0 0 18px;
+  font-size: 14px;
+  color: var(--ink-2);
+  line-height: 1.55;
+}
+.spotlight-list {
+  list-style: none;
+  margin: 0 0 22px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1 1 auto;
+}
+.spotlight-list li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.spotlight-list li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+}
+.spotlight-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+  gap: 12px;
+}
+.sp-m-val {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.sp-m-lbl {
+  font-size: 12px;
+  color: var(--ink-muted);
+  margin-top: 2px;
+}
+.site-footer {
+  padding: 36px 0 48px;
+  background: var(--surface);
+}
+.footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.footer-stamp {
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+.footer-stamp strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.footer-links {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.footer-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+.footer-link:hover { color: var(--accent-text); }
+@keyframes heroSheen {
+  0%, 72%, 100% { transform: translateX(0); }
+  88% { transform: translateX(116px); }
+}
+@keyframes bviewGlance {
+  0%, 16% { transform: translateX(0); }
+  26%, 40% { transform: translateX(-4.2px); }
+  52%, 66% { transform: translateX(4.2px); }
+  76%, 100% { transform: translateX(0); }
+}
+@keyframes bviewBlinkTop {
+  0%, 84%, 92%, 100% { transform: translateY(-16px); }
+  88% { transform: translateY(0); }
+}
+@keyframes bviewBlinkBot {
+  0%, 84%, 92%, 100% { transform: translateY(16px); }
+  88% { transform: translateY(0); }
+}
+@keyframes cursorBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.15; }
+}
+@keyframes pipTick {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.hero-sheen { animation: heroSheen 6.5s ease-in-out infinite; }
+.bview-pupil { animation: bviewGlance 5.8s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.bview-lid-top {
+  transform: translateY(-16px);
+  animation: bviewBlinkTop 5.8s ease-in-out infinite;
+}
+.bview-lid-bot {
+  transform: translateY(16px);
+  animation: bviewBlinkBot 5.8s ease-in-out infinite;
+}
+.tool-card:hover .bview-pupil { animation-duration: 2.2s; }
+.tool-card:hover .bview-lid-top,
+.tool-card:hover .bview-lid-bot { animation-duration: 2.2s; }
+.btest-check-glint {
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  transform-origin: 32px 40px;
+}
+.tool-card:hover .btest-check-glint {
+  opacity: 1;
+  transform: scale(1.06);
+}
+.bssh-cursor { opacity: 0.9; }
+.tool-card:hover .bssh-cursor { animation: cursorBlink 0.9s steps(2, start) infinite; }
+.tool-card:hover .pip-1 { animation: pipTick 0.9s ease-in-out infinite 0s; }
+.tool-card:hover .pip-2 { animation: pipTick 0.9s ease-in-out infinite 0.18s; }
+.tool-card:hover .pip-3 { animation: pipTick 0.9s ease-in-out infinite 0.36s; }
+.bbrain-body,
+.bcomp-left,
+.bcomp-right,
+.bdiff-left,
+.bdiff-right,
+.bmerge-a,
+.bmerge-b,
+.broute-body {
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease;
+  transform-origin: center;
+}
+.tool-card:hover .bbrain-body { transform: scale(1.04); }
+.tool-card:hover .bcomp-left { transform: translateX(2.2px); }
+.tool-card:hover .bcomp-right { transform: translateX(-2.2px); }
+.tool-card:hover .bdiff-left { transform: translateY(2.5px); }
+.tool-card:hover .bdiff-right { transform: translateY(-2.5px); }
+.tool-card:hover .bmerge-a { transform: translateX(2px); }
+.tool-card:hover .bmerge-b { transform: translateX(-1.5px); }
+.tool-card:hover .broute-body { transform: translateX(2px); }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .hero-sheen,
+  .bview-pupil,
+  .bview-lid-top,
+  .bview-lid-bot,
+  .bssh-cursor,
+  .bsynth-pip { animation: none !important; }
+  .bview-lid-top { transform: translateY(-16px) !important; }
+  .bview-lid-bot { transform: translateY(16px) !important; }
+  .tool-card:hover * { transition: none !important; transform: none !important; }
+}
+@media (max-width: 1024px) {
+  .tools-grid,
+  .spotlight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bench-header,
+  .bench-cols { grid-template-columns: 96px minmax(180px, 1.5fr) 128px 118px 112px 74px; gap: 10px; }
+}
+@media (max-width: 780px) {
+  .wrap { padding: 0 16px; }
+  .nav-inner { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
+  .nav-links { order: 3; width: 100%; justify-content: flex-start; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .nav-link { padding: 0 10px; font-size: 13.5px; }
+  .hero { padding: 40px 0 36px; }
+  .install-box { flex-direction: column; padding: 12px; gap: 10px; }
+  .btn-primary { width: 100%; }
+  .stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat-cell { padding: 14px 16px; }
+  .tools-grid,
+  .spotlight-grid { grid-template-columns: minmax(0, 1fr); }
+  .bench-header { display: none; }
+  .bench-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+  }
+  .bench-workload { grid-column: 1 / -1; }
+  .bench-ram { text-align: left; }
+  .section { padding: 44px 0; }
+}
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+<div class="wrap nav-inner">
+<a class="brand-link" href="#top" aria-label="bloodtools home"><img class="wm-dark" src="assets/wordmark-dark.svg" alt="bloodtools" width="147" height="30"><img class="wm-light" src="assets/wordmark-light.svg" alt="bloodtools" width="147" height="30"></a>
+<nav class="nav-links" aria-label="Primary">
+<a class="nav-link" href="#tools">Tools</a>
+<a class="nav-link" href="#benchmarks">Benchmarks</a>
+<a class="nav-link" href="#agents">For Agents</a>
+<a class="nav-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
+</nav>
+<button class="theme-toggle" id="theme-btn" type="button" aria-label="Switch to light theme" aria-pressed="false"><span class="theme-dot" aria-hidden="true"></span><span id="theme-lbl">Light</span></button>
+</div>
+</header>
+<main id="main">
+<section class="hero" id="top">
+<div class="wrap">
+<div class="hero-top"><svg class="hero-mark" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+  <defs>
+    <clipPath id="hero-drop-clip"><path d="M32,1c5.5,12 23,23 23,39c0,12.7 -10.3,23 -23,23c-12.7,0 -23,-10.3 -23,-23c0,-16 17.5,-27 23,-39z"/></clipPath>
+    <linearGradient id="hero-sheen-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <path class="hero-drop-body" fill="#E51732" fill-rule="evenodd" d="M32,1c5.5,12 23,23 23,39c0,12.7 -10.3,23 -23,23c-12.7,0 -23,-10.3 -23,-23c0,-16 17.5,-27 23,-39zM32,26a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8zM21.5,36.5a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8zM42.5,36.5a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8zM32,47a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8zM32,36.5a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8z"/>
+  <rect class="hero-sheen" x="-48" y="0" width="36" height="64" fill="url(#hero-sheen-grad)" clip-path="url(#hero-drop-clip)"/>
+</svg><span class="hero-eyebrow mono">Blood 0.0.25 · Native Systems Suite</span></div>
+<h1 class="hero-title">Native developer &amp; agent tools, written in <span class="accent-word">Blood</span>.</h1>
+<p class="hero-sub">Zero garbage collector. Single-digit megabytes. Built for humans and AI coding agents.</p>
+<div class="install-box">
+<div class="install-cmd-wrap"><span class="install-prompt mono" aria-hidden="true">$</span><code class="install-cmd" id="install-cmd">curl -fsSL https://raw.githubusercontent.com/vilmerfrost/bloodtools/main/install.sh | sh</code></div>
+<button class="btn-primary" type="button" data-copy="curl -fsSL https://raw.githubusercontent.com/vilmerfrost/bloodtools/main/install.sh | sh" aria-label="Copy install command">Copy</button>
+</div>
+<div class="stat-strip" aria-label="Suite specifications">
+<div class="stat-cell"><div class="stat-val num">9</div><div class="stat-lbl mono">Native tools</div></div>
+<div class="stat-cell"><div class="stat-val num">Blood 0.0.25</div><div class="stat-lbl mono">Zero-GC toolchain</div></div>
+<div class="stat-cell"><div class="stat-val num">3–13 MB</div><div class="stat-lbl mono">Peak RAM</div></div>
+<div class="stat-cell"><div class="stat-val num">0</div><div class="stat-lbl mono">GC pauses</div></div>
+</div>
+</div>
+</section>
+<section class="section" id="tools">
+<div class="wrap">
+<div class="section-head"><div><div class="section-kicker mono">01 / THE SUITE</div><h2 class="section-title">Nine standalone native binaries</h2><p class="section-desc">Every tool compiles in ~0.2 s, runs offline with tiny RSS, ships adversarial torture checks, and supports an instant B*_OFF=1 escape hatch.</p></div></div>
+<div class="filter-bar" role="tablist" aria-label="Filter tools by category">
+<button class="filter-tab" type="button" role="tab" aria-selected="true" data-cat="all">All (9)</button>
+<button class="filter-tab" type="button" role="tab" aria-selected="false" data-cat="testing">Testing &amp; QA</button>
+<button class="filter-tab" type="button" role="tab" aria-selected="false" data-cat="remote">Remote &amp; Fleet</button>
+<button class="filter-tab" type="button" role="tab" aria-selected="false" data-cat="context">Code &amp; Context</button>
+<button class="filter-tab" type="button" role="tab" aria-selected="false" data-cat="synthesis">Synthesis</button>
+</div>
+<div class="tools-grid" id="tools-grid">
+<article class="tool-card" data-cat="testing">
+<div class="tool-head"><div class="tool-id-group"><div class="tool-icon-wrap"><svg class="tool-svg icon-btest" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+  <path fill="#E51732" fill-rule="evenodd" d="M32,1c5.5,12 23,23 23,39c0,12.7 -10.3,23 -23,23c-12.7,0 -23,-10.3 -23,-23c0,-16 17.5,-27 23,-39zM28.5,51.8L17.5,40.8L21.7,36.6L28.5,43.4L42.1,29.8L46.3,34z"/>
+  <path class="btest-check-glint" fill="none" stroke="var(--card-cutout)" stroke-width="2.2" stroke-linecap="square" d="M20.2,39.2L28.5,47.5L44.2,31.8"/>
+</svg></div><div><h3 class="tool-name mono">btest</h3><div class="tool-cat">Testing &amp; QA</div></div></div><span class="tool-idx mono">01</span></div>
+<p class="tool-summary">Pure-Blood Python VM, AOT compiler, Postgres Wire v3 client, chaos prover, and E2B warm-cache runner.</p>
+<div class="tool-stats"><div class="tool-stat-primary num">1,957× warm · 315× discovery</div><div class="tool-stat-secondary mono num">13.2 MB RSS · 24/24 torture</div></div>
+<div class="tool-cli-row"><code class="tool-cli">btest pytest tests/ --pg-pool</code><button class="btn-copy-sm" type="button" data-copy="btest pytest tests/ --pg-pool" aria-label="Copy btest CLI command">Copy</button></div>
+<div class="tool-foot"><a class="repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="btest repository on GitHub">github.com/vilmerfrost/btest →</a></div>
+</article>
+<article class="tool-card" data-cat="testing">
+<div class="tool-head"><div class="tool-id-group"><div class="tool-icon-wrap"><svg class="tool-svg icon-bview" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+  <defs>
+    <clipPath id="bview-eye-clip"><path d="M9,40A25.89,25.89 0 0 0 55,40A25.89,25.89 0 0 0 9,40z"/></clipPath>
+  </defs>
+  <path fill="#E51732" fill-rule="evenodd" d="M32,1C37.5,13 55,24 55,40A23,23 0 0 1 9,40C9,24 26.5,13 32,1zM9,40A25.89,25.89 0 0 0 55,40A25.89,25.89 0 0 0 9,40z"/>
+  <g clip-path="url(#bview-eye-clip)">
+    <g class="bview-eyelid-group">
+      <path class="bview-pupil" fill="#E51732" d="M32,28.5C33.86,32.56 39.79,36.29 39.79,41.71A7.79,7.79 0 0 1 24.21,41.71C24.21,36.29 30.14,32.56 32,28.5z"/>
+    </g>
+    <rect class="bview-lid-top" x="8" y="25" width="48" height="16" fill="#E51732"/>
+    <rect class="bview-lid-bot" x="8" y="39" width="48" height="16" fill="#E51732"/>
+  </g>
+</svg></div><div><h3 class="tool-name mono">bview</h3><div class="tool-cat">Testing &amp; QA</div></div></div><span class="tool-idx mono">02</span></div>
+<p class="tool-summary">Invisible 10-agent headless Chrome pool, visual &amp; WCAG A11y bug hunter, safe load tester, and ZK blind login.</p>
+<div class="tool-stats"><div class="tool-stat-primary num">35,478 req/s · -98.8% map</div><div class="tool-stat-secondary mono num">12.9 MB RSS · 30/30 torture</div></div>
+<div class="tool-cli-row"><code class="tool-cli">bview audit http://127.0.0.1:8787 --a11y</code><button class="btn-copy-sm" type="button" data-copy="bview audit http://127.0.0.1:8787 --a11y" aria-label="Copy bview CLI command">Copy</button></div>
+<div class="tool-foot"><a class="repo-link" href="https://github.com/vilmerfrost/bview" target="_blank" rel="noopener noreferrer" aria-label="bview repository on GitHub">github.com/vilmerfrost/bview →</a></div>
+</article>
+<article class="tool-card" data-cat="remote">
+<div class="tool-head"><div class="tool-id-group"><div class="tool-icon-wrap"><svg class="tool-svg icon-bssh" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+  <path class="bssh-key" fill="#E51732" fill-rule="evenodd" d="M59.47 1.2C55.57 11.7 59.47 28.8 49.87 38.4C43.54 44.73 33.95 45.8 26.51 41.62L24.13 44L30.8 50.67L26.4 55.07L19.73 48.4L16.4 51.73L23.07 58.4L18.67 62.8L4.53 48.67L19.04 34.16C14.87 26.72 15.94 17.13 22.27 10.8C31.87 1.2 48.97 5.1 59.47 1.2ZM44.63 16.04C39.73 17.86 31.75 16.04 27.27 20.52C23.71 24.08 23.71 29.84 27.27 33.4C30.82 36.96 36.59 36.96 40.15 33.4C44.63 28.92 42.81 20.94 44.63 16.04Z"/>
+  <rect class="bssh-cursor" x="45" y="53" width="12" height="3.2" rx="0.6" fill="#E51732"/>
+</svg></div><div><h3 class="tool-name mono">bssh</h3><div class="tool-cat">Remote &amp; Fleet</div></div></div><span class="tool-idx mono">03</span></div>
+<p class="tool-summary">ChaCha20-Poly1305 encrypted tunnel, 99.9% daemon-side log filter, Federated Fleet Hub, and offline mobile PWA.</p>
+<div class="tool-stats"><div class="tool-stat-primary num">39 µs RTT · 1.04 ms hub switch</div><div class="tool-stat-secondary mono num">3.91 MB idle · 22/22 torture</div></div>
+<div class="tool-cli-row"><code class="tool-cli">bssh run --group @linux --auto-pick -- cargo test</code><button class="btn-copy-sm" type="button" data-copy="bssh run --group @linux --auto-pick -- cargo test" aria-label="Copy bssh CLI command">Copy</button></div>
+<div class="tool-foot"><a class="repo-link" href="https://github.com/vilmerfrost/bssh" target="_blank" rel="noopener noreferrer" aria-label="bssh repository on GitHub">github.com/vilmerfrost/bssh →</a></div>
+</article>
+<article class="tool-card" data-cat="synthesis">
+<div class="tool-head"><div class="tool-id-group"><div class="tool-icon-wrap"><svg class="tool-svg icon-bsynth" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+  <path fill="#E51732" fill-rule="evenodd" d="M32,1C37.5,13 55,24 55,40C55,52.7 44.7,63 32,63C19.3,63 9,52.7 9,40C9,24 26.5,13 32,1ZM26.78,23.95C23.83,23.22 20.84,25.01 20.11,27.96L15.75,45.42C15.02,48.37 16.81,51.36 19.76,52.09L37.22,56.45C40.17,57.18 43.16,55.39 43.89,52.44L48.25,34.98C48.98,32.03 47.19,29.04 44.24,28.31Z"/>
+  <g class="bsynth-pips">
+    <circle class="bsynth-pip pip-1" cx="26.68" cy="31.35" r="3.75" fill="#E51732"/>
+    <circle class="bsynth-pip pip-2" cx="32" cy="40.2" r="3.75" fill="#E51732"/>
+    <circle class="bsynth-pip pip-3" cx="37.32" cy="49.05" r="3.75" fill="#E51732"/>
+  </g>
+</svg></div><div><h3 class="tool-name mono">bsynth</h3><div class="tool-cat">Synthesis</div></div></div><span class="tool-idx mono">04</span></div>
+<p class="tool-summary">Deterministic crash, lock, and TOCTOU chaos prover across 8 ecosystems with SARIF 2.1.0 and self-healing Nightwatch.</p>
+<div class="tool-stats"><div class="tool-stat-primary num">2.41M timelines/s · 624 ms VS Code</div><div class="tool-stat-secondary mono num">3.97 MB torture · 10/10 pass</div></div>
+<div class="tool-cli-row"><code class="tool-cli">bsynth scan --repo . --prove --sarif</code><button class="btn-copy-sm" type="button" data-copy="bsynth scan --repo . --prove --sarif" aria-label="Copy bsynth CLI command">Copy</button></div>
+<div class="tool-foot"><a class="repo-link" href="https://github.com/vilmerfrost/bsynth" target="_blank" rel="noopener noreferrer" aria-label="bsynth repository on GitHub">github.com/vilmerfrost/bsynth →</a></div>
+</article>
+<article class="tool-card" data-cat="context">
+<div class="tool-head"><div class="tool-id-group"><div class="tool-icon-wrap"><svg class="tool-svg icon-bbrain" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+  <path class="bbrain-body" fill="#E51732" fill-rule="evenodd" d="M32,1C37.5,13 55,24 55,40C55,52.7 44.7,63 32,63C19.3,63 9,52.7 9,40C9,24 26.5,13 32,1zM34,55.37C35.21,56.57 36.87,57.3 38.7,57.3C42.4,57.3 45.4,54.3 45.4,50.6C45.4,49.14 44.93,47.78 44.13,46.68L44.15,46.5C44.2,46.5 44.25,46.5 44.3,46.5C44.55,46.5 44.79,46.49 45.04,46.46Q44.9,46.42 44.77,46.38Q38,44.3 38,37.6Q38,37.2 38.15,36.83Q38.3,36.47 38.59,36.19Q38.87,35.9 39.23,35.75Q39.6,35.6 40,35.6Q40.4,35.6 40.77,35.75Q41.13,35.9 41.41,36.19Q41.7,36.47 41.85,36.83Q42,37.2 42,37.6Q42,41.35 45.95,42.56Q47.38,43 50.01,43.21C50.58,42.24 50.9,41.11 50.9,39.9C50.9,36.25 47.95,33.3 44.3,33.3C43.72,33.3 43.16,33.37 42.63,33.51C43.66,32.45 44.3,31 44.3,29.4C44.3,26.14 41.66,23.5 38.4,23.5C36.65,23.5 35.08,24.26 34,25.47zM25.6,23.5C22.34,23.5 19.7,26.14 19.7,29.4C19.7,31 20.34,32.45 21.37,33.51C20.84,33.37 20.28,33.3 19.7,33.3C16.05,33.3 13.1,36.25 13.1,39.9C13.1,41.11 13.42,42.24 13.99,43.21Q16.62,43 18.05,42.56Q22,41.35 22,37.6Q22,37.2 22.15,36.83Q22.3,36.47 22.59,36.19Q22.87,35.9 23.23,35.75Q23.6,35.6 24,35.6Q24.4,35.6 24.77,35.75Q25.13,35.9 25.41,36.19Q25.7,36.47 25.85,36.83Q26,37.2 26,37.6Q26,44.3 19.23,46.38Q19.1,46.42 18.96,46.46C19.21,46.49 19.45,46.5 19.7,46.5C19.75,46.5 19.8,46.5 19.85,46.5L19.87,46.68C19.07,47.78 18.6,49.14 18.6,50.6C18.6,54.3 21.6,57.3 25.3,57.3C27.13,57.3 28.79,56.57 30,55.37L30,25.47C28.92,24.26 27.35,23.5 25.6,23.5z"/>
+</svg></div><div><h3 class="tool-name mono">bbrain</h3><div class="tool-cat">Code &amp; Context</div></div></div><span class="tool-idx mono">05</span></div>
+<p class="tool-summary">Offline hybrid BM25 + BLAS semantic code and git index resolving Done != Live across reverts, re-lands, and flags.</p>
+<div class="tool-stats"><div class="tool-stat-primary num">3.19 ms on 1M Linux symbols</div><div class="tool-stat-secondary mono num">12.2 MB RSS · 14/14 torture</div></div>
+<div class="tool-cli-row"><code class="tool-cli">bbrain query &quot;monotonic fencing token&quot;</code><button class="btn-copy-sm" type="button" data-copy="bbrain query &quot;monotonic fencing token&quot;" aria-label="Copy bbrain CLI command">Copy</button></div>
+<div class="tool-foot"><a class="repo-link" href="https://github.com/vilmerfrost/bbrain" target="_blank" rel="noopener noreferrer" aria-label="bbrain repository on GitHub">github.com/vilmerfrost/bbrain →</a></div>
+</article>
+<article class="tool-card" data-cat="context">
+<div class="tool-head"><div class="tool-id-group"><div class="tool-icon-wrap"><svg class="tool-svg icon-bcomp" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+  <path fill="#E51732" d="M32,1c5.5,12 23,23 23,39c0,12.7 -10.3,23 -23,23c-12.7,0 -23,-10.3 -23,-23c0,-16 17.5,-27 23,-39z"/>
+  <path class="bcomp-left" fill="var(--card-cutout)" d="M29,40.5L20.5,32L17,35.5L22,40.5L17,45.5L20.5,49z"/>
+  <path class="bcomp-right" fill="var(--card-cutout)" d="M35,40.5L43.5,32L47,35.5L42,40.5L47,45.5L43.5,49z"/>
+</svg></div><div><h3 class="tool-name mono">bcomp</h3><div class="tool-cat">Code &amp; Context</div></div></div><span class="tool-idx mono">06</span></div>
+<p class="tool-summary">5-provider streaming token auditor, 57 µs shell/MCP/snapshot compressor, -96.3% task capsules, and zero-bust JIT rules.</p>
+<div class="tool-stats"><div class="tool-stat-primary num">1.28 GB/s · 99.87M tok saved</div><div class="tool-stat-secondary mono num">56.9 µs p50 · 12/12 torture</div></div>
+<div class="tool-cli-row"><code class="tool-cli">bcomp run -- pytest -q</code><button class="btn-copy-sm" type="button" data-copy="bcomp run -- pytest -q" aria-label="Copy bcomp CLI command">Copy</button></div>
+<div class="tool-foot"><a class="repo-link" href="https://github.com/vilmerfrost/bcomp" target="_blank" rel="noopener noreferrer" aria-label="bcomp repository on GitHub">github.com/vilmerfrost/bcomp →</a></div>
+</article>
+<article class="tool-card" data-cat="context">
+<div class="tool-head"><div class="tool-id-group"><div class="tool-icon-wrap"><svg class="tool-svg icon-bdiff" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+  <path class="bdiff-left" fill="#E51732" d="M29.5,1c-4.62,10.08 -19.32,19.32 -19.32,32.76c0,10.67 8.65,19.32 19.32,19.32z"/>
+  <path class="bdiff-right" fill="#E51732" d="M34.5,10.9c4.62,10.08 19.32,19.32 19.32,32.76c0,10.67 -8.65,19.32 -19.32,19.32z"/>
+</svg></div><div><h3 class="tool-name mono">bdiff-live</h3><div class="tool-cat">Code &amp; Context</div></div></div><span class="tool-idx mono">07</span></div>
+<p class="tool-summary">Live FSEvents/inotify cross-worktree signature, flag, schema, and 3-way conflict watcher for parallel agent lanes.</p>
+<div class="tool-stats"><div class="tool-stat-primary num">0.12 ms claim-check · 0.19 ms watch</div><div class="tool-stat-secondary mono num">12.0 MB idle · 8/8 torture</div></div>
+<div class="tool-cli-row"><code class="tool-cli">bdiff-live claim-check --file src/api.py</code><button class="btn-copy-sm" type="button" data-copy="bdiff-live claim-check --file src/api.py" aria-label="Copy bdiff-live CLI command">Copy</button></div>
+<div class="tool-foot"><a class="repo-link" href="https://github.com/vilmerfrost/bdiff-live" target="_blank" rel="noopener noreferrer" aria-label="bdiff-live repository on GitHub">github.com/vilmerfrost/bdiff-live →</a></div>
+</article>
+<article class="tool-card" data-cat="remote">
+<div class="tool-head"><div class="tool-id-group"><div class="tool-icon-wrap"><svg class="tool-svg icon-bmerge" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+  <path class="bmerge-a" fill="#E51732" d="M7,10C8.2,14.03 12,17.67 12,23V24A12,12 0 0 0 24,36H33.76A8,8 0 1 1 33.76,46H24A22,22 0 0 1 2,24V23C2,17.67 5.8,14.03 7,10z"/>
+  <path class="bmerge-b" fill="#E51732" d="M40,1.5C45.26,13.65 62,24.79 62,41A22,22 0 0 1 19.77,49.65A26,26 0 0 0 24,50H32.06A12,12 0 1 0 32.06,32H24A8,8 0 0 1 20.12,31C24.8,19.86 35.89,10.99 40,1.5z"/>
+</svg></div><div><h3 class="tool-name mono">bmerge</h3><div class="tool-cat">Remote &amp; Fleet</div></div></div><span class="tool-idx mono">08</span></div>
+<p class="tool-summary">Speculative batch merge-train folder, parallel O(log N) poison and pairwise bisector, and atomic CAS apply/rollback.</p>
+<div class="tool-stats"><div class="tool-stat-primary num">47 ms 8-branch fold · 2.41× bisect</div><div class="tool-stat-secondary mono num">315 ms CAS apply · 6/6 torture</div></div>
+<div class="tool-cli-row"><code class="tool-cli">bmerge plan --repo . --base main --jobs 4</code><button class="btn-copy-sm" type="button" data-copy="bmerge plan --repo . --base main --jobs 4" aria-label="Copy bmerge CLI command">Copy</button></div>
+<div class="tool-foot"><a class="repo-link" href="https://github.com/vilmerfrost/bmerge" target="_blank" rel="noopener noreferrer" aria-label="bmerge repository on GitHub">github.com/vilmerfrost/bmerge →</a></div>
+</article>
+<article class="tool-card" data-cat="remote">
+<div class="tool-head"><div class="tool-id-group"><div class="tool-icon-wrap"><svg class="tool-svg icon-broute" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+  <path class="broute-body" fill="#E51732" d="M32,1C37.5,13 55,24 55,40A23,23 0 0 1 28.5,62.73V43A4.5,4.5 0 0 1 33,38.5H37.5V45L49,35L37.5,25V31.5H33A11.5,11.5 0 0 0 21.5,43V60.46A23,23 0 0 1 9,40C9,24 26.5,13 32,1z"/>
+</svg></div><div><h3 class="tool-name mono">broute</h3><div class="tool-cat">Remote &amp; Fleet</div></div></div><span class="tool-idx mono">09</span></div>
+<p class="tool-summary">Multi-account fleet quota miner, same-flagship account-shift-first router across 5 providers, and incremental spin watch.</p>
+<div class="tool-stats"><div class="tool-stat-primary num">644 MB/s · 56 µs live-quota pick</div><div class="tool-stat-secondary mono num">13.1 MB RSS · 0 superseded</div></div>
+<div class="tool-cli-row"><code class="tool-cli">broute pick --live-quota --task code</code><button class="btn-copy-sm" type="button" data-copy="broute pick --live-quota --task code" aria-label="Copy broute CLI command">Copy</button></div>
+<div class="tool-foot"><a class="repo-link" href="https://github.com/vilmerfrost/broute" target="_blank" rel="noopener noreferrer" aria-label="broute repository on GitHub">github.com/vilmerfrost/broute →</a></div>
+</article>
+</div>
+</div>
+</section>
+<section class="section" id="benchmarks">
+<div class="wrap">
+<div class="section-head"><div><div class="section-kicker mono">02 / VERIFIED NUMBERS</div><h2 class="section-title">Measured against real workloads</h2><p class="section-desc">Every figure below is measured with Blood 0.0.25 release builds on Apple Silicon arm64 &amp; Linux x86_64 against torvalds/linux, microsoft/vscode, Docker Postgres 17, and 8.46 GB of multi-provider logs.</p></div></div>
+<div class="bench-panel" role="region" aria-label="Benchmark comparison table">
+<div class="bench-header mono" aria-hidden="true"><span>Tool</span><span>Workload</span><span>Baseline</span><span>Bloodtools</span><span>Delta</span><span style="text-align:right">Peak RAM</span></div>
+<div class="bench-row">
+<div class="bench-cols">
+<div class="bench-tool mono">btest</div>
+<div class="bench-workload">47-module Docker Postgres pytest batch (warm cache)</div>
+<div class="bench-base mono num">76.91 s stock pytest</div>
+<div class="bench-blood mono num">39.3 ms</div>
+<div class="bench-ratio mono num">1,957× faster</div>
+<div class="bench-ram mono num">13.2 MB</div>
+</div>
+<div class="bench-bar-track" aria-hidden="true"><div class="bench-bar-fill" style="width:100%"></div></div>
+</div>
+<div class="bench-row">
+<div class="bench-cols">
+<div class="bench-tool mono">btest</div>
+<div class="bench-workload">132-unit selftests discovery + directive parse</div>
+<div class="bench-base mono num">2,353 ms Bash 3.2</div>
+<div class="bench-blood mono num">7.46 ms</div>
+<div class="bench-ratio mono num">315.4× faster</div>
+<div class="bench-ram mono num">4.1 MB</div>
+</div>
+<div class="bench-bar-track" aria-hidden="true"><div class="bench-bar-fill" style="width:94%"></div></div>
+</div>
+<div class="bench-row">
+<div class="bench-cols">
+<div class="bench-tool mono">bview</div>
+<div class="bench-workload">Bloated SPA DOM receipt vs bview map JSON</div>
+<div class="bench-base mono num">69.3 KB raw DOM</div>
+<div class="bench-blood mono num">813 B</div>
+<div class="bench-ratio mono num">-98.8% bytes</div>
+<div class="bench-ram mono num">12.9 MB</div>
+</div>
+<div class="bench-bar-track" aria-hidden="true"><div class="bench-bar-fill" style="width:91%"></div></div>
+</div>
+<div class="bench-row">
+<div class="bench-cols">
+<div class="bench-tool mono">bbrain</div>
+<div class="bench-workload">torvalds/linux (1.00M symbols, 35M LOC) query p50</div>
+<div class="bench-base mono num">1.24 GB+ / &gt;224 s</div>
+<div class="bench-blood mono num">3.19 ms</div>
+<div class="bench-ratio mono num">p50 offline</div>
+<div class="bench-ram mono num">12.2 MB</div>
+</div>
+<div class="bench-bar-track" aria-hidden="true"><div class="bench-bar-fill" style="width:89%"></div></div>
+</div>
+<div class="bench-row">
+<div class="bench-cols">
+<div class="bench-tool mono">bssh</div>
+<div class="bench-workload">Remote 2.06 MB build log wire transfer + tunnel RTT</div>
+<div class="bench-base mono num">2,289 KB raw SSH</div>
+<div class="bench-blood mono num">1.96 KB / 39 µs</div>
+<div class="bench-ratio mono num">-99.9% wire</div>
+<div class="bench-ram mono num">3.9 MB</div>
+</div>
+<div class="bench-bar-track" aria-hidden="true"><div class="bench-bar-fill" style="width:96%"></div></div>
+</div>
+<div class="bench-row">
+<div class="bench-cols">
+<div class="bench-tool mono">bsynth</div>
+<div class="bench-workload">microsoft/vscode (3.10M LOC, 10,086 files) --prove</div>
+<div class="bench-base mono num">15.83 s single-pass</div>
+<div class="bench-blood mono num">624 ms</div>
+<div class="bench-ratio mono num">25.4× faster</div>
+<div class="bench-ram mono num">26.8 MB</div>
+</div>
+<div class="bench-bar-track" aria-hidden="true"><div class="bench-bar-fill" style="width:82%"></div></div>
+</div>
+<div class="bench-row">
+<div class="bench-cols">
+<div class="bench-tool mono">bcomp</div>
+<div class="bench-workload">14-day 5-provider transcript replay (8.46 GB, 238.7k calls)</div>
+<div class="bench-base mono num">207.2M raw tokens</div>
+<div class="bench-blood mono num">109.2M tok</div>
+<div class="bench-ratio mono num">-47.3% / 57 µs</div>
+<div class="bench-ram mono num">71.0 MB</div>
+</div>
+<div class="bench-bar-track" aria-hidden="true"><div class="bench-bar-fill" style="width:76%"></div></div>
+</div>
+<div class="bench-row">
+<div class="bench-cols">
+<div class="bench-tool mono">bdiff-live</div>
+<div class="bench-workload">16-lane cross-worktree conflict &amp; contract scan</div>
+<div class="bench-base mono num">1,238 ms merge-tree</div>
+<div class="bench-blood mono num">160 ms / 0.19 ms</div>
+<div class="bench-ratio mono num">7.7× + live</div>
+<div class="bench-ram mono num">12.0 MB</div>
+</div>
+<div class="bench-bar-track" aria-hidden="true"><div class="bench-bar-fill" style="width:78%"></div></div>
+</div>
+<div class="bench-row">
+<div class="bench-cols">
+<div class="bench-tool mono">bmerge</div>
+<div class="bench-workload">8-branch mixed merge train (2 poisons, --jobs 4)</div>
+<div class="bench-base mono num">3.13 s serial bisect</div>
+<div class="bench-blood mono num">1.30 s / 47 ms fold</div>
+<div class="bench-ratio mono num">2.41× bisect</div>
+<div class="bench-ram mono num">8.4 MB</div>
+</div>
+<div class="bench-bar-track" aria-hidden="true"><div class="bench-bar-fill" style="width:68%"></div></div>
+</div>
+</div>
+<div class="bench-meta"><span>All 9 tools ship self-contained adversarial torture suites (132+ live checks passing, 0 lint findings).</span><a class="bench-svg-link chart-dark" href="numbers-dark.svg" target="_blank" rel="noopener noreferrer">Open raw benchmark SVG →</a><a class="bench-svg-link chart-light" href="numbers-light.svg" target="_blank" rel="noopener noreferrer">Open raw benchmark SVG →</a></div>
+</div>
+</section>
+<section class="section" id="agents">
+<div class="wrap">
+<div class="section-head"><div><div class="section-kicker mono">03 / ARCHITECTURE</div><h2 class="section-title">Built for humans &amp; coding agents</h2><p class="section-desc">High-parallelism agent fleets fail on slow process spawns, noisy 40k-token DOM dumps, and fragile remote shells. Bloodtools replaces the entire loop natively.</p></div></div>
+<div class="spotlight-grid">
+<article class="spotlight-card">
+<div class="spotlight-badge mono">BROWSER &amp; QA</div>
+<h3 class="spotlight-title">bview Invisible Chrome Pool</h3>
+<p class="spotlight-sub">Zero focus-stealing windows, compact agent maps, and Zero-Knowledge blind login.</p>
+<ul class="spotlight-list">
+<li>10 isolated BrowserContext sessions sharing one --headless=new daemon (0 leaks, 0 stolen focus)</li>
+<li>Pure-Blood geometry &amp; WCAG 2.1 A11y engine catches overlaps, clipped focus rings, and low contrast</li>
+<li>Zero-Knowledge 1Password blind login (0600 allowlist) + 2 ms RAM-only auth-clone across workers</li>
+<li>35,478 req/s safe Keep-Alive load tester with loopback lock and automatic circuit breaker</li>
+</ul>
+<div class="spotlight-metrics"><div><div class="sp-m-val mono num">30 / 30</div><div class="sp-m-lbl">Torture checks</div></div><div><div class="sp-m-val mono num">-98.8%</div><div class="sp-m-lbl">DOM map bytes</div></div></div>
+</article>
+<article class="spotlight-card">
+<div class="spotlight-badge mono">EXECUTION &amp; CI</div>
+<h3 class="spotlight-title">btest Zero-Python &amp; E2B Packs</h3>
+<p class="spotlight-sub">Run real Python &amp; Postgres tests natively with 0 ms ephemeral VM warm wake-ups.</p>
+<ul class="spotlight-list">
+<li>2.9 KB SHA-256-sealed cache packs wake fresh E2B sandboxes at 0.00 ms exec with 0 host paths</li>
+<li>Pure-Blood Postgres Wire v3 + SCRAM-SHA-256 + --pg-pool clones per-test template databases</li>
+<li>Stage 3 bpy-aot compiles numeric Python suites to native ARM64/x86_64 binaries (up to 24.1×)</li>
+<li>DetClock + CrashFs multiverse chaos shrinks non-atomic bugs into 1-step deterministic seeds</li>
+</ul>
+<div class="spotlight-metrics"><div><div class="sp-m-val mono num">2.9 KB</div><div class="sp-m-lbl">E2B cache pack</div></div><div><div class="sp-m-val mono num">0 ms</div><div class="sp-m-lbl">Warm skip exec</div></div></div>
+</article>
+<article class="spotlight-card">
+<div class="spotlight-badge mono">FLEET &amp; MOBILE</div>
+<h3 class="spotlight-title">bssh Federated Mesh &amp; PWA</h3>
+<p class="spotlight-sub">Encrypted multi-host agent broker with 1-click Tailscale switching from desktop or iPhone.</p>
+<ul class="spotlight-list">
+<li>Ed25519 + X25519 + ChaCha20-Poly1305 daemon running in 3.91 MB idle RAM at 39 µs median RTT</li>
+<li>Federated Web Hub multiplexes live PTYs across hosts with 1.04 ms switch and 0 external CDNs</li>
+<li>Declarative @groups fan-out, 76 µs native SYSINFO telemetry, and auto_pick concurrency broker</li>
+<li>APFS CoW --workspace-lane isolation, terminal QR pairing, and daemon-enforced sudo policy guard</li>
+</ul>
+<div class="spotlight-metrics"><div><div class="sp-m-val mono num">3.91 MB</div><div class="sp-m-lbl">Idle hub RSS</div></div><div><div class="sp-m-val mono num">99.91%</div><div class="sp-m-lbl">Log reduction</div></div></div>
+</article>
+</div>
+</div>
+</section>
+</main>
+<footer class="site-footer">
+<div class="wrap footer-inner">
+<div class="footer-stamp mono num">Generated in <strong>3.7 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-links">
+<a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
+<a class="footer-link" href="https://blood-lang.org" target="_blank" rel="noopener noreferrer">Blood Language</a>
+<a class="footer-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+</div>
+</div>
+</footer>
+<script>
+(function() {
+  var root = document.documentElement;
+  var themeBtn = document.getElementById('theme-btn');
+  var themeLbl = document.getElementById('theme-lbl');
+  function syncThemeUI() {
+    var isLight = root.getAttribute('data-theme') === 'light';
+    if (themeLbl) themeLbl.textContent = isLight ? 'Dark' : 'Light';
+    if (themeBtn) {
+      themeBtn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
+      themeBtn.setAttribute('aria-label', isLight ? 'Switch to dark theme' : 'Switch to light theme');
+    }
+  }
+  syncThemeUI();
+  if (themeBtn) {
+    themeBtn.addEventListener('click', function() {
+      var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('bt-theme', next); } catch (_) {}
+      syncThemeUI();
+    });
+  }
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.filter-tab'));
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.tool-card'));
+  function selectCat(cat) {
+    tabs.forEach(function(tab) {
+      tab.setAttribute('aria-selected', tab.getAttribute('data-cat') === cat ? 'true' : 'false');
+    });
+    cards.forEach(function(card) {
+      var match = cat === 'all' || card.getAttribute('data-cat') === cat;
+      card.classList.toggle('hidden', !match);
+    });
+  }
+  tabs.forEach(function(tab, idx) {
+    tab.addEventListener('click', function() { selectCat(tab.getAttribute('data-cat')); });
+    tab.addEventListener('keydown', function(e) {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+        e.preventDefault();
+        var dir = e.key === 'ArrowRight' ? 1 : -1;
+        var next = tabs[(idx + dir + tabs.length) % tabs.length];
+        next.focus();
+        selectCat(next.getAttribute('data-cat'));
+      }
+    });
+  });
+  var copyBtns = Array.prototype.slice.call(document.querySelectorAll('[data-copy]'));
+  copyBtns.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var text = btn.getAttribute('data-copy') || '';
+      var orig = btn.textContent;
+      function markCopied() {
+        btn.textContent = 'Copied';
+        setTimeout(function() { btn.textContent = orig; }, 1400);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(markCopied).catch(markCopied);
+      } else {
+        markCopied();
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,296 @@
+namespace sitegen
+
+pub fn version() -> str {
+    "0.1.0"
+}
+
+@derive(Copy, Eq, Show)
+pub enum CliMode {
+    Build,
+    Serve,
+    Help,
+    Version,
+}
+
+@derive(Eq, Show)
+pub struct CliArgs {
+    pub mode: CliMode,
+    pub out_dir: str,
+    pub serve_dir: str,
+    pub port: u16,
+}
+
+pub struct BuildReport {
+    pub index_path: str,
+    pub html_bytes: u64,
+    pub asset_count: u64,
+    pub elapsed_ms_str: str,
+}
+
+pub enum SiteError {
+    InvalidInput { detail: str },
+    IoFailed { detail: str },
+}
+
+pub fn SiteError.describe(err: SiteError) -> str {
+    match err {
+        .InvalidInput { detail } => detail.clone(),
+        .IoFailed { detail } => detail.clone(),
+    }
+}
+
+priv fn write_stdout(text: str) needs { std.sys.Stdio } {
+    let _res = try { std.sys.Stdio.write_out(text)? }
+}
+
+pub fn usage_text() -> str {
+    "sitegen 0.1.0 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
+}
+
+pub fn format_ms_tenths(elapsed_ns: u64) -> str {
+    let us = elapsed_ns / 1000u64
+    let tenths_total = (us + 50u64) / 100u64
+    let whole = tenths_total / 10u64
+    let frac = tenths_total % 10u64
+    "${whole}.${frac}"
+}
+
+priv fn take_flag_value(args: Vec<str>, idx: u64, flag_name: str) -> str fails { SiteError } {
+    if idx + 1u64 >= args.len() {
+        fail SiteError.InvalidInput { detail: "missing value for ${flag_name}" }
+    }
+    args[idx + 1u64].clone()
+}
+
+priv fn parse_port(raw: str) -> u16 fails { SiteError } {
+    let trimmed = raw.trim()
+    let parsed: u64 = try {
+        std.num.parse_u64(trimmed)?
+    } catch {
+        std.Malformed { .. } => fail SiteError.InvalidInput { detail: "invalid --port '${raw}'" },
+        std.Overflow { .. } => fail SiteError.InvalidInput { detail: "invalid --port '${raw}' (overflow)" },
+    }
+    if parsed == 0u64 || parsed > 65535u64 {
+        fail SiteError.InvalidInput { detail: "--port must be in 1..65535" }
+    }
+    parsed.to_u16()
+}
+
+pub fn parse_cli_args(args: Vec<str>) -> CliArgs fails { SiteError } {
+    let out = CliArgs {
+        mode: .Help,
+        out_dir: "../docs",
+        serve_dir: "../docs",
+        port: 8787u16,
+    }
+    if args.is_empty() {
+        return out
+    }
+    let first = args[0]
+    if first == "-h" || first == "--help" || first == "help" {
+        return out
+    }
+    if first == "-V" || first == "--version" || first == "version" {
+        out.mode = .Version
+        return out
+    }
+    if first == "build" {
+        out.mode = .Build
+    } else if first == "serve" {
+        out.mode = .Serve
+    } else {
+        fail SiteError.InvalidInput { detail: "unknown subcommand '${first}' (expected 'build' or 'serve')" }
+    }
+    let i: u64 = 1u64
+    while i < args.len() {
+        let arg = args[i]
+        if arg == "-h" || arg == "--help" {
+            out.mode = .Help
+            return out
+        } else if arg == "--out" {
+            out.out_dir = take_flag_value(args, i, "--out")?
+            i = i + 2u64
+        } else if arg == "--dir" {
+            out.serve_dir = take_flag_value(args, i, "--dir")?
+            i = i + 2u64
+        } else if arg == "--port" {
+            let p_raw = take_flag_value(args, i, "--port")?
+            out.port = parse_port(p_raw)?
+            i = i + 2u64
+        } else {
+            fail SiteError.InvalidInput { detail: "unexpected argument '${arg}'" }
+        }
+    }
+    out
+}
+
+priv fn write_public_file(path: str, text: str) needs { std.sys.Fs, std.sys.Clock } fails { SiteError } {
+    let raw = std.bytes.of_str(text)
+    let tmp_path = "${path}.tmp.${std.sys.Clock.now()}"
+    let tmp_os = std.path.OsPath.from_str(tmp_path)
+    let dst_os = std.path.OsPath.from_str(path)
+    let fd = try {
+        std.sys.Fs.open_mode_os(tmp_os, std.sys.OpenHow.CreateNew, 0o644u32)?
+    } catch {
+        e => fail SiteError.IoFailed { detail: "failed to open '${path}': ${e.kind.message()}" },
+    }
+    let write_res: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.write_all(fd, raw.view_of())?
+    }
+    let close_res: Result<(), std.sys.IoError> = try {
+        std.sys.Fs.close(move fd)?
+    }
+    if write_res is .Err(e) {
+        let _rm = try { std.sys.Fs.remove(tmp_path)? }
+        fail SiteError.IoFailed { detail: "failed to write '${path}': ${e.kind.message()}" }
+    }
+    if close_res is .Err(e) {
+        let _rm = try { std.sys.Fs.remove(tmp_path)? }
+        fail SiteError.IoFailed { detail: "failed to close '${path}': ${e.kind.message()}" }
+    }
+    try {
+        std.sys.Fs.rename_os(tmp_os, dst_os)?
+    } catch {
+        e => {
+            let _rm = try { std.sys.Fs.remove(tmp_path)? }
+            fail SiteError.IoFailed { detail: "failed to rename '${path}': ${e.kind.message()}" }
+        },
+    }
+}
+
+pub fn build_site(out_dir: str) -> BuildReport needs { std.sys.Fs, std.sys.Clock } fails { SiteError } {
+    let t0 = std.sys.Clock.now()
+    let assets_dir = std.path.join(out_dir, "assets")
+    try {
+        std.sys.Fs.make_dir_all(assets_dir)?
+    } catch {
+        e => fail SiteError.IoFailed { detail: "failed to create '${assets_dir}': ${e.kind.message()}" },
+    }
+
+    let assets = raw_svg_assets()
+    let written: u64 = 0u64
+    for a in assets {
+        let dest = std.path.join(assets_dir, a.filename)
+        write_public_file(dest, a.content)?
+        written = written + 1u64
+    }
+
+    let cname_path = std.path.join(out_dir, "CNAME")
+    write_public_file(cname_path, "bloodtools.bloodpkgs.org\n")?
+
+    let _probe_html = render_index_html("0.0")
+    let t1 = std.sys.Clock.now()
+    let elapsed_ns = if t1 >= t0 { t1 - t0 } else { 0u64 }
+    let elapsed_ms_str = format_ms_tenths(elapsed_ns)
+    let final_html = render_index_html(elapsed_ms_str)
+
+    let index_path = std.path.join(out_dir, "index.html")
+    write_public_file(index_path, final_html)?
+
+    BuildReport {
+        index_path,
+        html_bytes: final_html.len(),
+        asset_count: written,
+        elapsed_ms_str,
+    }
+}
+
+pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Net, std.sys.Stdio } {
+    let parsed = try {
+        parse_cli_args(args)?
+    } catch {
+        err => {
+            std.sys.Stdio.eprintln("sitegen error: ${err.describe()}")
+            return 2u8
+        },
+    }
+    match parsed.mode {
+        .Help => {
+            write_stdout(usage_text())
+            0u8
+        },
+        .Version => {
+            write_stdout("sitegen ${version()}\n")
+            0u8
+        },
+        .Build => {
+            let rep = try {
+                build_site(parsed.out_dir)?
+            } catch {
+                err => {
+                    std.sys.Stdio.eprintln("sitegen error: ${err.describe()}")
+                    return 1u8
+                },
+            }
+            write_stdout("sitegen: built ${rep.index_path} (${rep.html_bytes} bytes, ${rep.asset_count} SVG assets) in ${rep.elapsed_ms_str} ms\n")
+            0u8
+        },
+        .Serve => serve_directory(parsed.serve_dir, parsed.port),
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        run_cli(args)
+    }
+}
+
+test "cli_parse_build_and_serve" {
+    let b = parse_cli_args(["build", "--out", "/tmp/out"])?
+    assert(b.mode == .Build)
+    assert(b.out_dir == "/tmp/out")
+
+    let s = parse_cli_args(["serve", "--dir", "/tmp/site", "--port", "9090"])?
+    assert(s.mode == .Serve)
+    assert(s.serve_dir == "/tmp/site")
+    assert(s.port == 9090u16)
+
+    assert((try { parse_cli_args(["bogus"])? }) is .Err(_))
+    assert((try { parse_cli_args(["serve", "--port", "0"])? }) is .Err(_))
+}
+
+test "mime_and_path_sanitization" {
+    assert(mime_type_for_path("index.html") == "text/html; charset=utf-8")
+    assert(mime_type_for_path("assets/bview.svg") == "image/svg+xml")
+    assert(mime_type_for_path("app.css") == "text/css; charset=utf-8")
+
+    assert(sanitize_request_path("/") == .Some("index.html"))
+    assert(sanitize_request_path("/assets/bview.svg?v=1") == .Some("assets/bview.svg"))
+    assert(sanitize_request_path("/../etc/passwd") == .None)
+    assert(sanitize_request_path("/%2e%2e/secret") == .None)
+}
+
+test "format_ms_tenths_rounding" {
+    assert(format_ms_tenths(0u64) == "0.0")
+    assert(format_ms_tenths(1_440_000u64) == "1.4")
+    assert(format_ms_tenths(1_460_000u64) == "1.5")
+    assert(format_ms_tenths(12_300_000u64) == "12.3")
+}
+
+test "build_site_end_to_end" {
+    provide { std.sys.Host } {
+        let tmp_dir = "/tmp/sitegen-test-${std.sys.Clock.now()}"
+        let rep = build_site(tmp_dir)?
+        assert(rep.asset_count == 12u64)
+        assert(rep.html_bytes > 10000u64)
+        let html = std.sys.Fs.read_text(rep.index_path)?
+        assert(html.contains("bloodtools"))
+        assert(html.contains("btest"))
+        assert(html.contains("bview"))
+        assert(html.contains("bssh"))
+        assert(html.contains("bsynth"))
+        assert(html.contains("bbrain"))
+        assert(html.contains("bcomp"))
+        assert(html.contains("bdiff-live"))
+        assert(html.contains("bmerge"))
+        assert(html.contains("broute"))
+        assert(html.contains("by pure Blood 0.0.25"))
+        assert(!html.contains("/Users/"))
+        let cname = std.sys.Fs.read_text(std.path.join(tmp_dir, "CNAME"))?
+        assert(cname == "bloodtools.bloodpkgs.org\n")
+        let bview_svg = std.sys.Fs.read_text(std.path.join(tmp_dir, "assets/bview.svg"))?
+        assert(bview_svg.contains("#E51732"))
+        let _rm = try { std.sys.Fs.remove_tree(tmp_dir)? }
+    }
+}

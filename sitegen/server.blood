@@ -1,0 +1,180 @@
+namespace sitegen
+
+pub fn mime_type_for_path(path: str) -> str {
+    if path.ends_with(".html") || path.ends_with(".htm") {
+        return "text/html; charset=utf-8"
+    }
+    if path.ends_with(".svg") {
+        return "image/svg+xml"
+    }
+    if path.ends_with(".css") {
+        return "text/css; charset=utf-8"
+    }
+    if path.ends_with(".js") {
+        return "application/javascript; charset=utf-8"
+    }
+    if path.ends_with(".png") {
+        return "image/png"
+    }
+    if path.ends_with(".json") {
+        return "application/json; charset=utf-8"
+    }
+    if path.ends_with(".txt") || path.ends_with("CNAME") {
+        return "text/plain; charset=utf-8"
+    }
+    "application/octet-stream"
+}
+
+priv fn str_slice(s: str, start: u64, end_pos: u64) -> str {
+    let n = s.len()
+    let hi = if end_pos > n { n } else { end_pos }
+    let cap = if hi > start { hi - start } else { 0u64 }
+    let out = std.bytes.Bytes.with_capacity(cap)
+    let i = start
+    while i < hi {
+        out.push_byte(s.byte(i))
+        i = i + 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn sanitize_request_path(raw_target: str) -> Option<str> {
+    let target = raw_target.trim()
+    if !target.starts_with("/") {
+        return .None
+    }
+    let clean = match try { target.find("?")? } {
+        .Ok(q) => str_slice(target, 0u64, q),
+        .Err(_) => target.clone(),
+    }
+    if clean.contains("..") || clean.contains("\\") || clean.contains("%2e") || clean.contains("%2E") {
+        return .None
+    }
+    if clean == "/" || clean.is_empty() {
+        return .Some("index.html")
+    }
+    let trimmed = str_slice(clean, 1u64, clean.len())
+    if trimmed.ends_with("/") {
+        return .Some("${trimmed}index.html")
+    }
+    .Some(trimmed)
+}
+
+priv fn parse_request_line(line: str) -> Option<(str, str)> {
+    let trimmed = line.trim()
+    let sp1: u64 = match try { trimmed.find(" ")? } {
+        .Ok(p) => p,
+        .Err(_) => return .None,
+    }
+    let method = str_slice(trimmed, 0u64, sp1)
+    let rest = str_slice(trimmed, sp1 + 1u64, trimmed.len())
+    let sp2: u64 = match try { rest.find(" ")? } {
+        .Ok(p) => p,
+        .Err(_) => rest.len(),
+    }
+    let target = str_slice(rest, 0u64, sp2)
+    if method.is_empty() || target.is_empty() {
+        return .None
+    }
+    .Some((method, target))
+}
+
+priv fn build_text_response(status: str, body: str, send_body: bool) -> std.bytes.Bytes {
+    let hdr = "HTTP/1.1 ${status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: ${body.len()}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+    let out = std.bytes.Bytes.with_capacity(hdr.len() + body.len())
+    out.push_str(hdr)
+    if send_body {
+        out.push_str(body)
+    }
+    out
+}
+
+priv fn build_file_response(mime: str, file_bytes: Vec<u8>, send_body: bool) -> std.bytes.Bytes {
+    let hdr = "HTTP/1.1 200 OK\r\nContent-Type: ${mime}\r\nContent-Length: ${file_bytes.len()}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+    let cap = hdr.len() + if send_body { file_bytes.len() } else { 0u64 }
+    let out = std.bytes.Bytes.with_capacity(cap)
+    out.push_str(hdr)
+    if send_body {
+        let i: u64 = 0u64
+        while i < file_bytes.len() {
+            out.push_byte(file_bytes[i])
+            i = i + 1u64
+        }
+    }
+    out
+}
+
+priv fn handle_client(move conn: std.os.Fd, root_dir: str) needs { std.sys.Net, std.sys.Fs } {
+    let buf = std.bytes.Bytes.with_capacity(4096u64)
+    let n: u64 = match try { std.sys.Net.recv(conn, mut buf)? } {
+        .Ok(k) => k,
+        .Err(_) => {
+            std.sys.Net.close_quiet(move conn)
+            return
+        },
+    }
+    if n == 0u64 {
+        std.sys.Net.close_quiet(move conn)
+        return
+    }
+    let rx = buf.view_of()
+    let line_bytes = std.bytes.Bytes.with_capacity(rx.len())
+    let i: u64 = 0u64
+    while i < rx.len() && rx[i] != 10u8 && rx[i] != 13u8 {
+        line_bytes.push_byte(rx[i])
+        i = i + 1u64
+    }
+    let req_line = std.text.from_utf8_lossy(line_bytes.view_of())
+    let resp = match parse_request_line(req_line) {
+        .None => build_text_response("400 Bad Request", "Bad Request\n", true),
+        .Some((method, target)) => {
+            if method != "GET" && method != "HEAD" {
+                build_text_response("405 Method Not Allowed", "Method Not Allowed\n", method != "HEAD")
+            } else {
+                let send_body = method == "GET"
+                match sanitize_request_path(target) {
+                    .None => build_text_response("403 Forbidden", "Forbidden\n", send_body),
+                    .Some(rel_path) => {
+                        let full_path = std.path.join(root_dir, rel_path)
+                        match try { std.sys.Fs.read(full_path)? } {
+                            .Ok(file_bytes) => {
+                                let mime = mime_type_for_path(rel_path)
+                                build_file_response(mime, file_bytes, send_body)
+                            },
+                            .Err(_) => build_text_response("404 Not Found", "Not Found\n", send_body),
+                        }
+                    },
+                }
+            }
+        },
+    }
+    let _sent = try { std.sys.Net.send(conn, resp.view_of())? }
+    std.sys.Net.close_quiet(move conn)
+}
+
+pub fn serve_directory(root_dir: str, port: u16) -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Stdio } {
+    let listener_res = try {
+        std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions {})?
+    }
+    let listener = match move listener_res {
+        .Ok(fd) => move fd,
+        .Err(e) => {
+            std.sys.Stdio.eprintln("sitegen error: failed to listen on 127.0.0.1:${port} (${e.kind.message()})")
+            return 1u8
+        },
+    }
+    let actual_port: u16 = match try { std.sys.Net.local_port(listener)? } {
+        .Ok(p) => p,
+        .Err(_) => port,
+    }
+    let _out = try { std.sys.Stdio.write_out("sitegen serving ${root_dir} at http://127.0.0.1:${actual_port}/\n")? }
+    while true {
+        let conn_res = try { std.sys.Net.accept(listener)? }
+        match move conn_res {
+            .Ok(conn) => handle_client(move conn, root_dir),
+            .Err(_) => continue,
+        }
+    }
+    std.sys.Net.close_quiet(move listener)
+    0u8
+}
