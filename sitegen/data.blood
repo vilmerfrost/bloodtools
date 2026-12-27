@@ -211,7 +211,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         summary: "Cuts AI coding context bloat in 57 microseconds across 5 AI providers, shrinking noisy build logs and huge file reads without losing a single error.",
         stat_primary: "1.28 GB/s · 99.87M tokens saved",
         stat_secondary: "57 µs per call · 12/12 stress checks passed",
-        cli: "bcomp run -- pytest -q",
+        cli: "bcomp run --boundary tool-result -- pytest -q",
         repo_url: "https://github.com/vilmerfrost/bcomp",
     })
     out.push(ToolCard {

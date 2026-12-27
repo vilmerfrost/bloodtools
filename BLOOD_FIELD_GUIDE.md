@@ -1,9 +1,9 @@
 # Blood `0.0.25` Field Guide
 
 > **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
-> Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>` and `blood map --sig` for exact per-function signatures directly from the installed compiler. Never guess Rust, Zig, or Go syntax.
+> Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>`, `blood map --sig` (signatures), and `blood map --hotspots` (oversized/complex functions) from inside a Blood package. Never guess Rust, Zig, or Go syntax.
 
-This field guide distills engineering lessons from building **209,000+ lines of production Blood `0.0.25`** across **10 standalone systems tools** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite (`btest`, `bview`, `bssh`, `bsynth`, `bbrain`, `bcomp`, `bdiff-live`, `bmerge`, `broute`, and `bpython`), benchmarked against public multi-million-line repositories including `torvalds/linux`, `microsoft/vscode`, and `python/cpython` on both macOS `arm64` and Linux `x86_64`.
+This field guide distills engineering lessons from building **204k+ tracked Blood LOC across the 9 suite tools + hub (436k+ including `bpython`)** across **10 standalone systems tools** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite (`btest`, `bview`, `bssh`, `bsynth`, `bbrain`, `bcomp`, `bdiff-live`, `bmerge`, `broute`, and `bpython`), benchmarked against public multi-million-line repositories including `torvalds/linux`, `microsoft/vscode`, and `python/cpython` on both macOS `arm64` and Linux `x86_64`.
 
 ---
 
@@ -14,7 +14,7 @@ Blood `0.0.25` has deliberate, cohesive ergonomics that differ from Rust and Zig
 | Concept | Blood `0.0.25` | Common Guess (Wrong) |
 |---|---|---|
 | Mutable local | `let x = 0` (`let` is mutable by default) | `let mut x = 0` |
-| Call-site mutability | `push(mut v, move item)` | `push(&mut v, item)` |
+| Call-site mutability | `v.push(move item)` | `push(&mut v, item)` |
 | Slice/Vec/str length | `xs.len()` | `xs.len` |
 | Namespace / enum path | `std.sys.Fs` / `.Some(v)` | `std::fs` / `Option::Some(v)` |
 | Pattern test | `if x is .Some(v)` | `if let Some(v) = x` |
@@ -30,8 +30,8 @@ Make `blood guide` the very first line of every `AGENTS.md`, `CLAUDE.md`, and sk
 The single highest-leverage compiler lesson from scaling Blood `0.0.25` past 200k LOC:
 
 - **Monolithic dispatchers blow up cold release RAM.** An `800+` line function carrying a wide `needs { ... }` effect row caused a cold `blood build --release` to spike to **`41.7 GiB` peak RSS** and risk OOM on laptops and CI runners.
-- **Splitting fixes it dramatically.** Breaking large command dispatchers, parsers, and HTML/protocol builders into focused sub-functions of **`<= 450` lines** and trimming unused `needs` clauses cut the exact same binary's cold release build down to **`2.90 GiB` peak RSS and `< 30 s`** — a **14.4x memory reduction** with zero behavioral change.
-- **Enforce it mechanically.** Add a source check in your torture suite asserting `max_fn_lines <= 500` across `*.blood` files so regressions are caught immediately, never weeks later on a release runner.
+- **Splitting fixes it dramatically.** Keep new or edited functions `<= 450` lines with minimal `needs` (legacy functions and `src/gen/` exempt; mechanically enforced in `btest`'s torture suite). Breaking large command dispatchers, parsers, and HTML/protocol builders into focused sub-functions cut the exact same binary's cold release build down to **`2.90 GiB` peak RSS and `< 30 s`** — a **14.4x memory reduction** with zero behavioral change.
+- **Monitor & enforce it.** Spot oversized/complex functions with `blood map --hotspots` (inside a Blood package; use `blood map --sig` strictly for signatures), and enforce `max_fn_lines <= 500` mechanically in `btest`'s torture suite so regressions are caught immediately, never weeks later on a release runner.
 
 ---
 
@@ -49,12 +49,16 @@ Blood's algebraic effect system (`needs { ... }` / `provide { ... }`) is a super
 
 Shipping single-file native binaries across macOS Apple Silicon (`arm64`) and Linux (`x86_64`) surfaced four subtle OS traps worth encoding in every project:
 
-### A. Follow Symlinks with `stat_follow_os`, Never `lstat`
-Multi-call binaries (`bloodtools`), Homebrew shims, and `~/.local/bin` installs rely heavily on symlinks. Checking file size, permissions, or executability with `lstat` inspects the symlink itself instead of the target binary. Always use `stat_follow_os` when resolving binaries or tool paths.
+### A. Follow Symlinks with `stat_follow_os`, Never `lstat` or Plain `std.sys.Fs.stat`
+Multi-call binaries (`bloodtools`), Homebrew shims, and `~/.local/bin` installs rely heavily on symlinks. Checking file size, permissions, or executability with `lstat` — or plain `std.sys.Fs.stat`, which **ALSO behaves like `lstat` and does not follow symlinks** — inspects the symlink itself instead of the target binary. Always use the real compiling call:
 
-### B. macOS `64 KB` Pipe Deadlock (`git cat-file --batch`)
-Linux pipes default to larger buffers, while macOS pipes fill at **`64 KB`**. If a Blood parent process writes a large batch of object hashes to a child process's `stdin` (such as `git cat-file --batch`) before reading `stdout`, both processes block forever once `stdin` and `stdout` fill simultaneously.
-- **Fix:** Chunk `stdin` writes to **`<= 32 KB`** per batch or interleave reading `stdout` while feeding `stdin`.
+```blood
+std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(bin_path))?
+```
+
+### B. `64 KB` Pipe Deadlock (`git cat-file --batch`)
+Both macOS and Linux default pipes fill at **`64 KB`**. If a Blood parent process writes a large batch of object hashes to a child process's `stdin` (such as `git cat-file --batch`) before reading `stdout`, both processes block forever once `stdin` and `stdout` fill simultaneously.
+- **Fix:** Send **`<= 32 KB`**, then drain `stdout` before writing the next batch.
 
 ### C. Target-Scoped FFI Link Blocks in `package.blood`
 Blood `0.0.25` supports clean target-scoped `Link` blocks inside `Ffi`:
@@ -103,10 +107,12 @@ Prebuilt distribution is what makes native Blood tools adoptable in `< 2 s` with
 When 10+ AI coding agents run concurrently against a large repository, traditional developer tools fail in predictable ways: multi-second Python/Node cold starts, 40k-token stdout dumps, focus-stealing browser windows, and orphaned child processes. Every tool in `bloodtools` follows five agent-first rules:
 
 1. **Structured & compact outputs:** Always offer `--json` for programmatic callers and compact default/summary output (`--compact`) that preserves every failure line while stripping noise (e.g. `bcomp` cuts `99.87M` raw tokens at `56.9 µs` with `0` dropped errors; `bview` shrinks DOM/page maps by `98.8%–99.5%`).
-2. **Predictable exit codes & instant kill switches:** `0` = success, `1` = runtime/check failure, `2` = CLI usage error, `78` = bypassed via `B*_OFF=1`.
+2. **Predictable exit codes & per-tool kill switches:** `0` = success, `1` = runtime/check failure, `2` = CLI usage error. Kill switches vary by tool (do not assume suite-wide exit `78`):
+   - Exit `78`: `bview` (`BVIEW_OFF=1`, except `--version`/`doctor`) and `bssh` (`BSSH_OFF=1` on `exec`/`up`).
+   - Other tools: `btest` (`BTEST_OFF=1` falls back to `python3` in `run`; `pytest`/`selftests` exit `0`), `bsynth` (`BSYNTH_OFF=1`), `bdiff-live` (`BDIFF_OFF=1`, NOT `BDIFF_LIVE_OFF`), and `bmerge` (`BMERGE_OFF=1`) exit `0`; `bcomp` (`BCOMP_OFF=1`) passes through the wrapped command exit code; `broute` (`BROUTE_OFF=1`) returns `disabled: true`; `bbrain` (`BBRAIN_OFF=1`) disables MCP only; `bpython` has no kill switch.
 3. **Zero leaked daemons or browsers:** Track spawned PIDs, tear down sessions deterministically, and expose `doctor --cleanup` / `down`.
 4. **Portable `< 950 KB` HTML reports:** Agent chat UIs and sandbox viewers often cap HTML previews at `1 MB` and block relative local file paths. Inline screenshots as compressed WebP data URIs, keep total HTML under `950 KB`, and apply `flex-shrink: 0` on zoomed images so lightbox previews remain crisp at 300% zoom.
-5. **Thin stdio MCP servers:** Expose the same native engine over newline-delimited JSON-RPC stdio (`bview mcp`, `bbrain mcp`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`) with sub-millisecond dispatch (`0.04–0.35 ms`).
+5. **Thin stdio MCP servers:** Seven tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp`, `bbrain mcp`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`).
 
 ---
 
@@ -137,7 +143,7 @@ Before committing or cutting a release of any Blood `0.0.25` tool:
 ```sh
 blood check                           # zero type/effect errors
 blood lint                            # 0 warnings/findings
-bcomp run -- blood test               # all unit tests passing
+bcomp run --boundary tool-result -- blood test  # all unit tests passing (--boundary tool-result required when stdout is not a TTY)
 bsynth scan --repo . --json           # 0 critical race/lock/crash hazards
 ./<tool> torture-check --all --json   # adversarial torture suite passing
 blood build --release -o <tool>       # verify < 30 s & < 3 GiB cold RSS

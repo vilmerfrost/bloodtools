@@ -1,6 +1,6 @@
 ---
 name: blood-engineering
-description: Build, optimize, test, and ship production Blood 0.0.25 systems tools and libraries using hard-won lessons from 209k+ LOC across 10 native tools. Always starts with `blood guide`.
+description: Build, optimize, test, and ship production Blood 0.0.25 systems tools and libraries using hard-won lessons from 204k+ tracked Blood LOC across the 9 suite tools + hub (436k+ including bpython). Always starts with `blood guide`.
 ---
 
 # Blood Engineering Skill (Blood 0.0.25)
@@ -15,9 +15,12 @@ blood guide std       # compact typed stdlib signature card
 blood guide packages  # package.blood, caps, grants, workspaces, dependencies
 blood guide ffi       # extern service, C ABI, Ffi.{common,macos,linux} Link blocks
 blood guide list      # full index of all 16 live compiler guide topics
-blood show <symbol>   # exact per-function signature & docs from installed std/packages
-blood map --sig       # module & function signature map (also spots oversized functions)
+blood show <symbol>   # exact per-function signature & docs (run inside a Blood package)
+blood map --sig       # module & function signatures (run inside a Blood package)
+blood map --hotspots  # spot oversized/complex functions (run inside a Blood package)
 ```
+
+> Note: `blood show` and `blood map` must be run inside a Blood package directory (containing `package.blood`).
 
 Quick reminders straight from `blood guide`:
 - Params borrow by default; pass `mut x` or `move x` at call sites; `let` is mutable by default (no `let mut`).
@@ -31,23 +34,23 @@ Quick reminders straight from `blood guide`:
 | Wrong (Common Guess) | Right (Blood `0.0.25`) | Why |
 |---|---|---|
 | `let mut x = 0` | `let x = 0` | `let` bindings are mutable by default |
-| `push(&mut v, item)` | `push(mut v, move item)` | Explicit `mut` / `move` at call sites; no `&mut` |
+| `push(&mut v, item)` | `v.push(move item)` | Method call + explicit `move`; no `&mut` |
 | `if let Some(v) = x` / `std::fs` | `if x is .Some(v)` / `std.sys.Fs` | Dot paths & `is` pattern tests |
 | `xs.len` | `xs.len()` | Length is always a method call |
 | `provide { std.sys.Host }` in lib fn | Declare `needs { std.sys.Fs }`, provide in `main` | Libraries cannot provide host layers |
-| `lstat` on symlinked tool binary | `stat_follow_os` | Follows `~/.local/bin` & multi-call symlinks |
+| `lstat` or `std.sys.Fs.stat` on symlinked binary | `std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(bin_path))?` | Plain `std.sys.Fs.stat` also behaves like `lstat` (does not follow symlinks) |
 | 900-line dispatcher + wide `needs` | Split into `<= 450`-line helpers + narrow `needs` | Prevents `41.7 GiB` cold-build OOM (`-> 2.90 GiB`) |
-| Write `> 64 KB` to child stdin at once | Chunk stdin `<= 32 KB` or interleave read/write | Avoids macOS `64 KB` pipe deadlock |
+| Write `> 64 KB` to child stdin at once | Send `<= 32 KB`, then drain stdout before next batch | Avoids `64 KB` pipe deadlock on macOS and Linux |
 
 ---
 
-## Hard-Won Blood `0.0.25` Engineering Laws (209k+ LOC Across 10 Production Tools)
+## Hard-Won Blood `0.0.25` Engineering Laws (204k+ Tracked Blood LOC Across the 9 Suite Tools + Hub; 436k+ Including `bpython`)
 
 ### 1. Compiler OOM Guard (`<= 450` Lines & Minimal `needs`)
-- **Keep every function `<= 450` lines** (hard ceiling `500` lines, enforced mechanically in torture tests) and **trim unused `needs { ... }` effect rows**.
+- **Keep new or edited functions `<= 450` lines with minimal `needs`** (legacy functions and `src/gen/` exempt; mechanically enforced in `btest`'s torture suite) and **trim unused `needs { ... }` effect rows**.
 - Giant `800+` line dispatchers/handlers with wide effect sets cause Blood `0.0.25` cold `--release` builds to spike past **`40 GiB` RSS** (`41.7 GiB` observed in production).
 - Splitting monolithic dispatchers into focused sub-functions with narrow `needs` drops cold release builds to **`< 3 GiB` RSS (`2.90 GiB`) and `< 30 s`**.
-- Check hotspots and signatures regularly with `blood map --sig`.
+- Spot oversized/complex functions with `blood map --hotspots` and inspect signatures with `blood map --sig` (both run inside a Blood package).
 
 ### 2. Capability & `provide` Boundary Law
 - **Library packages must NEVER `provide { std.sys.Host }` or `PoolTasks` inside exported functions.**
@@ -55,14 +58,16 @@ Quick reminders straight from `blood guide`:
 - Declare minimal `caps` / `grants` in `package.blood` (`Dep { name, source, caps }` and root `Grant { via, caps }`) so every package's authority is explicit and auditable.
 
 ### 3. Systems, FFI & Cross-OS Gotchas (macOS `arm64` + Linux `x86_64`)
-- **Symlinked binaries:** Use `stat_follow_os` (never `lstat`) when inspecting or resolving symlinked executables, multi-call dispatchers, or installed shims.
-- **macOS `64 KB` pipe deadlock:** On Darwin, pipes buffer `64 KB`. Writing large batches synchronously to a child's `stdin` (such as `git cat-file --batch`) before draining `stdout` deadlocks. Always chunk `stdin` writes to **`<= 32 KB`** or interleave non-blocking/threaded reads and writes.
+- **Symlinked binaries:** Always use `std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(bin_path))?` when inspecting or resolving symlinked executables, multi-call dispatchers, or installed shims. Warning: plain `std.sys.Fs.stat` ALSO behaves like `lstat` (it does not follow symlinks).
+- **64 KB pipe deadlock (`git cat-file --batch`):** Both macOS and Linux default pipes buffer `64 KB`. Writing large batches synchronously to a child's `stdin` before draining `stdout` deadlocks. Always send **`<= 32 KB`**, then drain `stdout` before writing the next batch.
 - **Target-scoped FFI link blocks:** Split Darwin (`macos: Link`) and Linux (`linux: Link`) libraries cleanly in `package.blood` (`Ffi { symbols, common: Link, macos: Link, linux: Link }`) — e.g. `ncurses`/`panel` + Homebrew `-I`/`-L`/`-Wl,-rpath` on macOS vs `ncursesw`/`panelw`/`tinfo` on Linux. Guard OS-specific C shims with `#ifdef __APPLE__`.
-- **Non-login remote shells:** Remote `ssh` / `bssh` invocations often inherit a bare `PATH`. Wrap remote commands as `sh -c 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"; ...'` so `blood` and `bloodtools` resolve reliably.
+- **Non-login remote shells:** Remote `ssh` / `bssh` invocations often inherit a bare `PATH`. Pass `--cwd <repo>` before `--` and wrap remote commands as `sh -c 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"; ...'` so `blood` and `bloodtools` resolve reliably.
 
 ### 4. Agent-First Tool Design
 - **Machine-readable & low-token by default:** Support `--json` for structured consumers and `--compact` (or compact default receipts) for failure/summary output so AI agents do not drown in 40k-token dumps.
-- **Clean exit codes & escape hatches:** Return distinct, documented exit codes (`0` pass, `1` failure, `2` usage error, `78` kill-switch bypass via `B*_OFF=1`).
+- **Honest exit codes & per-tool kill switches:** `0` pass, `1` failure, `2` usage error. Kill switches vary by tool — do not assume a suite-wide exit `78`:
+  - Exit `78`: `bview` (`BVIEW_OFF=1`, except `--version`/`doctor`) and `bssh` (`BSSH_OFF=1` on `exec`/`up`).
+  - Other tools: `btest` (`BTEST_OFF=1` falls back to `python3` in `run`; `pytest`/`selftests` exit `0`), `bsynth` (`BSYNTH_OFF=1`), `bdiff-live` (`BDIFF_OFF=1`, NOT `BDIFF_LIVE_OFF`), and `bmerge` (`BMERGE_OFF=1`) exit `0`; `bcomp` (`BCOMP_OFF=1`) passes through the wrapped command exit code; `broute` (`BROUTE_OFF=1`) returns `disabled: true`; `bbrain` (`BBRAIN_OFF=1`) disables MCP only; `bpython` has no kill switch.
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
 - **Self-contained HTML reports (`< 950 KB`):** Embed compressed WebP data URIs inline rather than relative local image paths (sandboxed viewers enforce a `1 MB` ceiling and block relative file paths), and set `flex-shrink: 0` on zoomed/lightbox images so high-DPI screenshots never squash.
 
@@ -73,15 +78,15 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   bbrain index --db /tmp/repo.bbrain.db --repo . --json
   bbrain query --db /tmp/repo.bbrain.db "<symbol or concept>" --json
   ```
-- **`bcomp`** — `57 µs` output compressor & minimal task context packer (zero dropped errors):
+- **`bcomp`** — `57 µs` output compressor & minimal task context packer (zero dropped errors; auto mode only compresses when stdout is a TTY, so agents and pipes MUST pass `--boundary tool-result`):
   ```sh
-  bcomp run -- blood test
+  bcomp run --boundary tool-result -- blood test
   bcomp pack --repo . --task "<short task>" --json
   ```
-- **`btest`** — zero-subprocess Python, `pytest`, Postgres Wire v3 (`--pg-pool`), Blood package (`--blood-pkg`), AOT, `--chaos`, and `--compact` runner:
+- **`btest`** — zero-subprocess Python, `pytest`, Postgres Wire v3 (`--pg-pool`), Blood package (`btest run --blood-pkg`), AOT, `--chaos`, and `--compact` runner:
   ```sh
   btest pytest tests/ --pg-pool --jobs 8 --compact
-  btest --blood-pkg .
+  btest run --blood-pkg .
   ```
 - **`bsynth`** — `< 100 ms` static + chaos prover for race, lock, TOCTOU, and crash hazards:
   ```sh
@@ -91,18 +96,19 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   ```sh
   bdiff-live claim-check --files src/foo.blood --repo . --json
   ```
-- **`bmerge`** — `47 ms` speculative batch merge-train & parallel `O(log N)` poison-branch bisect:
+- **`bmerge`** — `47 ms` speculative batch merge-train & parallel `O(log N)` poison-branch bisect (write `--receipt plan.json` so `apply` can consume it):
   ```sh
-  bmerge plan --repo . --base main --branches b1,b2 --gate-cmd "blood test" --jobs 4 --json
+  bmerge plan --repo . --base main --branches b1,b2 --gate-cmd "blood test" --jobs 4 --receipt plan.json --json
+  bmerge apply --repo . --receipt plan.json --json
   ```
 - **`bview`** — invisible headless Chrome visual + WCAG 2.1 A11y + slow-API + load-test QA:
   ```sh
   bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json
   bview doctor --cleanup --json
   ```
-- **`bssh`** — `39 µs` encrypted remote exec & cross-platform Linux `x86_64` verification (always wrap non-login `PATH`):
+- **`bssh`** — `39 µs` encrypted remote exec & cross-platform Linux `x86_64` verification (put `--cwd <repo>` before `--` and wrap non-login `PATH`):
   ```sh
-  bssh exec <host> -- sh -c 'export PATH="$HOME/.local/bin:$PATH"; blood check && blood test'
+  bssh exec <host> --cwd <repo> -- sh -c 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"; blood check && blood test'
   ```
 - **`broute`** — `56 µs` multi-provider live-quota routing & stuck-agent spin detector:
   ```sh
@@ -132,8 +138,8 @@ Every change to a Blood package must clear this full pipeline before commit/push
 
 1. **Typecheck:** `blood check`
 2. **Lint (zero findings):** `blood lint` (`0` warnings/errors)
-3. **Unit tests:** `blood test` (or `bcomp run -- blood test`)
-4. **Adversarial torture suite:** run the repo's `<tool> torture-check --all` (plus mechanical `max_fn <= 500` line check where applicable)
+3. **Unit tests:** `blood test` (or `bcomp run --boundary tool-result -- blood test` — `--boundary tool-result` is required when stdout is not a TTY)
+4. **Adversarial torture suite:** run the repo's `<tool> torture-check --all` *(where available — `broute` and `bloodtools` use `blood test` + E2E checks)* (plus mechanical `max_fn <= 500` line check in `btest`'s torture suite)
 5. **Real-repo / workload stress test:** verify latency, correctness, and zero leaked processes on real targets
 6. **Cold release build check:** time `blood build --release` and confirm peak RSS (`< 3 GiB`) and build wall time (`< 30 s`)
 7. **Public-repo zero-PII hygiene check:** confirm zero personal local paths (`/Users/...`, `/home/...`), zero private IPs, zero private client names, zero tokens/keys, and never modify `logo/` or `LICENSE`.

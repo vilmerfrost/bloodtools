@@ -385,12 +385,19 @@ pub fn run_install_links(
     LinkResult { linked, skipped, missing, lines }
 }
 
-priv fn mcp_entry_json(name: str) -> Option<str> {
+priv fn default_bbrain_db_path() -> str needs { std.sys.Env } {
+    match std.sys.Env.var_non_empty("HOME") {
+        .Some(h) => std.path.join(std.path.join(std.path.join(std.path.join(h, ".local"), "share"), "bbrain"), "brain.db"),
+        .None => "/tmp/bbrain.db",
+    }
+}
+
+priv fn mcp_entry_json(name: str, bbrain_db: str) -> Option<str> {
     if name == "bview" {
         return .Some("    \"bview\": {\n      \"command\": \"bview\",\n      \"args\": [\"mcp\"]\n    }")
     }
     if name == "bbrain" {
-        return .Some("    \"bbrain\": {\n      \"command\": \"bbrain\",\n      \"args\": [\"mcp\", \"--db\", \"~/.local/share/bbrain/brain.db\"]\n    }")
+        return .Some("    \"bbrain\": {\n      \"command\": \"bbrain\",\n      \"args\": [\"mcp\", \"--db\", \"${json_escape(bbrain_db)}\"]\n    }")
     }
     if name == "bsynth" {
         return .Some("    \"bsynth\": {\n      \"command\": \"bsynth\",\n      \"args\": [\"mcp\"]\n    }")
@@ -404,25 +411,29 @@ priv fn mcp_entry_json(name: str) -> Option<str> {
     if name == "bssh" {
         return .Some("    \"bssh\": {\n      \"command\": \"bssh\",\n      \"args\": [\"mcp\"]\n    }")
     }
+    if name == "broute" {
+        return .Some("    \"broute\": {\n      \"command\": \"broute\",\n      \"args\": [\"mcp\"]\n    }")
+    }
     .None
 }
 
-pub fn render_mcp_config(target: str) -> str fails { CliError } {
+pub fn render_mcp_config(target: str) -> str needs { std.sys.Env } fails { CliError } {
+    let bbrain_db = default_bbrain_db_path()
     let names: Vec<str> = if target.is_empty() || target == "all" {
-        ["bview", "bbrain", "bsynth", "bcomp", "bdiff-live", "bssh"]
+        ["bview", "bbrain", "bsynth", "bcomp", "bdiff-live", "bssh", "broute"]
     } else {
-        if mcp_entry_json(target) is .None {
+        if mcp_entry_json(target, bbrain_db) is .None {
             fail CliError.InvalidArgs {
-                detail: "unknown MCP server '${target}' (expected bview|bbrain|bsynth|bcomp|bdiff-live|bssh|all)",
+                detail: "unknown MCP server '${target}' (expected bview|bbrain|bsynth|bcomp|bdiff-live|bssh|broute|all)",
             }
         }
         [target.clone()]
     }
-    let out = std.bytes.Bytes.with_capacity(512u64)
+    let out = std.bytes.Bytes.with_capacity(768u64)
     out.push_str("{\n  \"mcpServers\": {\n")
     let i: u64 = 0u64
     while i < names.len() {
-        if mcp_entry_json(names[i]) is .Some(entry) {
+        if mcp_entry_json(names[i], bbrain_db) is .Some(entry) {
             if i > 0u64 {
                 out.push_str(",\n")
             }

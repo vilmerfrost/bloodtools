@@ -5,11 +5,11 @@
 
 **Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood `0.0.25`)* · **Docs & Tool Directory:** **[bloodtools.bloodpkgs.org/docs/](https://bloodtools.bloodpkgs.org/docs/)** · **Field Guide:** [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) · **Agent Skill:** [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md)
 
-A zero-UI suite of **9** native [Blood](https://blood-lang.org) (`0.0.25+`) systems tools built for high-parallelism AI coding agents — replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, heavy Playwright browser dumps, and cold SSH shells with sub-millisecond native binaries.
+A zero-UI suite of **9 prebuilt tools (`v0.1.0`) + optional `bpython` (build from source; bundled in next release)** — **10** native [Blood](https://blood-lang.org) (`0.0.25+`) systems tools in the suite built for high-parallelism AI coding agents, replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, heavy Playwright browser dumps, and cold SSH shells with sub-millisecond native binaries.
 
-Every tool lives in its own standalone repository, compiles in ~0.2s, runs offline with tiny RAM (`2–27 MB`), ships with adversarial torture suites (`147/147` checks passing across the suite), exposes a thin stdio MCP server where applicable, and includes an instant `B*_OFF=1` escape hatch.
+Every tool lives in its own standalone repository, compiles in ~0.2s, runs offline with tiny RAM (`2–27 MB`), ships with adversarial torture suites (`137/137` checks passing across the suite), exposes a thin stdio MCP server across 7 tools (`bview`, `bbrain`, `bsynth`, `bcomp`, `bdiff-live`, `bssh`, `broute`), and includes per-tool kill switches (`BVIEW_OFF=1` / `BSSH_OFF=1` exit `78`; `BTEST_OFF=1` falls back to `python3` in `run` or exits `0` in `pytest`/`selftests`; `BSYNTH_OFF=1`, `BDIFF_OFF=1`, `BMERGE_OFF=1` exit `0`; `BCOMP_OFF=1` passes through the wrapped exit code; `BROUTE_OFF=1` returns `disabled: true`; `BBRAIN_OFF=1` disables MCP only; `bpython` has no kill switch).
 
-## The Suite (9 Tools)
+## The Suite (9 Prebuilt Tools + Optional `bpython`)
 
 | Tool | Repo | What It Replaces | Measured Headline |
 |---|---|---|---|
@@ -22,6 +22,8 @@ Every tool lives in its own standalone repository, compiles in ~0.2s, runs offli
 | **`broute`** | [vilmerfrost/broute](https://github.com/vilmerfrost/broute) | Guesswork model routing, 429 walls & spinning agents | **`644 MB/s`** multi-account fleet miner (`5.61 GB` / `5,932` files in **`13.1 MB` RAM**) · **`14–56 µs`** live-quota account-shift-first routing across Claude/Codex/Antigravity/Droid/Muse · **`0`** superseded models ever picked · incremental `pread` spin watcher & MCP |
 | **`bssh`** | [vilmerfrost/bssh](https://github.com/vilmerfrost/bssh) | Cold `ssh`, slow `rsync`, fragile tunnels & heavy brokers | **`39 µs`** Ed25519 + ChaCha20-Poly1305 tunnel in **`3.91 MB` idle RAM** · **`99.92%`** daemon-side remote log compression · **`3.1x–4.4x`** faster delta `sync` · survivable PTYs (`6.37 ms` re-attach) · **Federated Hub** + 1-click mobile PWA switcher (`1.04 ms` switch, `0` CDNs, terminal QR pairing) · `@groups`, `auto_pick` job broker, CoW workspaces, port tunnels & MCP · `22/22` torture PASS |
 | **`bview`** | [vilmerfrost/bview](https://github.com/vilmerfrost/bview) | Heavy Playwright/Node runtimes, 40k-token DOM dumps & focus-stealing browser windows | **`4.5 MB`** binary · **`2.91 MB`** idle daemon RSS · invisible `--headless=new` 10-agent isolated `BrowserContext` pool (`0` leaks, `0` windows) · **`-98.8%`–`-99.5%`** compact map/check receipts (`1 ms` warm) · `< 5 ms` multi-framework UI/API route discovery · pure-Blood geometry + WCAG 2.1 A11y hunter · **`34,492 req/s`** safe 50-VU Keep-Alive load tester + circuit breaker · Zero-Knowledge 1Password blind login + **`2 ms`** RAM `auth-clone` · `< 950 KB` sharp WebP human HTML report + 300% lightbox zoom · `36/36` torture PASS |
+
+> **Optional 10th tool — [`bpython`](https://github.com/vilmerfrost/bpython)** *(fork of `jgarzik/bpython`, MIT)*: Free-threaded pure-Blood Python 3.12 runtime (`22,670` passing CPython `Lib/test/` cases, `311/313` suites 100% OK) + persistent `--btest-worker`. Build from source today; bundled in the next release (`9` prebuilt tools in `v0.1.0` + optional `bpython` = `10` tools in the suite).
 
 ## Live Benchmarks
 
@@ -50,7 +52,7 @@ Measured on Apple Silicon macOS `arm64` and Linux `x86_64` with Blood `0.0.25` r
 
 ## 1-Line Install (macOS `arm64` & Linux `x86_64`)
 
-Prebuilt, SHA-256 verified release binaries — installs in `< 2 s` into `~/.local/bin` with **zero Blood compiler** and **zero `sudo`**:
+Prebuilt, SHA-256 verified release binaries for all **9 prebuilt tools (`v0.1.0`)** (+ optional `bpython`, build from source; bundled in next release) — installs in `< 2 s` into `~/.local/bin` with **zero Blood compiler** and **zero `sudo`**:
 
 ```sh
 curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh
@@ -83,7 +85,7 @@ bloodtools list                  # status table for all 9 tools (add --json for 
 bloodtools doctor                # verify PATH, tool health, blood, chrome/chromium, docker
 bloodtools verify                # verify SHA-256 of every embedded binary in a packed bundle
 bloodtools unpack --prefix DIR   # extract & verify all embedded binaries from a single-file bundle
-bloodtools mcp-config [all|bview|bbrain|bsynth|bcomp|bdiff-live|bssh]
+bloodtools mcp-config [all|bview|bbrain|bsynth|bcomp|bdiff-live|bssh|broute]
 ```
 
 ## License

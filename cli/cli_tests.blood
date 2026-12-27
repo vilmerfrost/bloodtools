@@ -120,8 +120,14 @@ test "pack_verify_unpack_and_tamper_detection" {
         assert(mcp_all.contains("\"bbrain\""))
         assert(mcp_all.contains("\"bsynth\""))
         assert(mcp_all.contains("\"bcomp\""))
+        assert(mcp_all.contains("\"bdiff-live\""))
+        assert(mcp_all.contains("\"bssh\""))
+        assert(mcp_all.contains("\"broute\""))
+        assert(!mcp_all.contains("\"~/"))
         let mcp_one = render_mcp_config("bview")?
         assert(mcp_one.contains("\"bview\""))
+        let mcp_broute = render_mcp_config("broute")?
+        assert(mcp_broute.contains("\"broute\""))
         assert((try { render_mcp_config("nope")? }) is .Err(_))
 
         let link_src = std.path.join(root, "src")

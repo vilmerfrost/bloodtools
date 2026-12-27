@@ -39,7 +39,7 @@ pub fn suite_tools() -> Vec<ToolSpec> {
     out.push(ToolSpec { name: "bcomp", summary: "Sub-millisecond agent log & context compressor", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bdiff-live", summary: "Real-time cross-worktree conflict & contract watch", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bmerge", summary: "Batch branch folder, parallel bisect & atomic CAS land", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "broute", summary: "Live-quota multi-account model router & spin watcher", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "broute", summary: "Live-quota multi-account model router & spin watcher", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bssh", summary: "Encrypted remote exec, delta sync, PTY & federated hub", optional: false, has_mcp: true })
     out
 }

@@ -9,16 +9,16 @@ Before writing or editing Blood code, run:
 Never guess Rust, Zig, or Go syntax.
 
 ## Engineering Skill & Field Guide
-Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full 209k-LOC Blood `0.0.25` laws and shipping gate.
+Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.25` laws (204k+ tracked Blood LOC across the 9 suite tools + hub; 436k+ including `bpython`) and shipping gate.
 
 ## Blood `0.0.25` Hard Laws
-- Keep functions `<= 450` lines (`<= 350` lines in `sitegen/`) and trim unused `needs { ... }` effect rows (prevents cold `--release` OOM).
+- Keep new or edited functions `<= 450` lines (`<= 350` lines in `sitegen/`) with minimal `needs` (legacy functions and `src/gen/` exempt; mechanically enforced in `btest`'s torture suite; prevents cold `--release` OOM).
 - Keep `provide { std.sys.Host }` strictly in `main.blood` and `test` blocks — never inside exported library functions.
 - Run `blood check && blood lint && blood test` (`0` lint findings) in every modified Blood package (`cli/` and `sitegen/`).
 
 ## Dogfood Local `bloodtools` (Already on `PATH`)
 - `bbrain index --db /tmp/bloodtools.bbrain.db --repo . --json` then `bbrain query --db /tmp/bloodtools.bbrain.db "<symbol or concept>" --json` for `< 5 ms` navigation
-- `bcomp run -- blood test` to compress verbose test/build logs without dropping failures
+- `bcomp run --boundary tool-result -- blood test` to compress verbose test/build logs without dropping failures
 - `bsynth scan --repo . --json` for `< 100 ms` race/lock/crash hazard checks before commit
 - `bdiff-live claim-check --files <paths> --repo . --json` when checking parallel worktrees
 - `bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json` (and `/docs/`) for visual + WCAG 2.1 A11y audits
