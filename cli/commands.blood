@@ -368,7 +368,7 @@ pub fn run_install_links(
     let tools = all_known_tools()
     for t in tools {
         let bin_path = std.path.join(std.path.join(src_root, t.name), t.name)
-        let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(bin_path)? }
+        let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(bin_path))? }
         if st_res is .Ok(st) {
             if st.kind == .File {
                 let (code, msg) = link_one_binary(t.name, bin_path, prefix, force)?

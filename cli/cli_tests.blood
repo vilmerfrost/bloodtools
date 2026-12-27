@@ -130,6 +130,15 @@ test "pack_verify_unpack_and_tamper_detection" {
         let link_prefix = std.path.join(root, "prefix")
         let lres = run_install_links(link_src, link_prefix, true, fake_self)?
         assert(lres.linked == 2u64)
+        // Verify symlinked sibling tool resolves cleanly via stat_follow_os
+        let sym_bin = std.path.join(link_src, "bmerge/bmerge")
+        let fd_sym = std.sys.Fs.open(sym_bin, .ReadWrite)?
+        let mode_res: Result<(), std.sys.IoError> = try { std.sys.set_file_mode(fd_sym, 0o755u32)? }
+        std.sys.Fs.close(move fd_sym)?
+        mode_res?
+        let sym_info = resolve_tool_info("bmerge", fake_self, link_prefix, .None)
+        assert(sym_info.origin == .Sibling)
+        assert(sym_info.size > 0u64)
 
         let doc = run_doctor(bundle_path, root)?
         let doc_txt = format_doctor_report(doc, false)

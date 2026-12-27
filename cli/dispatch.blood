@@ -15,9 +15,13 @@ pub struct ResolvedTool {
     pub sha256_hex: str,
 }
 
+priv fn stat_follow(path: str) -> Result<std.sys.Stat, std.sys.IoError> needs { std.sys.Fs } {
+    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))? }
+}
+
 priv fn same_file_as_self(candidate: str, self_stat: Option<std.sys.Stat>, self_resolved: str) -> bool needs { std.sys.Fs } {
     if self_stat is .Some(sst) {
-        let cst_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(candidate)? }
+        let cst_res = stat_follow(candidate)
         if cst_res is .Ok(cst) {
             if sst.file_id() is .Some(sid) && cst.file_id() is .Some(cid) {
                 if sid == cid {
@@ -36,7 +40,7 @@ priv fn same_file_as_self(candidate: str, self_stat: Option<std.sys.Stat>, self_
 }
 
 priv fn is_executable_file(path: str) -> Option<u64> needs { std.sys.Fs } {
-    let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(path)? }
+    let st_res = stat_follow(path)
     if st_res is .Ok(st) {
         if st.kind == .File {
             if st.mode == 0u16 || (st.mode & 0o111u16) != 0u16 {
@@ -78,7 +82,7 @@ pub fn resolve_tool_info(
             }
         }
     }
-    let self_stat: Option<std.sys.Stat> = match (try { std.sys.Fs.stat(self_path)? }) {
+    let self_stat: Option<std.sys.Stat> = match stat_follow(self_path) {
         .Ok(st) => .Some(st),
         .Err(_) => .None,
     }

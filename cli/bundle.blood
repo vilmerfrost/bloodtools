@@ -366,7 +366,7 @@ priv fn finalize_temp_executable(tmp_path: str, dest_path: str, move fd: std.os.
 
 pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
     let self_stat = try {
-        std.sys.Fs.stat(self_bin)?
+        std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(self_bin))?
     } catch {
         e => fail CliError.IoFailed { detail: "cannot stat base binary '${self_bin}': ${e.kind.message()}" },
     }
@@ -389,7 +389,7 @@ pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary ne
         let known = all_known_tools()
         for t in known {
             let cand = std.path.join(bin_dir, t.name)
-            let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(cand)? }
+            let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(cand))? }
             if st_res is .Ok(st) {
                 if st.kind == .File && st.len > 0u64 {
                     let entry_off = cursor
@@ -542,7 +542,7 @@ pub fn ensure_cached_entry(
     }
     let bucket = std.path.join(std.path.join(cache_root, "bloodtools"), sha12_prefix(entry.sha256_hex))
     let dest = std.path.join(bucket, entry.name)
-    let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat(dest)? }
+    let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(dest))? }
     if st_res is .Ok(st) {
         if st.kind == .File && st.len == entry.size {
             return dest
