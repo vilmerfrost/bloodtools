@@ -23,204 +23,292 @@ pub fn html_escape(raw: str) -> str {
 }
 
 priv fn push_head(mut h: std.bytes.Bytes) {
-    h.push_str("<!DOCTYPE html>\n<html lang=\"en\" data-theme=\"dark\">\n<head>\n")
+    h.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n")
     h.push_str("<meta charset=\"utf-8\">\n")
     h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
-    h.push_str("<title>bloodtools — Native Developer &amp; Agent Tools in Blood</title>\n")
-    h.push_str("<meta name=\"description\" content=\"Nine native Blood 0.0.25 systems tools for humans and AI coding agents. Zero GC, single-digit megabytes, sub-millisecond performance.\">\n")
+    h.push_str("<title>bloodtools — Developer &amp; Agent Tools at Native Speed</title>\n")
+    h.push_str("<meta name=\"description\" content=\"Nine tiny native tools written in Blood 0.0.25. Zero runtime freezes, single-digit MB memory, instant startup — built for humans and AI coding agents.\">\n")
     h.push_str("<link rel=\"icon\" type=\"image/svg+xml\" href=\"assets/mark.svg\">\n")
-    h.push_str("<script>(function(){try{var t=localStorage.getItem('bt-theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(_){}})();</script>\n")
+    h.push_str("<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n")
+    h.push_str("<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n")
+    h.push_str("<link href=\"https://fonts.googleapis.com/css2?family=Anton&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap\" rel=\"stylesheet\">\n")
     h.push_str("<style>\n")
     h.push_str(full_stylesheet())
     h.push_str("</style>\n</head>\n<body>\n")
-    h.push_str("<a class=\"skip-link\" href=\"#main\">Skip to content</a>\n")
+    h.push_str(render_svg_filters())
+    h.push_str("\n<a class=\"skip-link\" href=\"#main\">Skip to content</a>\n")
 }
 
 priv fn push_nav(mut h: std.bytes.Bytes) {
     h.push_str("<header class=\"site-header\">\n<div class=\"wrap nav-inner\">\n")
     h.push_str("<a class=\"brand-link\" href=\"#top\" aria-label=\"bloodtools home\">")
-    h.push_str("<img class=\"wm-dark\" src=\"assets/wordmark-dark.svg\" alt=\"bloodtools\" width=\"147\" height=\"30\">")
-    h.push_str("<img class=\"wm-light\" src=\"assets/wordmark-light.svg\" alt=\"bloodtools\" width=\"147\" height=\"30\">")
+    h.push_str("<img src=\"assets/wordmark-dark.svg\" alt=\"bloodtools\" width=\"147\" height=\"30\">")
     h.push_str("</a>\n")
     h.push_str("<nav class=\"nav-links\" aria-label=\"Primary\">\n")
+    h.push_str("<a class=\"nav-link\" href=\"#speed\">Speed</a>\n")
     h.push_str("<a class=\"nav-link\" href=\"#tools\">Tools</a>\n")
-    h.push_str("<a class=\"nav-link\" href=\"#benchmarks\">Benchmarks</a>\n")
-    h.push_str("<a class=\"nav-link\" href=\"#agents\">For Agents</a>\n")
+    h.push_str("<a class=\"nav-link\" href=\"#why-blood\">Why Blood</a>\n")
     h.push_str("<a class=\"nav-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")
-    h.push_str("</nav>\n")
-    h.push_str("<button class=\"theme-toggle\" id=\"theme-btn\" type=\"button\" aria-label=\"Switch to light theme\" aria-pressed=\"false\">")
-    h.push_str("<span class=\"theme-dot\" aria-hidden=\"true\"></span><span id=\"theme-lbl\">Light</span></button>\n")
-    h.push_str("</div>\n</header>\n")
+    h.push_str("</nav>\n</div>\n</header>\n")
 }
 
 priv fn push_hero(mut h: std.bytes.Bytes) {
     let install_cmd = "curl -fsSL https://raw.githubusercontent.com/vilmerfrost/bloodtools/main/install.sh | sh"
-    h.push_str("<main id=\"main\">\n<section class=\"hero\" id=\"top\">\n<div class=\"wrap\">\n")
-    h.push_str("<div class=\"hero-top\">")
-    h.push_str(render_hero_mark_svg())
-    h.push_str("<span class=\"hero-eyebrow mono\">Blood 0.0.25 · Native Systems Suite</span></div>\n")
-    h.push_str("<h1 class=\"hero-title\">Native developer &amp; agent tools, written in <span class=\"accent-word\">Blood</span>.</h1>\n")
-    h.push_str("<p class=\"hero-sub\">Zero garbage collector. Single-digit megabytes. Built for humans and AI coding agents.</p>\n")
-    h.push_str("<div class=\"install-box\">\n")
-    h.push_str("<div class=\"install-cmd-wrap\"><span class=\"install-prompt mono\" aria-hidden=\"true\">$</span>")
+    h.push_str("<main id=\"main\">\n<section class=\"hero-band\" id=\"top\">\n<div class=\"wrap hero-grid\">\n<div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.25 · Nine Standalone Tools</span></div>\n")
+    h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
+    h.push_str("<p class=\"hero-sub\">Nine tiny standalone apps written in Blood. Built to replace sluggish scripts, heavy browsers, and bloated test runners — for <span class=\"hi\">humans and AI coding agents</span>.</p>\n")
+    h.push_str("<div class=\"install-line\">\n")
+    h.push_str("<div class=\"install-cmd-scroll\"><span class=\"install-prompt\" aria-hidden=\"true\">$</span>")
     h.push_str("<code class=\"install-cmd\" id=\"install-cmd\">${html_escape(install_cmd)}</code></div>\n")
-    h.push_str("<button class=\"btn-primary\" type=\"button\" data-copy=\"${html_escape(install_cmd)}\" aria-label=\"Copy install command\">Copy</button>\n")
+    h.push_str("<button class=\"btn-crimson\" type=\"button\" data-copy=\"${html_escape(install_cmd)}\" aria-label=\"Copy install command\">Copy</button>\n")
     h.push_str("</div>\n")
-    h.push_str("<div class=\"stat-strip\" aria-label=\"Suite specifications\">\n")
-    h.push_str("<div class=\"stat-cell\"><div class=\"stat-val num\">9</div><div class=\"stat-lbl mono\">Native tools</div></div>\n")
-    h.push_str("<div class=\"stat-cell\"><div class=\"stat-val num\">Blood 0.0.25</div><div class=\"stat-lbl mono\">Zero-GC toolchain</div></div>\n")
-    h.push_str("<div class=\"stat-cell\"><div class=\"stat-val num\">3–13 MB</div><div class=\"stat-lbl mono\">Peak RAM</div></div>\n")
-    h.push_str("<div class=\"stat-cell\"><div class=\"stat-val num\">0</div><div class=\"stat-lbl mono\">GC pauses</div></div>\n")
+    h.push_str("<div class=\"hero-specs\">\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>Zero runtime freezes</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>Single-digit MB memory</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>Instant startup</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>Runs 100% offline</span>\n")
+    h.push_str("</div>\n</div>\n")
+    h.push_str("<div class=\"hero-art\">\n")
+    h.push_str(render_hero_sculpture_svg())
+    h.push_str("<div class=\"hero-art-caption num\">01 // BLOOD 0.0.25 · 0 DEPENDENCIES</div>\n")
     h.push_str("</div>\n</div>\n</section>\n")
 }
 
-priv fn push_tools_section(mut h: std.bytes.Bytes) {
+priv fn push_speed_race_band(mut h: std.bytes.Bytes) {
+    let races = all_races()
+    let first = races[0]
+    h.push_str("<section class=\"bs-band\" id=\"speed\">\n<div class=\"wrap bs-band-grid\">\n")
+    h.push_str("<aside class=\"bs-rail\">\n")
+    h.push_str("<div class=\"rail-num\">01 / LIVE SPEED RACE</div>\n")
+    h.push_str("<h2 class=\"rail-title\">Feel the <mark class=\"stamp\">gap</mark></h2>\n")
+    h.push_str("<p class=\"rail-note\">Click any real workload to race Bloodtools against standard tooling. Every number was measured on real repositories like Linux and VS Code.</p>\n")
+    h.push_str("</aside>\n<div>\n")
+    h.push_str("<div class=\"race-tabs\" role=\"tablist\" aria-label=\"Benchmark speed race workloads\">\n")
+    let ri: u64 = 0u64
+    while ri < races.len() {
+        let r = races[ri]
+        let sel = if ri == 0u64 { "true" } else { "false" }
+        h.push_str("<button class=\"race-tab\" type=\"button\" role=\"tab\" aria-selected=\"${sel}\" data-race-idx=\"${ri}\">${html_escape(r.tab_label)}</button>\n")
+        ri = ri + 1u64
+    }
+    h.push_str("</div>\n")
+    h.push_str("<div class=\"race-stage\" id=\"race-stage\">\n")
+    h.push_str("<div class=\"race-stage-head\"><div>")
+    h.push_str("<h3 class=\"race-headline\" id=\"race-title\">${html_escape(first.title)}</h3>")
+    h.push_str("<p class=\"race-sub\" id=\"race-sub\">${html_escape(first.subtitle)}</p>")
+    h.push_str("</div><button class=\"race-replay\" id=\"race-replay\" type=\"button\">Replay Race</button></div>\n")
+    h.push_str("<div class=\"race-tracks\">\n<div>")
+    h.push_str("<div class=\"track-head\"><span class=\"track-name-blood\" id=\"race-blood-lbl\">${html_escape(first.tool)} (Blood 0.0.25)</span><span class=\"track-time-blood num\" id=\"race-blood-time\">${html_escape(first.blood_display)} · DONE</span></div>")
+    h.push_str("<div class=\"track-rail\"><div class=\"track-fill-blood\" id=\"race-blood-bar\" style=\"width:100%\"></div></div>")
+    h.push_str("</div>\n<div>")
+    h.push_str("<div class=\"track-head\"><span class=\"track-name-stock\" id=\"race-stock-lbl\">${html_escape(first.stock_name)}</span><span class=\"track-time-stock num\" id=\"race-stock-time\">${html_escape(first.stock_display)}</span></div>")
+    h.push_str("<div class=\"track-rail\"><div class=\"track-fill-stock\" id=\"race-stock-bar\" style=\"width:100%\"></div></div>")
+    h.push_str("</div>\n</div>\n")
+    h.push_str("<div class=\"race-foot\"><span><mark class=\"stamp-inline\" id=\"race-badge\">${html_escape(first.delta_badge)}</mark></span><span class=\"num\" id=\"race-mem\">${html_escape(first.memory_note)}</span></div>\n")
+    h.push_str("</div>\n")
+    h.push_str("<div class=\"race-summary-list\" id=\"race-summary-list\">\n")
+    let si: u64 = 0u64
+    while si < races.len() {
+        let r = races[si]
+        let act = if si == 0u64 { " active" } else { "" }
+        h.push_str("<div class=\"race-ledger-item${act}\" data-ledger-idx=\"${si}\">")
+        h.push_str("<div class=\"rl-top\">${html_escape(r.tool)} · ${html_escape(r.tab_label)}</div>")
+        h.push_str("<div class=\"rl-val num\">${html_escape(r.blood_display)}</div>")
+        h.push_str("<div class=\"rl-sub num\">${html_escape(r.delta_badge)} vs ${html_escape(r.stock_display)}</div>")
+        h.push_str("</div>\n")
+        si = si + 1u64
+    }
+    h.push_str("</div>\n</div>\n</div>\n</section>\n")
+}
+
+priv fn push_tools_band(mut h: std.bytes.Bytes) {
     let tools = all_tools()
-    h.push_str("<section class=\"section\" id=\"tools\">\n<div class=\"wrap\">\n")
-    h.push_str("<div class=\"section-head\"><div>")
-    h.push_str("<div class=\"section-kicker mono\">01 / THE SUITE</div>")
-    h.push_str("<h2 class=\"section-title\">Nine standalone native binaries</h2>")
-    h.push_str("<p class=\"section-desc\">Every tool compiles in ~0.2 s, runs offline with tiny RSS, ships adversarial torture checks, and supports an instant B*_OFF=1 escape hatch.</p>")
-    h.push_str("</div></div>\n")
-    h.push_str("<div class=\"filter-bar\" role=\"tablist\" aria-label=\"Filter tools by category\">\n")
-    h.push_str("<button class=\"filter-tab\" type=\"button\" role=\"tab\" aria-selected=\"true\" data-cat=\"all\">All (9)</button>\n")
-    h.push_str("<button class=\"filter-tab\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"testing\">Testing &amp; QA</button>\n")
-    h.push_str("<button class=\"filter-tab\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"remote\">Remote &amp; Fleet</button>\n")
-    h.push_str("<button class=\"filter-tab\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"context\">Code &amp; Context</button>\n")
-    h.push_str("<button class=\"filter-tab\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"synthesis\">Synthesis</button>\n")
-    h.push_str("</div>\n")
-    h.push_str("<div class=\"tools-grid\" id=\"tools-grid\">\n")
+    h.push_str("<section class=\"bs-band\" id=\"tools\">\n<div class=\"wrap bs-band-grid\">\n")
+    h.push_str("<aside class=\"bs-rail\">\n")
+    h.push_str("<div class=\"rail-num\">02 / THE SUITE</div>\n")
+    h.push_str("<h2 class=\"rail-title\">Nine native <mark class=\"stamp\">tools</mark></h2>\n")
+    h.push_str("<p class=\"rail-note\">Standalone binaries that compile in 0.2 seconds, run offline in single-digit megabytes, and turn off cleanly with one env flag.</p>\n")
+    h.push_str("<div class=\"filter-stack\" role=\"tablist\" aria-label=\"Filter tools by category\">\n")
+    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"true\" data-cat=\"all\"><span>All tools</span><span class=\"num\">09</span></button>\n")
+    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"testing\"><span>Testing &amp; QA</span><span class=\"num\">02</span></button>\n")
+    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"remote\"><span>Remote &amp; Fleet</span><span class=\"num\">03</span></button>\n")
+    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"context\"><span>Code &amp; Context</span><span class=\"num\">03</span></button>\n")
+    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"hunting\"><span>Bug Hunting</span><span class=\"num\">01</span></button>\n")
+    h.push_str("</div>\n</aside>\n")
+    h.push_str("<div class=\"tools-ledger\" id=\"tools-ledger\">\n")
     for t in tools {
-        h.push_str("<article class=\"tool-card\" data-cat=\"${html_escape(t.category)}\">\n")
-        h.push_str("<div class=\"tool-head\"><div class=\"tool-id-group\">")
-        h.push_str("<div class=\"tool-icon-wrap\">${render_tool_svg(t.slug)}</div>")
-        h.push_str("<div><h3 class=\"tool-name mono\">${html_escape(t.name)}</h3>")
-        h.push_str("<div class=\"tool-cat\">${html_escape(t.category_label)}</div></div></div>")
-        h.push_str("<span class=\"tool-idx mono\">${html_escape(t.index)}</span></div>\n")
-        h.push_str("<p class=\"tool-summary\">${html_escape(t.summary)}</p>\n")
-        h.push_str("<div class=\"tool-stats\">")
-        h.push_str("<div class=\"tool-stat-primary num\">${html_escape(t.stat_primary)}</div>")
-        h.push_str("<div class=\"tool-stat-secondary mono num\">${html_escape(t.stat_secondary)}</div>")
-        h.push_str("</div>\n")
-        h.push_str("<div class=\"tool-cli-row\"><code class=\"tool-cli\">${html_escape(t.cli)}</code>")
-        h.push_str("<button class=\"btn-copy-sm\" type=\"button\" data-copy=\"${html_escape(t.cli)}\" aria-label=\"Copy ${html_escape(t.name)} CLI command\">Copy</button></div>\n")
-        h.push_str("<div class=\"tool-foot\">")
-        h.push_str("<a class=\"repo-link\" href=\"${html_escape(t.repo_url)}\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"${html_escape(t.name)} repository on GitHub\">github.com/vilmerfrost/${html_escape(t.slug)} →</a>")
-        h.push_str("</div>\n</article>\n")
+        h.push_str("<article class=\"tool-row\" data-cat=\"${html_escape(t.category)}\">\n")
+        h.push_str("<div class=\"tool-icon-bare\">${render_tool_svg(t.slug)}</div>\n")
+        h.push_str("<div class=\"tool-main\">\n")
+        h.push_str("<div class=\"tool-top\"><div class=\"tool-title-group\">")
+        h.push_str("<span class=\"tool-idx num\">${html_escape(t.index)}</span>")
+        h.push_str("<h3 class=\"tool-name\">${html_escape(t.name)}</h3>")
+        h.push_str("<span class=\"tool-cat-tag\">${html_escape(t.category_label)}</span>")
+        h.push_str("</div><span class=\"tool-stat-hi num\">${html_escape(t.stat_primary)}</span></div>\n")
+        h.push_str("<p class=\"tool-desc\">${html_escape(t.summary)}</p>\n")
+        h.push_str("<div class=\"tool-meta-line num\">${html_escape(t.stat_secondary)}</div>\n")
+        h.push_str("<div class=\"tool-actions\">")
+        h.push_str("<div class=\"tool-cli-strip\"><code class=\"tool-cli-code\">${html_escape(t.cli)}</code>")
+        h.push_str("<button class=\"btn-copy-inline\" type=\"button\" data-copy=\"${html_escape(t.cli)}\" aria-label=\"Copy ${html_escape(t.name)} command\">Copy</button></div>")
+        h.push_str("<a class=\"tool-repo-link\" href=\"${html_escape(t.repo_url)}\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"Open ${html_escape(t.name)} on GitHub\">github.com/vilmerfrost/${html_escape(t.slug)} →</a>")
+        h.push_str("</div>\n</div>\n</article>\n")
     }
     h.push_str("</div>\n</div>\n</section>\n")
 }
 
-priv fn push_benchmarks_section(mut h: std.bytes.Bytes) {
-    let rows = all_benchmarks()
-    h.push_str("<section class=\"section\" id=\"benchmarks\">\n<div class=\"wrap\">\n")
-    h.push_str("<div class=\"section-head\"><div>")
-    h.push_str("<div class=\"section-kicker mono\">02 / VERIFIED NUMBERS</div>")
-    h.push_str("<h2 class=\"section-title\">Measured against real workloads</h2>")
-    h.push_str("<p class=\"section-desc\">Every figure below is measured with Blood 0.0.25 release builds on Apple Silicon arm64 &amp; Linux x86_64 against torvalds/linux, microsoft/vscode, Docker Postgres 17, and 8.46 GB of multi-provider logs.</p>")
-    h.push_str("</div></div>\n")
-    h.push_str("<div class=\"bench-panel\" role=\"region\" aria-label=\"Benchmark comparison table\">\n")
-    h.push_str("<div class=\"bench-header mono\" aria-hidden=\"true\">")
-    h.push_str("<span>Tool</span><span>Workload</span><span>Baseline</span><span>Bloodtools</span><span>Delta</span><span style=\"text-align:right\">Peak RAM</span></div>\n")
-    for r in rows {
-        h.push_str("<div class=\"bench-row\">\n<div class=\"bench-cols\">\n")
-        h.push_str("<div class=\"bench-tool mono\">${html_escape(r.tool)}</div>\n")
-        h.push_str("<div class=\"bench-workload\">${html_escape(r.workload)}</div>\n")
-        h.push_str("<div class=\"bench-base mono num\">${html_escape(r.baseline_label)}</div>\n")
-        h.push_str("<div class=\"bench-blood mono num\">${html_escape(r.blood_label)}</div>\n")
-        h.push_str("<div class=\"bench-ratio mono num\">${html_escape(r.ratio_label)}</div>\n")
-        h.push_str("<div class=\"bench-ram mono num\">${html_escape(r.ram_label)}</div>\n")
-        h.push_str("</div>\n")
-        h.push_str("<div class=\"bench-bar-track\" aria-hidden=\"true\"><div class=\"bench-bar-fill\" style=\"width:${r.bar_pct}%\"></div></div>\n")
-        h.push_str("</div>\n")
-    }
-    h.push_str("</div>\n")
-    h.push_str("<div class=\"bench-meta\"><span>All 9 tools ship self-contained adversarial torture suites (132+ live checks passing, 0 lint findings).</span>")
-    h.push_str("<a class=\"bench-svg-link chart-dark\" href=\"numbers-dark.svg\" target=\"_blank\" rel=\"noopener noreferrer\">Open raw benchmark SVG →</a>")
-    h.push_str("<a class=\"bench-svg-link chart-light\" href=\"numbers-light.svg\" target=\"_blank\" rel=\"noopener noreferrer\">Open raw benchmark SVG →</a>")
-    h.push_str("</div>\n</div>\n</section>\n")
-}
-
-priv fn push_agents_section(mut h: std.bytes.Bytes) {
+priv fn push_why_blood_band(mut h: std.bytes.Bytes) {
     let spots = all_spotlights()
-    h.push_str("<section class=\"section\" id=\"agents\">\n<div class=\"wrap\">\n")
-    h.push_str("<div class=\"section-head\"><div>")
-    h.push_str("<div class=\"section-kicker mono\">03 / ARCHITECTURE</div>")
-    h.push_str("<h2 class=\"section-title\">Built for humans &amp; coding agents</h2>")
-    h.push_str("<p class=\"section-desc\">High-parallelism agent fleets fail on slow process spawns, noisy 40k-token DOM dumps, and fragile remote shells. Bloodtools replaces the entire loop natively.</p>")
-    h.push_str("</div></div>\n")
-    h.push_str("<div class=\"spotlight-grid\">\n")
+    h.push_str("<section class=\"bs-band\" id=\"why-blood\">\n<div class=\"wrap bs-band-grid\">\n")
+    h.push_str("<aside class=\"bs-rail\">\n")
+    h.push_str("<div class=\"rail-num\">03 / WHY BLOOD</div>\n")
+    h.push_str("<h2 class=\"rail-title\">Built for <mark class=\"stamp\">agents</mark></h2>\n")
+    h.push_str("<p class=\"rail-note\">When ten AI coding agents work in parallel, slow scripts and heavy browsers turn into gridlock. Native Blood binaries clear the whole path.</p>\n")
+    h.push_str("</aside>\n<div class=\"manifesto-list\">\n")
     for s in spots {
-        h.push_str("<article class=\"spotlight-card\">\n")
-        h.push_str("<div class=\"spotlight-badge mono\">${html_escape(s.badge)}</div>\n")
-        h.push_str("<h3 class=\"spotlight-title\">${html_escape(s.title)}</h3>\n")
-        h.push_str("<p class=\"spotlight-sub\">${html_escape(s.subtitle)}</p>\n")
-        h.push_str("<ul class=\"spotlight-list\">\n")
-        for pt in s.points {
-            h.push_str("<li>${html_escape(pt)}</li>\n")
-        }
-        h.push_str("</ul>\n")
-        h.push_str("<div class=\"spotlight-metrics\">")
-        h.push_str("<div><div class=\"sp-m-val mono num\">${html_escape(s.metric_a_val)}</div><div class=\"sp-m-lbl\">${html_escape(s.metric_a_lbl)}</div></div>")
-        h.push_str("<div><div class=\"sp-m-val mono num\">${html_escape(s.metric_b_val)}</div><div class=\"sp-m-lbl\">${html_escape(s.metric_b_lbl)}</div></div>")
+        h.push_str("<article class=\"manifesto-item\">\n<div>")
+        h.push_str("<div class=\"mf-badge\">${html_escape(s.index)} // ${html_escape(s.badge)}</div>")
+        h.push_str("<h3 class=\"mf-title\">${html_escape(s.title)}</h3>")
+        h.push_str("<p class=\"mf-body\">${html_escape(s.body)}</p>")
+        h.push_str("</div>\n<div class=\"mf-metrics\">")
+        h.push_str("<div><div class=\"mf-m-val num\">${html_escape(s.metric_a_val)}</div><div class=\"mf-m-lbl\">${html_escape(s.metric_a_lbl)}</div></div>")
+        h.push_str("<div><div class=\"mf-m-val num\">${html_escape(s.metric_b_val)}</div><div class=\"mf-m-lbl\">${html_escape(s.metric_b_lbl)}</div></div>")
         h.push_str("</div>\n</article>\n")
     }
     h.push_str("</div>\n</div>\n</section>\n</main>\n")
 }
 
+priv fn json_escape(raw: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(raw.len() + 8u64)
+    let n = raw.len()
+    let i: u64 = 0u64
+    while i < n {
+        let c = raw.byte(i)
+        if c == 92u8 {
+            out.push_str("\\\\")
+        } else if c == 34u8 {
+            out.push_str("\\\"")
+        } else {
+            out.push_byte(c)
+        }
+        i = i + 1u64
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn push_race_json(mut h: std.bytes.Bytes) {
+    let races = all_races()
+    h.push_str("var RACES = [")
+    let i: u64 = 0u64
+    while i < races.len() {
+        let r = races[i]
+        if i > 0u64 { h.push_byte(44u8) }
+        h.push_str("{\"tool\":\"${json_escape(r.tool)}\",\"title\":\"${json_escape(r.title)}\",\"sub\":\"${json_escape(r.subtitle)}\",\"bDisp\":\"${json_escape(r.blood_display)}\",\"sDisp\":\"${json_escape(r.stock_display)}\",\"sName\":\"${json_escape(r.stock_name)}\",\"badge\":\"${json_escape(r.delta_badge)}\",\"mem\":\"${json_escape(r.memory_note)}\",\"bMs\":${r.blood_anim_ms},\"sMs\":${r.stock_anim_ms}}")
+        i = i + 1u64
+    }
+    h.push_str("];\n")
+}
+
 priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
     h.push_str("<footer class=\"site-footer\">\n<div class=\"wrap footer-inner\">\n")
-    h.push_str("<div class=\"footer-stamp mono num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>\n")
+    h.push_str("<div class=\"footer-stamp num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>\n")
     h.push_str("<div class=\"footer-links\">\n")
     h.push_str("<a class=\"footer-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")
     h.push_str("<a class=\"footer-link\" href=\"https://blood-lang.org\" target=\"_blank\" rel=\"noopener noreferrer\">Blood Language</a>\n")
     h.push_str("<a class=\"footer-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/LICENSE\" target=\"_blank\" rel=\"noopener noreferrer\">MIT License</a>\n")
-    h.push_str("</div>\n</div>\n</footer>\n")
-    h.push_str("<script>\n")
-    h.push_str(r##"(function() {
-  var root = document.documentElement;
-  var themeBtn = document.getElementById('theme-btn');
-  var themeLbl = document.getElementById('theme-lbl');
-  function syncThemeUI() {
-    var isLight = root.getAttribute('data-theme') === 'light';
-    if (themeLbl) themeLbl.textContent = isLight ? 'Dark' : 'Light';
-    if (themeBtn) {
-      themeBtn.setAttribute('aria-pressed', isLight ? 'true' : 'false');
-      themeBtn.setAttribute('aria-label', isLight ? 'Switch to dark theme' : 'Switch to light theme');
+    h.push_str("</div>\n</div>\n</footer>\n<script>\n(function() {\n")
+    push_race_json(mut h)
+    h.push_str(r##"  var raceTabs = Array.prototype.slice.call(document.querySelectorAll('.race-tab'));
+  var ledgerItems = Array.prototype.slice.call(document.querySelectorAll('[data-ledger-idx]'));
+  var rTitle = document.getElementById('race-title');
+  var rSub = document.getElementById('race-sub');
+  var rBloodLbl = document.getElementById('race-blood-lbl');
+  var rBloodTime = document.getElementById('race-blood-time');
+  var rBloodBar = document.getElementById('race-blood-bar');
+  var rStockLbl = document.getElementById('race-stock-lbl');
+  var rStockTime = document.getElementById('race-stock-time');
+  var rStockBar = document.getElementById('race-stock-bar');
+  var rBadge = document.getElementById('race-badge');
+  var rMem = document.getElementById('race-mem');
+  var replayBtn = document.getElementById('race-replay');
+  var curRace = 0;
+  var rafId = 0;
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function runRace(idx, animate) {
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    curRace = idx;
+    var r = RACES[idx];
+    if (!r) return;
+    raceTabs.forEach(function(t, i) { t.setAttribute('aria-selected', i === idx ? 'true' : 'false'); });
+    ledgerItems.forEach(function(el, i) { el.classList.toggle('active', i === idx); });
+    if (rTitle) rTitle.textContent = r.title;
+    if (rSub) rSub.textContent = r.sub;
+    if (rBloodLbl) rBloodLbl.textContent = r.tool + ' (Blood 0.0.25)';
+    if (rStockLbl) rStockLbl.textContent = r.sName;
+    if (rBadge) rBadge.textContent = r.badge;
+    if (rMem) rMem.textContent = r.mem;
+    if (!animate || reduceMotion) {
+      if (rBloodBar) rBloodBar.style.width = '100%';
+      if (rStockBar) rStockBar.style.width = '100%';
+      if (rBloodTime) rBloodTime.textContent = r.bDisp + ' · DONE';
+      if (rStockTime) rStockTime.textContent = r.sDisp;
+      return;
     }
+    var start = performance.now();
+    if (rBloodBar) rBloodBar.style.width = '0%';
+    if (rStockBar) rStockBar.style.width = '0%';
+    function frame(now) {
+      var elapsed = now - start;
+      var bp = Math.min(1, elapsed / Math.max(25, r.bMs));
+      var sp = Math.min(1, elapsed / Math.max(400, r.sMs));
+      if (rBloodBar) rBloodBar.style.width = (bp * 100).toFixed(1) + '%';
+      if (rStockBar) rStockBar.style.width = (sp * 100).toFixed(1) + '%';
+      if (rBloodTime) rBloodTime.textContent = bp >= 1 ? (r.bDisp + ' · DONE') : 'running...';
+      if (rStockTime) rStockTime.textContent = sp >= 1 ? r.sDisp : ('still running (' + Math.round(sp * 100) + '%)');
+      if (bp < 1 || sp < 1) {
+        rafId = requestAnimationFrame(frame);
+      } else {
+        rafId = 0;
+      }
+    }
+    rafId = requestAnimationFrame(frame);
   }
-  syncThemeUI();
-  if (themeBtn) {
-    themeBtn.addEventListener('click', function() {
-      var next = root.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
-      root.setAttribute('data-theme', next);
-      try { localStorage.setItem('bt-theme', next); } catch (_) {}
-      syncThemeUI();
+
+  raceTabs.forEach(function(tab) {
+    tab.addEventListener('click', function() {
+      runRace(parseInt(tab.getAttribute('data-race-idx') || '0', 10), true);
     });
+  });
+  if (replayBtn) {
+    replayBtn.addEventListener('click', function() { runRace(curRace, true); });
   }
-  var tabs = Array.prototype.slice.call(document.querySelectorAll('.filter-tab'));
-  var cards = Array.prototype.slice.call(document.querySelectorAll('.tool-card'));
+  runRace(0, false);
+
+  var filterTabs = Array.prototype.slice.call(document.querySelectorAll('.filter-btn'));
+  var toolRows = Array.prototype.slice.call(document.querySelectorAll('.tool-row'));
   function selectCat(cat) {
-    tabs.forEach(function(tab) {
+    filterTabs.forEach(function(tab) {
       tab.setAttribute('aria-selected', tab.getAttribute('data-cat') === cat ? 'true' : 'false');
     });
-    cards.forEach(function(card) {
-      var match = cat === 'all' || card.getAttribute('data-cat') === cat;
-      card.classList.toggle('hidden', !match);
+    toolRows.forEach(function(row) {
+      var match = cat === 'all' || row.getAttribute('data-cat') === cat;
+      row.classList.toggle('hidden', !match);
     });
   }
-  tabs.forEach(function(tab, idx) {
+  filterTabs.forEach(function(tab, idx) {
     tab.addEventListener('click', function() { selectCat(tab.getAttribute('data-cat')); });
     tab.addEventListener('keydown', function(e) {
-      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
         e.preventDefault();
-        var dir = e.key === 'ArrowRight' ? 1 : -1;
-        var next = tabs[(idx + dir + tabs.length) % tabs.length];
+        var dir = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : -1;
+        var next = filterTabs[(idx + dir + filterTabs.length) % filterTabs.length];
         next.focus();
         selectCat(next.getAttribute('data-cat'));
       }
     });
   });
+
   var copyBtns = Array.prototype.slice.call(document.querySelectorAll('[data-copy]'));
   copyBtns.forEach(function(btn) {
     btn.addEventListener('click', function() {
@@ -238,18 +326,20 @@ priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
     });
   });
 })();
+</script>
+</body>
+</html>
 "##)
-    h.push_str("</script>\n</body>\n</html>\n")
 }
 
 pub fn render_index_html(gen_ms: str) -> str {
-    let h = std.bytes.Bytes.with_capacity(32768u64)
+    let h = std.bytes.Bytes.with_capacity(40960u64)
     push_head(mut h)
     push_nav(mut h)
     push_hero(mut h)
-    push_tools_section(mut h)
-    push_benchmarks_section(mut h)
-    push_agents_section(mut h)
+    push_speed_race_band(mut h)
+    push_tools_band(mut h)
+    push_why_blood_band(mut h)
     push_footer_and_script(mut h, gen_ms)
     std.text.from_utf8_lossy(h.view_of())
 }

@@ -8,7 +8,7 @@ pub fn raw_svg_assets() -> Vec<SvgAsset> {
     })
     out.push(SvgAsset {
         filename: "wordmark-dark.svg",
-        content: r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 88"><title>bloodtools</title><path fill="#E51732" fill-rule="evenodd" d="M28,2c6.2,13.5 26,26 26,44c0,14.36 -11.64,26 -26,26c-14.36,0 -26,-11.64 -26,-26c0,-18 19.8,-30.5 26,-44zM28,30.2a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6zM16.2,42a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6zM39.8,42a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6zM28,53.8a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6zM28,42a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6z"/><text x="72" y="64" fill="#F2F2F2" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="56" font-weight="700" letter-spacing="-1.6">blood<tspan fill="#E51732">tools</tspan></text></svg>"##,
+        content: r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 430 88"><title>bloodtools</title><path fill="#E51732" fill-rule="evenodd" d="M28,2c6.2,13.5 26,26 26,44c0,14.36 -11.64,26 -26,26c-14.36,0 -26,-11.64 -26,-26c0,-18 19.8,-30.5 26,-44zM28,30.2a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6zM16.2,42a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6zM39.8,42a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6zM28,53.8a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6zM28,42a3.8,3.8 0 1,0 0,7.6a3.8,3.8 0 1,0 0,-7.6z"/><text x="72" y="64" fill="#EFEDE7" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Helvetica, Arial, sans-serif" font-size="56" font-weight="700" letter-spacing="-1.6">blood<tspan fill="#E51732">tools</tspan></text></svg>"##,
     })
     out.push(SvgAsset {
         filename: "wordmark-light.svg",
@@ -53,84 +53,128 @@ pub fn raw_svg_assets() -> Vec<SvgAsset> {
     out
 }
 
-pub fn render_hero_mark_svg() -> str {
-    r##"<svg class="hero-mark" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true">
+pub fn render_svg_filters() -> str {
+    r##"<svg width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
   <defs>
-    <clipPath id="hero-drop-clip"><path d="M32,1c5.5,12 23,23 23,39c0,12.7 -10.3,23 -23,23c-12.7,0 -23,-10.3 -23,-23c0,-16 17.5,-27 23,-39z"/></clipPath>
-    <linearGradient id="hero-sheen-grad" x1="0" y1="0" x2="1" y2="1">
+    <filter id="ink-stamp-edge" x="-4%" y="-12%" width="108%" height="124%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.045 0.14" numOctaves="2" seed="7" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="2.4" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <filter id="drop-ink-edge" x="-6%" y="-6%" width="112%" height="112%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.032" numOctaves="2" seed="11" result="noise"/>
+      <feDisplacementMap in="SourceGraphic" in2="noise" scale="1.9" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+</svg>"##
+}
+
+pub fn render_hero_sculpture_svg() -> str {
+    r##"<svg class="hero-drop-sculpture" viewBox="0 0 260 280" width="248" height="268" aria-hidden="true">
+  <defs>
+    <clipPath id="sculpture-drop-clip">
+      <path d="M130,14 C150,58 214,98 214,158 C214,205 176.4,243 130,243 C83.6,243 46,205 46,158 C46,98 110,58 130,14 Z"/>
+    </clipPath>
+    <linearGradient id="sculpture-crimson" x1="0.2" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#FF314C"/>
+      <stop offset="48%" stop-color="#E51732"/>
+      <stop offset="100%" stop-color="#A80E23"/>
+    </linearGradient>
+    <linearGradient id="sculpture-sheen" x1="0" y1="0" x2="1" y2="0.7">
       <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
-      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.24"/>
       <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <path class="hero-drop-body" fill="#E51732" fill-rule="evenodd" d="M32,1c5.5,12 23,23 23,39c0,12.7 -10.3,23 -23,23c-12.7,0 -23,-10.3 -23,-23c0,-16 17.5,-27 23,-39zM32,26a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8zM21.5,36.5a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8zM42.5,36.5a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8zM32,47a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8zM32,36.5a3.4,3.4 0 1,0 0,6.8a3.4,3.4 0 1,0 0,-6.8z"/>
-  <rect class="hero-sheen" x="-48" y="0" width="36" height="64" fill="url(#hero-sheen-grad)" clip-path="url(#hero-drop-clip)"/>
+  <g class="sculpture-ticks" stroke="#2D2B29" stroke-width="1" fill="none">
+    <line x1="130" y1="0" x2="130" y2="10"/>
+    <line x1="130" y1="252" x2="130" y2="266"/>
+    <line x1="18" y1="158" x2="34" y2="158"/>
+    <line x1="226" y1="158" x2="242" y2="158"/>
+    <circle cx="130" cy="158" r="98" stroke-dasharray="3 6" opacity="0.55"/>
+  </g>
+  <g filter="url(#drop-ink-edge)">
+    <path class="sculpture-body" fill="url(#sculpture-crimson)" fill-rule="evenodd" d="M130,14 C150,58 214,98 214,158 C214,205 176.4,243 130,243 C83.6,243 46,205 46,158 C46,98 110,58 130,14 Z M130,108 a12.4,12.4 0 1,0 0,24.8 a12.4,12.4 0 1,0 0,-24.8 Z M91.5,146.5 a12.4,12.4 0 1,0 0,24.8 a12.4,12.4 0 1,0 0,-24.8 Z M168.5,146.5 a12.4,12.4 0 1,0 0,24.8 a12.4,12.4 0 1,0 0,-24.8 Z M130,185 a12.4,12.4 0 1,0 0,24.8 a12.4,12.4 0 1,0 0,-24.8 Z M130,146.5 a12.4,12.4 0 1,0 0,24.8 a12.4,12.4 0 1,0 0,-24.8 Z"/>
+  </g>
+  <rect class="sculpture-sheen-bar" x="46" y="14" width="64" height="230" fill="url(#sculpture-sheen)" clip-path="url(#sculpture-drop-clip)"/>
+  <circle class="sculpture-pulse-ring" cx="130" cy="158.9" r="12.4" fill="none" stroke="#FF6B7E" stroke-width="1.5"/>
 </svg>"##
 }
 
 pub fn render_tool_svg(slug: str) -> str {
     if slug == "bview" {
-        return r##"<svg class="tool-svg icon-bview" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+        return r##"<svg class="tool-svg icon-bview" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
   <defs>
     <clipPath id="bview-eye-clip"><path d="M9,40A25.89,25.89 0 0 0 55,40A25.89,25.89 0 0 0 9,40z"/></clipPath>
   </defs>
   <path fill="#E51732" fill-rule="evenodd" d="M32,1C37.5,13 55,24 55,40A23,23 0 0 1 9,40C9,24 26.5,13 32,1zM9,40A25.89,25.89 0 0 0 55,40A25.89,25.89 0 0 0 9,40z"/>
   <g clip-path="url(#bview-eye-clip)">
-    <g class="bview-eyelid-group">
-      <path class="bview-pupil" fill="#E51732" d="M32,28.5C33.86,32.56 39.79,36.29 39.79,41.71A7.79,7.79 0 0 1 24.21,41.71C24.21,36.29 30.14,32.56 32,28.5z"/>
-    </g>
+    <path class="bview-pupil" fill="#E51732" d="M32,28.5C33.86,32.56 39.79,36.29 39.79,41.71A7.79,7.79 0 0 1 24.21,41.71C24.21,36.29 30.14,32.56 32,28.5z"/>
     <rect class="bview-lid-top" x="8" y="25" width="48" height="16" fill="#E51732"/>
     <rect class="bview-lid-bot" x="8" y="39" width="48" height="16" fill="#E51732"/>
   </g>
 </svg>"##
     }
     if slug == "btest" {
-        return r##"<svg class="tool-svg icon-btest" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+        return r##"<svg class="tool-svg icon-btest" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
   <path fill="#E51732" fill-rule="evenodd" d="M32,1c5.5,12 23,23 23,39c0,12.7 -10.3,23 -23,23c-12.7,0 -23,-10.3 -23,-23c0,-16 17.5,-27 23,-39zM28.5,51.8L17.5,40.8L21.7,36.6L28.5,43.4L42.1,29.8L46.3,34z"/>
-  <path class="btest-check-glint" fill="none" stroke="var(--card-cutout)" stroke-width="2.2" stroke-linecap="square" d="M20.2,39.2L28.5,47.5L44.2,31.8"/>
+  <path class="btest-draw" fill="none" stroke="#FF8D9C" stroke-width="2.6" stroke-linecap="square" stroke-linejoin="miter" pathLength="40" d="M19.8,39.2L28.5,47.8L44.2,32.1"/>
 </svg>"##
     }
     if slug == "bssh" {
-        return r##"<svg class="tool-svg icon-bssh" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
-  <path class="bssh-key" fill="#E51732" fill-rule="evenodd" d="M59.47 1.2C55.57 11.7 59.47 28.8 49.87 38.4C43.54 44.73 33.95 45.8 26.51 41.62L24.13 44L30.8 50.67L26.4 55.07L19.73 48.4L16.4 51.73L23.07 58.4L18.67 62.8L4.53 48.67L19.04 34.16C14.87 26.72 15.94 17.13 22.27 10.8C31.87 1.2 48.97 5.1 59.47 1.2ZM44.63 16.04C39.73 17.86 31.75 16.04 27.27 20.52C23.71 24.08 23.71 29.84 27.27 33.4C30.82 36.96 36.59 36.96 40.15 33.4C44.63 28.92 42.81 20.94 44.63 16.04Z"/>
-  <rect class="bssh-cursor" x="45" y="53" width="12" height="3.2" rx="0.6" fill="#E51732"/>
-</svg>"##
-    }
-    if slug == "bsynth" {
-        return r##"<svg class="tool-svg icon-bsynth" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
-  <path fill="#E51732" fill-rule="evenodd" d="M32,1C37.5,13 55,24 55,40C55,52.7 44.7,63 32,63C19.3,63 9,52.7 9,40C9,24 26.5,13 32,1ZM26.78,23.95C23.83,23.22 20.84,25.01 20.11,27.96L15.75,45.42C15.02,48.37 16.81,51.36 19.76,52.09L37.22,56.45C40.17,57.18 43.16,55.39 43.89,52.44L48.25,34.98C48.98,32.03 47.19,29.04 44.24,28.31Z"/>
-  <g class="bsynth-pips">
-    <circle class="bsynth-pip pip-1" cx="26.68" cy="31.35" r="3.75" fill="#E51732"/>
-    <circle class="bsynth-pip pip-2" cx="32" cy="40.2" r="3.75" fill="#E51732"/>
-    <circle class="bsynth-pip pip-3" cx="37.32" cy="49.05" r="3.75" fill="#E51732"/>
+        return r##"<svg class="tool-svg icon-bssh" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+  <defs>
+    <clipPath id="bssh-key-clip">
+      <path d="M59.47 1.2C55.57 11.7 59.47 28.8 49.87 38.4C43.54 44.73 33.95 45.8 26.51 41.62L24.13 44L30.8 50.67L26.4 55.07L19.73 48.4L16.4 51.73L23.07 58.4L18.67 62.8L4.53 48.67L19.04 34.16C14.87 26.72 15.94 17.13 22.27 10.8C31.87 1.2 48.97 5.1 59.47 1.2Z"/>
+    </clipPath>
+    <linearGradient id="bssh-glint-grad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g class="bssh-turn">
+    <path fill="#E51732" fill-rule="evenodd" d="M59.47 1.2C55.57 11.7 59.47 28.8 49.87 38.4C43.54 44.73 33.95 45.8 26.51 41.62L24.13 44L30.8 50.67L26.4 55.07L19.73 48.4L16.4 51.73L23.07 58.4L18.67 62.8L4.53 48.67L19.04 34.16C14.87 26.72 15.94 17.13 22.27 10.8C31.87 1.2 48.97 5.1 59.47 1.2ZM44.63 16.04C39.73 17.86 31.75 16.04 27.27 20.52C23.71 24.08 23.71 29.84 27.27 33.4C30.82 36.96 36.59 36.96 40.15 33.4C44.63 28.92 42.81 20.94 44.63 16.04Z"/>
+    <rect class="bssh-glint" x="4" y="2" width="18" height="60" fill="url(#bssh-glint-grad)" clip-path="url(#bssh-key-clip)"/>
   </g>
 </svg>"##
     }
+    if slug == "bsynth" {
+        return r##"<svg class="tool-svg icon-bsynth" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+  <path fill="#E51732" fill-rule="evenodd" d="M32,1C37.5,13 55,24 55,40C55,52.7 44.7,63 32,63C19.3,63 9,52.7 9,40C9,24 26.5,13 32,1ZM26.78,23.95C23.83,23.22 20.84,25.01 20.11,27.96L15.75,45.42C15.02,48.37 16.81,51.36 19.76,52.09L37.22,56.45C40.17,57.18 43.16,55.39 43.89,52.44L48.25,34.98C48.98,32.03 47.19,29.04 44.24,28.31Z"/>
+  <path class="bsynth-spark" fill="none" stroke="#FF7589" stroke-width="1.7" stroke-linecap="round" d="M23.5,31.35 L29.8,31.35 M28.5,40.2 L35.5,40.2 M34.0,49.05 L40.6,49.05"/>
+  <circle class="bsynth-pip pip-1" cx="26.68" cy="31.35" r="3.75" fill="#E51732"/>
+  <circle class="bsynth-pip pip-2" cx="32" cy="40.2" r="3.75" fill="#E51732"/>
+  <circle class="bsynth-pip pip-3" cx="37.32" cy="49.05" r="3.75" fill="#E51732"/>
+</svg>"##
+    }
     if slug == "bbrain" {
-        return r##"<svg class="tool-svg icon-bbrain" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+        return r##"<svg class="tool-svg icon-bbrain" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
   <path class="bbrain-body" fill="#E51732" fill-rule="evenodd" d="M32,1C37.5,13 55,24 55,40C55,52.7 44.7,63 32,63C19.3,63 9,52.7 9,40C9,24 26.5,13 32,1zM34,55.37C35.21,56.57 36.87,57.3 38.7,57.3C42.4,57.3 45.4,54.3 45.4,50.6C45.4,49.14 44.93,47.78 44.13,46.68L44.15,46.5C44.2,46.5 44.25,46.5 44.3,46.5C44.55,46.5 44.79,46.49 45.04,46.46Q44.9,46.42 44.77,46.38Q38,44.3 38,37.6Q38,37.2 38.15,36.83Q38.3,36.47 38.59,36.19Q38.87,35.9 39.23,35.75Q39.6,35.6 40,35.6Q40.4,35.6 40.77,35.75Q41.13,35.9 41.41,36.19Q41.7,36.47 41.85,36.83Q42,37.2 42,37.6Q42,41.35 45.95,42.56Q47.38,43 50.01,43.21C50.58,42.24 50.9,41.11 50.9,39.9C50.9,36.25 47.95,33.3 44.3,33.3C43.72,33.3 43.16,33.37 42.63,33.51C43.66,32.45 44.3,31 44.3,29.4C44.3,26.14 41.66,23.5 38.4,23.5C36.65,23.5 35.08,24.26 34,25.47zM25.6,23.5C22.34,23.5 19.7,26.14 19.7,29.4C19.7,31 20.34,32.45 21.37,33.51C20.84,33.37 20.28,33.3 19.7,33.3C16.05,33.3 13.1,36.25 13.1,39.9C13.1,41.11 13.42,42.24 13.99,43.21Q16.62,43 18.05,42.56Q22,41.35 22,37.6Q22,37.2 22.15,36.83Q22.3,36.47 22.59,36.19Q22.87,35.9 23.23,35.75Q23.6,35.6 24,35.6Q24.4,35.6 24.77,35.75Q25.13,35.9 25.41,36.19Q25.7,36.47 25.85,36.83Q26,37.2 26,37.6Q26,44.3 19.23,46.38Q19.1,46.42 18.96,46.46C19.21,46.49 19.45,46.5 19.7,46.5C19.75,46.5 19.8,46.5 19.85,46.5L19.87,46.68C19.07,47.78 18.6,49.14 18.6,50.6C18.6,54.3 21.6,57.3 25.3,57.3C27.13,57.3 28.79,56.57 30,55.37L30,25.47C28.92,24.26 27.35,23.5 25.6,23.5z"/>
+  <circle class="bbrain-lobe lobe-l" cx="24" cy="39" r="3.4" fill="#FF7589"/>
+  <circle class="bbrain-lobe lobe-r" cx="40" cy="39" r="3.4" fill="#FF7589"/>
 </svg>"##
     }
     if slug == "bcomp" {
-        return r##"<svg class="tool-svg icon-bcomp" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+        return r##"<svg class="tool-svg icon-bcomp" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
   <path fill="#E51732" d="M32,1c5.5,12 23,23 23,39c0,12.7 -10.3,23 -23,23c-12.7,0 -23,-10.3 -23,-23c0,-16 17.5,-27 23,-39z"/>
-  <path class="bcomp-left" fill="var(--card-cutout)" d="M29,40.5L20.5,32L17,35.5L22,40.5L17,45.5L20.5,49z"/>
-  <path class="bcomp-right" fill="var(--card-cutout)" d="M35,40.5L43.5,32L47,35.5L42,40.5L47,45.5L43.5,49z"/>
+  <path class="bcomp-left" fill="#090909" d="M29,40.5L20.5,32L17,35.5L22,40.5L17,45.5L20.5,49z"/>
+  <path class="bcomp-right" fill="#090909" d="M35,40.5L43.5,32L47,35.5L42,40.5L47,45.5L43.5,49z"/>
 </svg>"##
     }
     if slug == "bdiff-live" {
-        return r##"<svg class="tool-svg icon-bdiff" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+        return r##"<svg class="tool-svg icon-bdiff" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
   <path class="bdiff-left" fill="#E51732" d="M29.5,1c-4.62,10.08 -19.32,19.32 -19.32,32.76c0,10.67 8.65,19.32 19.32,19.32z"/>
   <path class="bdiff-right" fill="#E51732" d="M34.5,10.9c4.62,10.08 19.32,19.32 19.32,32.76c0,10.67 -8.65,19.32 -19.32,19.32z"/>
 </svg>"##
     }
     if slug == "bmerge" {
-        return r##"<svg class="tool-svg icon-bmerge" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+        return r##"<svg class="tool-svg icon-bmerge" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
   <path class="bmerge-a" fill="#E51732" d="M7,10C8.2,14.03 12,17.67 12,23V24A12,12 0 0 0 24,36H33.76A8,8 0 1 1 33.76,46H24A22,22 0 0 1 2,24V23C2,17.67 5.8,14.03 7,10z"/>
   <path class="bmerge-b" fill="#E51732" d="M40,1.5C45.26,13.65 62,24.79 62,41A22,22 0 0 1 19.77,49.65A26,26 0 0 0 24,50H32.06A12,12 0 1 0 32.06,32H24A8,8 0 0 1 20.12,31C24.8,19.86 35.89,10.99 40,1.5z"/>
 </svg>"##
     }
-    r##"<svg class="tool-svg icon-broute" viewBox="0 0 64 64" width="38" height="38" aria-hidden="true">
+    r##"<svg class="tool-svg icon-broute" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
   <path class="broute-body" fill="#E51732" d="M32,1C37.5,13 55,24 55,40A23,23 0 0 1 28.5,62.73V43A4.5,4.5 0 0 1 33,38.5H37.5V45L49,35L37.5,25V31.5H33A11.5,11.5 0 0 0 21.5,43V60.46A23,23 0 0 1 9,40C9,24 26.5,13 32,1z"/>
+  <circle class="broute-ping" cx="44" cy="35" r="4.5" fill="none" stroke="#FF8293" stroke-width="1.8"/>
 </svg>"##
 }
