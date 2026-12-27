@@ -58,8 +58,8 @@ pub fn all_races() -> Vec<RaceScenario> {
         stock_name: "Legacy full-repo search",
         delta_badge: "12 MB memory",
         memory_note: "Down from 1.24 GB+ RAM · 100% offline",
-        blood_anim_ms: 45u64,
-        stock_anim_ms: 4200u64,
+        blood_anim_ms: 3u64,
+        stock_anim_ms: 224000u64,
         blood_bar_pct: 100u64,
     })
     out.push(RaceScenario {
@@ -73,8 +73,8 @@ pub fn all_races() -> Vec<RaceScenario> {
         stock_name: "Stock pytest + Python",
         delta_badge: "1,957× faster",
         memory_note: "13.2 MB peak memory · 0 false passes",
-        blood_anim_ms: 55u64,
-        stock_anim_ms: 4000u64,
+        blood_anim_ms: 39u64,
+        stock_anim_ms: 76910u64,
         blood_bar_pct: 100u64,
     })
     out.push(RaceScenario {
@@ -88,8 +88,8 @@ pub fn all_races() -> Vec<RaceScenario> {
         stock_name: "Single-threaded scan",
         delta_badge: "25.4× faster",
         memory_note: "26.8 MB peak memory · 2.41M timelines/sec",
-        blood_anim_ms: 140u64,
-        stock_anim_ms: 3500u64,
+        blood_anim_ms: 624u64,
+        stock_anim_ms: 15830u64,
         blood_bar_pct: 100u64,
     })
     out.push(RaceScenario {
@@ -103,8 +103,8 @@ pub fn all_races() -> Vec<RaceScenario> {
         stock_name: "Bash 3.2 script runner",
         delta_badge: "315× faster",
         memory_note: "4.1 MB peak memory · 0 child shells",
-        blood_anim_ms: 40u64,
-        stock_anim_ms: 3400u64,
+        blood_anim_ms: 7u64,
+        stock_anim_ms: 2353u64,
         blood_bar_pct: 100u64,
     })
     out.push(RaceScenario {
@@ -118,8 +118,8 @@ pub fn all_races() -> Vec<RaceScenario> {
         stock_name: "Full browser-per-user swarm",
         delta_badge: "34,492 req/s",
         memory_note: "12.9 MB peak memory · 0 leaked Chrome tabs",
-        blood_anim_ms: 45u64,
-        stock_anim_ms: 3200u64,
+        blood_anim_ms: 1u64,
+        stock_anim_ms: 462u64,
         blood_bar_pct: 100u64,
     })
     out.push(RaceScenario {
@@ -133,8 +133,8 @@ pub fn all_races() -> Vec<RaceScenario> {
         stock_name: "Uncompressed raw agent logs",
         delta_badge: "1.28 GB/s",
         memory_note: "99.87M tokens saved · 0 dropped errors",
-        blood_anim_ms: 60u64,
-        stock_anim_ms: 3300u64,
+        blood_anim_ms: 1u64,
+        stock_anim_ms: 6610u64,
         blood_bar_pct: 100u64,
     })
     out
@@ -162,7 +162,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Testing & QA",
         summary: "Runs 10 invisible Chrome tabs for AI agents, catches layout and contrast bugs automatically, load-tests at 34k req/s, and signs in blind via 1Password.",
         stat_primary: "34,492 req/s · 98.8% smaller page maps",
-        stat_secondary: "12.9 MB memory · 30/30 stress checks passed",
+        stat_secondary: "12.9 MB memory · 32/32 stress checks passed",
         cli: "bview audit http://127.0.0.1:8787 --a11y",
         repo_url: "https://github.com/vilmerfrost/bview",
     })
@@ -260,7 +260,7 @@ pub fn all_spotlights() -> Vec<SpotlightItem> {
         badge: "INVISIBLE BROWSER & QA",
         title: "bview: Ten isolated browser sessions, zero stolen windows",
         body: "AI agents no longer need slow 40,000-token web page dumps or pop-up browser windows fighting for your mouse. One tiny daemon shares headless Chrome across 10 isolated sessions, compresses interactive page maps by 98.8%, flags overlaps and contrast bugs automatically, and signs in through 1Password without ever revealing your password to the AI.",
-        metric_a_val: "30 / 30",
+        metric_a_val: "32 / 32",
         metric_a_lbl: "Real Chrome checks",
         metric_b_val: "-98.8%",
         metric_b_lbl: "Smaller page maps",

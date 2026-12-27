@@ -235,6 +235,15 @@ priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
   var rafId = 0;
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  function fmtClock(ms) {
+    if (ms < 1000) return Math.round(ms) + ' ms';
+    var s = ms / 1000;
+    if (s < 60) return s.toFixed(1) + ' s';
+    var m = Math.floor(s / 60);
+    var rem = Math.floor(s - m * 60);
+    return m + 'm ' + (rem < 10 ? '0' : '') + rem + 's';
+  }
+
   function runRace(idx, animate) {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     curRace = idx;
@@ -256,16 +265,26 @@ priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
       return;
     }
     var start = performance.now();
+    var bDur = Math.max(1, r.bMs);
+    var sDur = Math.max(1, r.sMs);
     if (rBloodBar) rBloodBar.style.width = '0%';
     if (rStockBar) rStockBar.style.width = '0%';
     function frame(now) {
       var elapsed = now - start;
-      var bp = Math.min(1, elapsed / Math.max(25, r.bMs));
-      var sp = Math.min(1, elapsed / Math.max(400, r.sMs));
-      if (rBloodBar) rBloodBar.style.width = (bp * 100).toFixed(1) + '%';
-      if (rStockBar) rStockBar.style.width = (sp * 100).toFixed(1) + '%';
-      if (rBloodTime) rBloodTime.textContent = bp >= 1 ? (r.bDisp + ' · DONE') : 'running...';
-      if (rStockTime) rStockTime.textContent = sp >= 1 ? r.sDisp : ('still running (' + Math.round(sp * 100) + '%)');
+      var bp = Math.min(1, elapsed / bDur);
+      var sp = Math.min(1, elapsed / sDur);
+      if (rBloodBar) rBloodBar.style.width = (bp * 100).toFixed(2) + '%';
+      if (rStockBar) rStockBar.style.width = (sp * 100).toFixed(2) + '%';
+      if (rBloodTime) rBloodTime.textContent = bp >= 1 ? (r.bDisp + ' · DONE') : (fmtClock(elapsed) + ' ...');
+      if (rStockTime) {
+        if (sp >= 1) {
+          rStockTime.textContent = r.sDisp + ' · FINALLY DONE';
+        } else {
+          var pct = (sp * 100).toFixed(sDur >= 10000 ? 1 : 0);
+          var left = fmtClock(Math.max(0, sDur - elapsed));
+          rStockTime.textContent = fmtClock(elapsed) + ' / ' + r.sDisp + ' (' + pct + '% · ' + left + ' left)';
+        }
+      }
       if (bp < 1 || sp < 1) {
         rafId = requestAnimationFrame(frame);
       } else {
@@ -283,7 +302,7 @@ priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
   if (replayBtn) {
     replayBtn.addEventListener('click', function() { runRace(curRace, true); });
   }
-  runRace(0, false);
+  runRace(0, true);
 
   var filterTabs = Array.prototype.slice.call(document.querySelectorAll('.filter-btn'));
   var toolRows = Array.prototype.slice.call(document.querySelectorAll('.tool-row'));
