@@ -3,54 +3,56 @@
   <img src="logo/wordmark-light.svg" alt="bloodtools" height="56">
 </picture>
 
-A zero-UI suite of native [Blood](https://blood-lang.org) (`0.0.23+`) systems tools built for high-parallelism AI coding agents — replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, and blind single-timeline testing with sub-millisecond native binaries.
+A zero-UI suite of **8** native [Blood](https://blood-lang.org) (`0.0.23+`) systems tools built for high-parallelism AI coding agents — replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, and cold SSH shells with sub-millisecond native binaries.
 
-Every tool lives in its own standalone repository, compiles in ~0.2s, runs offline with tiny RAM (`2–21 MB`), ships with adversarial torture tests, and includes an instant `B*_OFF=1` escape hatch.
+Every tool lives in its own standalone repository, compiles in ~0.2s, runs offline with tiny RAM (`2–27 MB`), ships with adversarial torture suites (`84/84` checks passing across the suite), exposes a thin stdio MCP server where applicable, and includes an instant `B*_OFF=1` escape hatch.
 
-## The Suite
+## The Suite (8 Tools)
 
 | Tool | Repo | What It Replaces | Measured Headline |
 |---|---|---|---|
-| **`btest`** | [vilmerfrost/btest](https://github.com/vilmerfrost/btest) | Cold `python3` + `sandbox-exec` test storms | **`240x`–`581x`** faster real macOS Seatbelt pool (`26.67s -> 0.11s`, `850/850` kernel match) · `20.3 ms` discovery of 1,269 files · `42x` warm cache hits (`93.7 ms` / `21 MB` RAM) · `0` false greens |
-| **`bcomp`** | [vilmerfrost/bcomp](https://github.com/vilmerfrost/bcomp) | Noisy shell dumps, full-file reads & Turn-0 wallpaper | **`1.07 GB/s`** transcript auditor · **`-96.3%`** task capsules in **`10.8 ms`** · **`-77.0%`** Turn-0 plan · **`1.48B`** projected context tokens saved over 14d (`0.087 ms` median, `0` cache busts, `4/4` torture PASS) |
-| **`bbrain`** | [vilmerfrost/bbrain](https://github.com/vilmerfrost/bbrain) | Slow online dupe hints & repeated rebuilds | **`3.97 ms`** offline "Already Built vs. Gap" query across **83,093 items** (**11,978** commits, 66k symbols, todos, specs, decisions) · **`1.13 ms`** git refresh · `11 MB` RAM · `8/8` Done≠Live torture PASS |
-| **`bdiff-live`** | [vilmerfrost/bdiff-live](https://github.com/vilmerfrost/bdiff-live) | Late merge-train surprises across parallel worktrees | **`0.19 ms`** (`189 µs`) incremental cross-lane signature-break detection in **`12.0 MB` RAM** across 16 live worktrees · silent on half-saved syntax · `3/3` torture PASS · `0` secret leaks |
-| **`bmerge`** | [vilmerfrost/bmerge](https://github.com/vilmerfrost/bmerge) | Serial one-by-one merge queues | Folds **8 clean branches in `47 ms` -> `1` gate run** · **`2.41x`** parallel bisect speedup · pinpoints single poison branches & pairwise interactions · consumes `bdiff-live` ordering hints |
-| **`bsynth`** | [vilmerfrost/bsynth](https://github.com/vilmerfrost/bsynth) | Single-timeline tests missing crash/lock races | **`1,053,689` chaos timelines/sec** in **`2.06 MB` RAM** · auto-shrinks races to **`2–4`-step** deterministic replay proofs · scans **397k lines in `784 ms`** for crash & concurrency hazards |
-| **`broute`** | [vilmerfrost/broute](https://github.com/vilmerfrost/broute) | Guesswork model routing & stuck spinning agents | **`736 MB/s`** win-rate miner (`11.1 MB` RAM) · **`5–17 µs`** qualification-before-quota routing · live 3-signature spin-loop detector |
+| **`btest`** | [vilmerfrost/btest](https://github.com/vilmerfrost/btest) | Cold `python3` + `sandbox-exec` test storms | **Stage 1–3 complete:** **`22,494`** real outcomes verified across `1,271` modules (**`0`** false greens) · **`240x`–`581x`** native macOS Seatbelt pool · **`141.6x`** warm AST cache (`114 ms` / `26 MB`) · **Stage 2 `bpy`** pure-Blood Python VM (`67` real modules / `402` tests, `libpython_loaded=false`, `9 MB` RSS) · **Stage 3 `bpy-aot`** **`13.4x–24.1x`** native ARM64 speedup (`7 MB` RSS), **`--chaos`** (`time.sleep(5)` in **`0.17 ms`**, `1,000` crash futures in `26 ms`), & **`btest watch`** (`22.6 ms` live re-check -> `0 ms` hit) · `50/50` mutations · `12/12` torture PASS |
+| **`bcomp`** | [vilmerfrost/bcomp](https://github.com/vilmerfrost/bcomp) | Noisy shell/MCP dumps, full-file reads & Turn-0 wallpaper | **`1.28 GB/s`** 5-provider auditor (Antigravity, Claude, Codex, Muse, Droid) · **`99.87M`** raw / **`4.35B`** context tokens saved over 14d at **`56.9 µs`** (`0` cache busts) · **`-96.3%`** task capsules (`10.8 ms`) · **`-77.0%`** `turn0-export` · `mcp`/`search`/`snapshot` compressors · `12/12` torture PASS |
+| **`bbrain`** | [vilmerfrost/bbrain](https://github.com/vilmerfrost/bbrain) | Slow online dupe hints & repeated rebuilds | Searches the **Linux kernel (`1,001,463` items, `35M` LOC, `11.49M` postings) in `3.19 ms` (`12.16 MB` RAM)** & **VS Code (`174,335` commits) in `5.91 ms`** (`1.12 ms` git refresh) · offline `pkg/blas` hybrid semantic search · `Done != Live` (reverts, re-lands, flags) · `0.95 ms` under 600-process WAL storm (`0` lock errors) · `0.35 ms` MCP · `14/14` torture PASS |
+| **`bsynth`** | [vilmerfrost/bsynth](https://github.com/vilmerfrost/bsynth) | Single-timeline tests missing crash/lock/TOCTOU races | **`1,053,689` chaos timelines/sec** (`2.1 MB` RAM) · scans **VS Code (`3.10M` LOC) in `624 ms` (`26.8 MB` RAM)** & CPython (`406k` LOC) in `255 ms` across Python/TS/Blood/Go/Rust/SQLite · **`0.04 ms` (`40 µs`)** MCP `check_file` · `--sarif` 2.1.0 · E2E `nightwatch` verified live with `50k/50k` chaos + real unit tests · `10/10` torture PASS |
+| **`bdiff-live`** | [vilmerfrost/bdiff-live](https://github.com/vilmerfrost/bdiff-live) | Late merge-train surprises across parallel worktrees | **`0.12 ms`** (`119 µs`) `claim-check` · **`0.19 ms`** live cross-lane signature/flag/schema watch across 16 worktrees (`12 MB` RAM) · survived **`24,567` concurrent live reads** (`57–96 µs`, `0` crashes, `0` ghosts) · `29 µs` MCP · `8/8` torture PASS · `0` secret leaks |
+| **`bmerge`** | [vilmerfrost/bmerge](https://github.com/vilmerfrost/bmerge) | Serial one-by-one merge queues | Folds **8 clean branches in `47 ms` -> `1` gate run** · **`2.41x`** parallel bisect (`--jobs 4`) · atomic **`315 ms`** CAS `apply` & **`40 ms`** `rollback` · 16-branch mixed chaos (clean + conflict + 2 poisons + pairwise) · `6/6` CAS-race & binary/symlink torture PASS |
+| **`broute`** | [vilmerfrost/broute](https://github.com/vilmerfrost/broute) | Guesswork model routing, 429 walls & spinning agents | **`644 MB/s`** multi-account fleet miner (`5.61 GB` / `5,932` files in **`13.1 MB` RAM**) · **`14–56 µs`** live-quota account-shift-first routing across Claude/Codex/Antigravity/Droid/Muse · **`0`** superseded models ever picked · incremental `pread` spin watcher & MCP |
+| **`bssh`** | [vilmerfrost/bssh](https://github.com/vilmerfrost/bssh) | Cold `ssh`, slow `rsync`, fragile tunnels & heavy brokers | **`39 µs`** Ed25519 + ChaCha20-Poly1305 tunnel in **`3.91 MB` idle RAM** · **`99.92%`** daemon-side remote log compression · **`3.1x–4.4x`** faster delta `sync` · survivable PTYs (`6.37 ms` re-attach) · **Federated Hub** + 1-click mobile PWA switcher (`1.04 ms` switch, `0` CDNs, terminal QR pairing) · `@groups`, `auto_pick` job broker, CoW workspaces, port tunnels & MCP · `22/22` torture PASS |
 
 ## Live Benchmarks
 
-Measured on Apple Silicon macOS with Blood `0.0.23` release binaries against real multi-thousand-file repositories and 4.24 GB of local agent transcripts.
+Measured on Apple Silicon macOS with Blood `0.0.23` release binaries against real multi-million-line repositories (`torvalds/linux`, `microsoft/vscode`, `python/cpython`, `celery/celery`, and a 1,271-module production Python monorepo) and `8.46 GB` of local multi-provider agent transcripts.
 
 <!-- picture -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/numbers-dark.svg">
-  <img src="docs/numbers-light.svg" alt="bloodtools live benchmark summary across btest, bcomp, bbrain, bdiff-live, bsynth, bmerge, and broute" width="780">
+  <img src="docs/numbers-light.svg" alt="bloodtools live benchmark summary across btest, bcomp, bbrain, bdiff-live, bsynth, bmerge, broute, and bssh" width="780">
 </picture>
 <!-- end picture -->
 
-## How the 7 Engines Fit Together
+## How the 8 Engines Fit Together
 
 ```text
-  Before coding  ──▶ bbrain (3.97 ms offline: already built, reverted, flag-OFF, or real gap?)
-                 ──▶ broute (5–17 µs qualified model pick + live spin-loop detector)
-  While coding   ──▶ bcomp  (10.8 ms -96% task capsule + 0.04 ms shell filter + JIT rules)
-                 ──▶ bdiff-live (0.19 ms live cross-lane signature & conflict watch, 12 MB RAM)
-  Testing & proof──▶ btest  (zero-spawn Python + 240x–581x Seatbelt pool + AST skip cache)
-                 ──▶ bsynth (1M/sec chaos prover + 784 ms repo crash/race scanner)
-  Landing        ──▶ bmerge (8 lanes in 1 gate cycle + parallel O(log N) poison/pairwise bisect)
+  Before coding  ──▶ bbrain (3.19 ms on 1M symbols offline: built, reverted, flag-OFF, or gap?)
+                 ──▶ broute (14–56 µs multi-account flagship routing + 0 superseded models + spin watch)
+  While coding   ──▶ bcomp  (10.8 ms -96% task capsule + 57 µs 5-provider filter + JIT Turn-0 rules)
+                 ──▶ bdiff-live (0.12 ms claim-check + 0.19 ms live cross-lane contract watch, 12 MB RAM)
+  Testing & proof──▶ btest  (Stage 1 zero-spawn/240x Seatbelt -> Stage 2 bpy VM -> Stage 3 AOT + --chaos + watch)
+                 ──▶ bsynth (1M/sec chaos prover + 624 ms VS Code scanner + 40 µs MCP + nightwatch self-healing)
+  Remote & fleet ──▶ bssh   (39 µs encrypted tunnel + 99.9% remote filter + Federated Hub + auto_pick broker + mobile PWA)
+  Landing        ──▶ bmerge (batch fold + parallel O(log N) poison/pairwise bisect + atomic CAS apply/rollback)
 ```
 
-## Install All 7 Tools (macOS & Linux)
+## Install All 8 Tools (macOS & Linux)
 
-Requires [Blood `0.0.23+`](https://blood-lang.org) (`blood` on `PATH`) and `git` (plus a C compiler for `btest`'s tiny OS shim).
+Requires [Blood `0.0.23+`](https://blood-lang.org) (`blood` on `PATH`) and `git` (plus a C compiler for `btest` and `bssh`'s tiny POSIX shims).
 
 ```sh
 git clone https://github.com/vilmerfrost/bloodtools.git
 cd bloodtools
-./install.sh                    # builds & installs all 7 tools into ~/.local/bin
-./install.sh bcomp bbrain       # or install specific tools only
+./install.sh                    # builds & installs all 8 tools into ~/.local/bin
+./install.sh btest bssh bbrain  # or install specific tools only
 ```
 
 Set `PREFIX=/custom/bin` to change the install destination, or `SRC_DIR=/path/to/blood` to build from existing local checkouts.
