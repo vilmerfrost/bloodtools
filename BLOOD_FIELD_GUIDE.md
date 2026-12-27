@@ -1,7 +1,7 @@
 # Blood `0.0.25` Field Guide
 
-> **Rule #1 — Start with `blood guide` every time.**
-> Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list`. The compiler ships a complete, version-exact manual built right into the CLI — never guess Rust, Zig, or Go syntax.
+> **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
+> Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>` and `blood map --sig` for exact per-function signatures directly from the installed compiler. Never guess Rust, Zig, or Go syntax.
 
 This field guide distills engineering lessons from building **209,000+ lines of production Blood `0.0.25`** across **10 standalone systems tools** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite (`btest`, `bview`, `bssh`, `bsynth`, `bbrain`, `bcomp`, `bdiff-live`, `bmerge`, `broute`, and `bpython`), benchmarked against public multi-million-line repositories including `torvalds/linux`, `microsoft/vscode`, and `python/cpython` on both macOS `arm64` and Linux `x86_64`.
 

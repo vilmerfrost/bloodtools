@@ -9,6 +9,15 @@ pub struct FieldLaw {
     pub code: str,
 }
 
+pub struct TrapEntry {
+    pub id: str,
+    pub category: str,
+    pub title: str,
+    pub wrong: str,
+    pub right: str,
+    pub why: str,
+}
+
 pub struct ToolDocEntry {
     pub index: str,
     pub slug: str,
@@ -27,10 +36,10 @@ pub fn all_field_laws() -> Vec<FieldLaw> {
     out.push(FieldLaw {
         num: "LAW 01",
         tag: "ALWAYS FIRST",
-        title: "Run blood guide before writing a line",
+        title: "Run blood guide, blood show & blood map first",
         metric: "16 live topics",
-        summary: "Never guess Rust, Zig, or Go syntax. Blood 0.0.25 uses mutable-by-default let, .len(), dot paths, if x is .Some(v), and explicit mut/move at call sites. Put blood guide at the top of every AGENTS.md and CLAUDE.md.",
-        code: "blood guide && blood guide std && blood guide packages && blood guide ffi",
+        summary: "Never guess Rust, Zig, or Go syntax. Query blood guide for laws, blood guide std for stdlib cards, and blood show <symbol> / blood map --sig for exact per-function signatures directly from your installed compiler.",
+        code: "blood guide && blood guide std && blood show std.sys.Fs && blood map --sig",
     })
     out.push(FieldLaw {
         num: "LAW 02",
@@ -71,6 +80,75 @@ pub fn all_field_laws() -> Vec<FieldLaw> {
         metric: "-98.8% tokens",
         summary: "Expose --json, compact summaries, exit 78 kill switches (B*_OFF=1), and doctor --cleanup for zero leaked daemons. Keep HTML reports < 950 KB with inline WebP data URIs (no relative local paths) and flex-shrink: 0 on zoomed images.",
         code: "bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json",
+    })
+    out
+}
+
+pub fn all_traps() -> Vec<TrapEntry> {
+    let out: Vec<TrapEntry> = Vec.with_capacity(8u64)
+    out.push(TrapEntry {
+        id: "T01",
+        category: "SYNTAX",
+        title: "Mutable locals & call-site mut/move",
+        wrong: "let mut xs = Vec::new();\npush(&mut xs, item);",
+        right: "let xs: Vec<Item> = []\nxs.push(move item)",
+        why: "let bindings are mutable by default, dot paths replace ::, and mut/move are explicit at call sites.",
+    })
+    out.push(TrapEntry {
+        id: "T02",
+        category: "SYNTAX",
+        title: "Pattern checks & collection length",
+        wrong: "if let Some(v) = opt { return v.len; }",
+        right: "if opt is .Some(v) { return v.len() }",
+        why: "Blood uses `is` pattern tests with leading dots and `.len()` as a method call.",
+    })
+    out.push(TrapEntry {
+        id: "T03",
+        category: "COMPILER OOM",
+        title: "Giant dispatchers with wide needs rows",
+        wrong: "fn dispatch_all() needs { Clock, Env, Fs, Net, Process } { /* 900 lines */ }",
+        right: "fn dispatch_cmd() needs { std.sys.Fs } { /* <= 450 lines */ }",
+        why: "Monolithic functions with wide effect rows spiked cold release RAM to 41.7 GiB; splitting drops it to 2.90 GiB.",
+    })
+    out.push(TrapEntry {
+        id: "T04",
+        category: "CAPABILITIES",
+        title: "Providing host layers inside library functions",
+        wrong: "pub fn fetch() { provide { std.sys.Host } { /* ... */ } }",
+        right: "pub fn fetch() needs { std.sys.Net } { /* provide in main.blood */ }",
+        why: "Library packages cannot provide std.sys.Host or PoolTasks; declare narrow needs and provide at main.blood.",
+    })
+    out.push(TrapEntry {
+        id: "T05",
+        category: "SYMLINKS",
+        title: "Inspecting symlinked binaries with lstat",
+        wrong: "let st = std.os.lstat(bin_path)?",
+        right: "let st = stat_follow_os(bin_path)?",
+        why: "lstat inspects the symlink itself instead of the target executable in ~/.local/bin or multi-call bundles.",
+    })
+    out.push(TrapEntry {
+        id: "T06",
+        category: "DARWIN PIPES",
+        title: "Writing > 64 KB synchronously to child stdin",
+        wrong: "child_stdin.write_all(huge_2mb_batch)?\nlet out = child_stdout.read_all()?",
+        right: "for chunk in chunks(batch, 32768) { write(chunk); drain_stdout() }",
+        why: "macOS pipes buffer 64 KB; filling stdin before draining stdout deadlocks tools like git cat-file --batch.",
+    })
+    out.push(TrapEntry {
+        id: "T07",
+        category: "CROSS-OS FFI",
+        title: "Hardcoding Linux libs in package.blood",
+        wrong: "common: Link { libs: [\"panelw\", \"ncursesw\", \"tinfo\"] }",
+        right: "linux: Link { libs: [\"panelw\", \"ncursesw\", \"tinfo\"] }\nmacos: Link { libs: [\"panel\", \"ncurses\"] }",
+        why: "Split macos and linux Link blocks inside Ffi so both macOS arm64 and Linux x86_64 compile cleanly.",
+    })
+    out.push(TrapEntry {
+        id: "T08",
+        category: "AGENT REPORTS",
+        title: "Relative PNG links & squashed lightbox zoom",
+        wrong: "<img src=\"./shot.png\"> /* breaks in sandbox; flex shrinks zoom */",
+        right: "<img src=\"data:image/webp;base64,...\" style=\"flex-shrink:0\">",
+        why: "Sandboxed viewers enforce a 1 MB limit and block local relative paths; inline WebP < 950 KB with flex-shrink: 0.",
     })
     out
 }

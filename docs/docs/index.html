@@ -1075,9 +1075,138 @@ a:focus-visible, button:focus-visible {
   color: var(--ink-2);
   transition: border-color 0.15s ease, color 0.15s ease;
 }
-.docs-side-link:hover {
+.docs-side-link:hover,
+.docs-side-link.is-active {
   border-left-color: var(--crimson);
   color: var(--ink);
+  background: var(--surface);
+}
+.docs-hero-specs {
+  margin-top: 22px;
+}
+.docs-search-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.docs-search-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 11px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--rule-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.docs-search-input::placeholder {
+  color: var(--ink-muted);
+}
+.docs-search-input:focus {
+  outline: 2px solid var(--crimson);
+  outline-offset: 1px;
+  border-color: var(--crimson);
+}
+.docs-search-meta {
+  min-height: 16px;
+  font-size: 11px;
+  color: var(--crimson-bright);
+  letter-spacing: 0.04em;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.btn-copy-inline.is-copied {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #FFFFFF;
+}
+.traps-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.trap-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--rule-strong);
+  min-width: 0;
+}
+.trap-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: 0.015em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.trap-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.trap-box {
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  min-width: 0;
+}
+.trap-wrong {
+  border-left: 3px solid var(--crimson);
+}
+.trap-right {
+  border-left: 3px solid #2FB36D;
+}
+.trap-tag {
+  display: inline-block;
+  margin-bottom: 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.trap-tag-wrong {
+  color: var(--crimson-bright);
+}
+.trap-tag-right {
+  color: #45D488;
+}
+.trap-code {
+  margin: 0;
+  overflow-x: auto;
+  max-width: 100%;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.trap-why {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--ink-2);
+}
+.docs-cat-tabs {
+  margin-bottom: 18px;
+}
+.docs-empty-msg {
+  padding: 20px;
+  background: var(--surface);
+  border: 1px dashed var(--rule-strong);
+  font-size: 13px;
+  color: var(--ink-2);
 }
 .docs-side-link .num {
   color: var(--ink-muted);
@@ -1305,6 +1434,7 @@ a:focus-visible, button:focus-visible {
   .docs-side-nav { flex-direction: row; flex-wrap: wrap; gap: 6px; }
   .docs-side-link { border-left: 1px solid var(--rule); border: 1px solid var(--rule); background: var(--surface); }
   .laws-grid { grid-template-columns: minmax(0, 1fr); }
+  .traps-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 720px) {
   .docs-hero { padding: 36px 0 32px; }
@@ -1335,6 +1465,7 @@ a:focus-visible, button:focus-visible {
 <a class="nav-link" href="#install">Install</a>
 <a class="nav-link" href="#agents">Agents</a>
 <a class="nav-link" href="#field-guide">Field Guide</a>
+<a class="nav-link" href="#traps">Traps</a>
 <a class="nav-link" href="#tools">Tools</a>
 <a class="nav-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
 </nav>
@@ -1345,22 +1476,34 @@ a:focus-visible, button:focus-visible {
 <div class="wrap">
 <div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>bloodtools Documentation · Blood 0.0.25 · 10 Native Tools</span></div>
 <h1 class="docs-title">Operational <mark class="stamp">Docs</mark> &amp; Field Guide</h1>
-<p class="docs-lead">Install the prebuilt suite in under two seconds, wire <span class="hi">blood guide</span> and native dogfooding into AI coding agents, apply hard-won 209k-LOC Blood 0.0.25 engineering laws, and look up every tool in the suite.</p>
+<p class="docs-lead">Install the prebuilt suite in under two seconds, wire <span class="hi">blood guide</span> and native dogfooding into AI coding agents, fix common Blood 0.0.25 compiler traps fast, and look up every tool in the suite.</p>
 <div class="docs-rule1-banner">
 <span class="docs-rule1-badge">RULE #1</span>
-<p class="docs-rule1-text">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, and <code>blood guide list</code> before writing Blood code. Never guess Rust or Zig syntax.</p>
+<p class="docs-rule1-text">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, <code>blood show &lt;symbol&gt;</code>, and <code>blood map --sig</code> before writing Blood code. Never guess Rust or Zig syntax.</p>
+</div>
+<div class="hero-specs docs-hero-specs">
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 209k+ LOC production Blood 0.0.25</span>
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 10 standalone tools · 0 lint findings</span>
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> Prebuilt macOS arm64 + Linux x86_64</span>
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> Press <code>/</code> to filter docs</span>
 </div>
 </div>
 </section>
 <div class="wrap docs-shell">
 <aside class="docs-sidebar" aria-label="Documentation sections">
+<div class="docs-search-wrap">
+<label class="sr-only" for="docs-filter">Filter docs, tools, flags, and traps</label>
+<input class="docs-search-input" id="docs-filter" type="search" placeholder="Filter tools, flags, traps... (/)" autocomplete="off" spellcheck="false">
+<div class="docs-search-meta" id="docs-filter-meta" aria-live="polite"></div>
+</div>
 <div class="docs-side-group">
 <div class="docs-side-heading">SECTIONS</div>
 <nav class="docs-side-nav" aria-label="On this page">
-<a class="docs-side-link" href="#install"><span class="num">01</span> Install &amp; Quickstart</a>
-<a class="docs-side-link" href="#agents"><span class="num">02</span> AI Coding Agents</a>
-<a class="docs-side-link" href="#field-guide"><span class="num">03</span> Blood 0.0.25 Field Guide</a>
-<a class="docs-side-link" href="#tools"><span class="num">04</span> 10-Tool Reference</a>
+<a class="docs-side-link is-active" href="#install" data-spy="install"><span class="num">01</span> Install &amp; Quickstart</a>
+<a class="docs-side-link" href="#agents" data-spy="agents"><span class="num">02</span> AI Coding Agents</a>
+<a class="docs-side-link" href="#field-guide" data-spy="field-guide"><span class="num">03</span> Blood 0.0.25 Field Guide</a>
+<a class="docs-side-link" href="#traps" data-spy="traps"><span class="num">04</span> Wrong → Right Traps</a>
+<a class="docs-side-link" href="#tools" data-spy="tools"><span class="num">05</span> 10-Tool Reference</a>
 </nav>
 </div>
 <div class="docs-side-group">
@@ -1500,9 +1643,9 @@ bloodtools mcp-config bview</code></pre>
 <div class="laws-grid">
 <article class="law-card">
 <div class="law-top"><span class="law-num num">LAW 01 · ALWAYS FIRST</span><span class="law-metric num">16 live topics</span></div>
-<h3 class="law-title">Run blood guide before writing a line</h3>
-<p class="law-body">Never guess Rust, Zig, or Go syntax. Blood 0.0.25 uses mutable-by-default let, .len(), dot paths, if x is .Some(v), and explicit mut/move at call sites. Put blood guide at the top of every AGENTS.md and CLAUDE.md.</p>
-<pre class="law-code"><code>blood guide &amp;&amp; blood guide std &amp;&amp; blood guide packages &amp;&amp; blood guide ffi</code></pre>
+<h3 class="law-title">Run blood guide, blood show &amp; blood map first</h3>
+<p class="law-body">Never guess Rust, Zig, or Go syntax. Query blood guide for laws, blood guide std for stdlib cards, and blood show &lt;symbol&gt; / blood map --sig for exact per-function signatures directly from your installed compiler.</p>
+<pre class="law-code"><code>blood guide &amp;&amp; blood guide std &amp;&amp; blood show std.sys.Fs &amp;&amp; blood map --sig</code></pre>
 </article>
 <article class="law-card">
 <div class="law-top"><span class="law-num num">LAW 02 · COMPILER OOM GUARD</span><span class="law-metric num">41.7 GiB -&gt; 2.90 GiB</span></div>
@@ -1536,12 +1679,103 @@ bloodtools mcp-config bview</code></pre>
 </article>
 </div>
 </section>
+<section class="doc-section" id="traps">
+<div class="rail-num">04 / WRONG → RIGHT TRAPS</div>
+<h2 class="doc-h2">Eight Blood 0.0.25 <mark class="stamp">traps</mark> fixed fast</h2>
+<p class="doc-p">The exact syntax, compiler, symlink, pipe, and report mistakes agents hit most often — paired side-by-side with the verified fix. Run <code>blood show &lt;symbol&gt;</code> any time you need an exact stdlib signature.</p>
+<div class="traps-grid">
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T01 · SYNTAX</span></div>
+<h3 class="trap-title">Mutable locals &amp; call-site mut/move</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>let mut xs = Vec::new();
+push(&amp;mut xs, item);</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>let xs: Vec&lt;Item&gt; = []
+xs.push(move item)</code></pre></div>
+</div>
+<p class="trap-why">let bindings are mutable by default, dot paths replace ::, and mut/move are explicit at call sites.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T02 · SYNTAX</span></div>
+<h3 class="trap-title">Pattern checks &amp; collection length</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>if let Some(v) = opt { return v.len; }</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>if opt is .Some(v) { return v.len() }</code></pre></div>
+</div>
+<p class="trap-why">Blood uses `is` pattern tests with leading dots and `.len()` as a method call.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T03 · COMPILER OOM</span></div>
+<h3 class="trap-title">Giant dispatchers with wide needs rows</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>fn dispatch_all() needs { Clock, Env, Fs, Net, Process } { /* 900 lines */ }</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>fn dispatch_cmd() needs { std.sys.Fs } { /* &lt;= 450 lines */ }</code></pre></div>
+</div>
+<p class="trap-why">Monolithic functions with wide effect rows spiked cold release RAM to 41.7 GiB; splitting drops it to 2.90 GiB.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T04 · CAPABILITIES</span></div>
+<h3 class="trap-title">Providing host layers inside library functions</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>pub fn fetch() { provide { std.sys.Host } { /* ... */ } }</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>pub fn fetch() needs { std.sys.Net } { /* provide in main.blood */ }</code></pre></div>
+</div>
+<p class="trap-why">Library packages cannot provide std.sys.Host or PoolTasks; declare narrow needs and provide at main.blood.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T05 · SYMLINKS</span></div>
+<h3 class="trap-title">Inspecting symlinked binaries with lstat</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>let st = std.os.lstat(bin_path)?</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>let st = stat_follow_os(bin_path)?</code></pre></div>
+</div>
+<p class="trap-why">lstat inspects the symlink itself instead of the target executable in ~/.local/bin or multi-call bundles.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T06 · DARWIN PIPES</span></div>
+<h3 class="trap-title">Writing &gt; 64 KB synchronously to child stdin</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>child_stdin.write_all(huge_2mb_batch)?
+let out = child_stdout.read_all()?</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>for chunk in chunks(batch, 32768) { write(chunk); drain_stdout() }</code></pre></div>
+</div>
+<p class="trap-why">macOS pipes buffer 64 KB; filling stdin before draining stdout deadlocks tools like git cat-file --batch.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T07 · CROSS-OS FFI</span></div>
+<h3 class="trap-title">Hardcoding Linux libs in package.blood</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>common: Link { libs: [&quot;panelw&quot;, &quot;ncursesw&quot;, &quot;tinfo&quot;] }</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>linux: Link { libs: [&quot;panelw&quot;, &quot;ncursesw&quot;, &quot;tinfo&quot;] }
+macos: Link { libs: [&quot;panel&quot;, &quot;ncurses&quot;] }</code></pre></div>
+</div>
+<p class="trap-why">Split macos and linux Link blocks inside Ffi so both macOS arm64 and Linux x86_64 compile cleanly.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T08 · AGENT REPORTS</span></div>
+<h3 class="trap-title">Relative PNG links &amp; squashed lightbox zoom</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>&lt;img src=&quot;./shot.png&quot;&gt; /* breaks in sandbox; flex shrinks zoom */</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>&lt;img src=&quot;data:image/webp;base64,...&quot; style=&quot;flex-shrink:0&quot;&gt;</code></pre></div>
+</div>
+<p class="trap-why">Sandboxed viewers enforce a 1 MB limit and block local relative paths; inline WebP &lt; 950 KB with flex-shrink: 0.</p>
+</article>
+</div>
+</section>
 <section class="doc-section" id="tools">
-<div class="rail-num">04 / TOOL REFERENCE DIRECTORY</div>
+<div class="rail-num">05 / TOOL REFERENCE DIRECTORY</div>
 <h2 class="doc-h2">All <mark class="stamp">10 tools</mark> at a glance</h2>
-<p class="doc-p">Every tool compiles standalone in Blood 0.0.25, runs offline in single-digit megabytes, and exposes predictable exit codes plus structured <code>--json</code> output. Individual deep-dive guides plug directly into each tool anchor below.</p>
+<p class="doc-p">Every tool compiles standalone in Blood 0.0.25, runs offline in single-digit megabytes, and exposes predictable exit codes plus structured <code>--json</code> output. Filter by category below or jump from the sidebar.</p>
+<div class="race-tabs docs-cat-tabs" role="tablist" aria-label="Filter tools by category">
+<button class="race-tab" type="button" data-cat="all" aria-selected="true">All (10)</button>
+<button class="race-tab" type="button" data-cat="Testing &amp; QA" aria-selected="false">Testing &amp; QA</button>
+<button class="race-tab" type="button" data-cat="Code &amp; Context" aria-selected="false">Code &amp; Context</button>
+<button class="race-tab" type="button" data-cat="Bug Hunting" aria-selected="false">Bug Hunting</button>
+<button class="race-tab" type="button" data-cat="Remote &amp; Fleet" aria-selected="false">Remote &amp; Fleet</button>
+<button class="race-tab" type="button" data-cat="Runtime &amp; VM" aria-selected="false">Runtime &amp; VM</button>
+</div>
 <div class="tool-ref-list">
-<article class="tool-ref-card" id="tool-btest">
+<article class="tool-ref-card" id="tool-btest" data-filterable="true" data-tool-cat="Testing &amp; QA">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">01</span><h3 class="tool-ref-name">btest</h3><span class="tool-cat-tag">Testing &amp; QA</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest repository on GitHub">github.com/vilmerfrost/btest →</a>
@@ -1558,7 +1792,7 @@ btest watch tests/ --chaos</code></pre>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 pass · 1 failure · 2 usage · 78 BTEST_OFF=1 · --json structured receipts</span></div>
 </div>
 </article>
-<article class="tool-ref-card" id="tool-bview">
+<article class="tool-ref-card" id="tool-bview" data-filterable="true" data-tool-cat="Testing &amp; QA">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">02</span><h3 class="tool-ref-name">bview</h3><span class="tool-cat-tag">Testing &amp; QA</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bview" target="_blank" rel="noopener noreferrer" aria-label="Open bview repository on GitHub">github.com/vilmerfrost/bview →</a>
@@ -1575,7 +1809,7 @@ bview audit --from-repo . --base-url http://127.0.0.1:8787 --html-report out.htm
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 clean · 1 bugs/failure · 78 BVIEW_OFF=1 · --json &amp; stdio MCP (bview mcp)</span></div>
 </div>
 </article>
-<article class="tool-ref-card" id="tool-bssh">
+<article class="tool-ref-card" id="tool-bssh" data-filterable="true" data-tool-cat="Remote &amp; Fleet">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">03</span><h3 class="tool-ref-name">bssh</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bssh" target="_blank" rel="noopener noreferrer" aria-label="Open bssh repository on GitHub">github.com/vilmerfrost/bssh →</a>
@@ -1592,7 +1826,7 @@ bssh up --port 7722 &amp;&amp; bssh qr</code></pre>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Mirrors remote exit code · 78 BSSH_OFF=1 · --json telemetry &amp; stdio MCP</span></div>
 </div>
 </article>
-<article class="tool-ref-card" id="tool-bsynth">
+<article class="tool-ref-card" id="tool-bsynth" data-filterable="true" data-tool-cat="Bug Hunting">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">04</span><h3 class="tool-ref-name">bsynth</h3><span class="tool-cat-tag">Bug Hunting</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bsynth" target="_blank" rel="noopener noreferrer" aria-label="Open bsynth repository on GitHub">github.com/vilmerfrost/bsynth →</a>
@@ -1609,7 +1843,7 @@ bsynth pr-check --repo . --prove --sarif</code></pre>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 clean · 1 findings above threshold · --json / SARIF 2.1.0 · 40 µs MCP</span></div>
 </div>
 </article>
-<article class="tool-ref-card" id="tool-bbrain">
+<article class="tool-ref-card" id="tool-bbrain" data-filterable="true" data-tool-cat="Code &amp; Context">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">05</span><h3 class="tool-ref-name">bbrain</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bbrain" target="_blank" rel="noopener noreferrer" aria-label="Open bbrain repository on GitHub">github.com/vilmerfrost/bbrain →</a>
@@ -1626,7 +1860,7 @@ bbrain query --db /tmp/repo.bbrain.db &quot;auth middleware&quot; --json</code><
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 ok · 1 error · --json hybrid lexical+semantic scores · 0.35 ms MCP</span></div>
 </div>
 </article>
-<article class="tool-ref-card" id="tool-bcomp">
+<article class="tool-ref-card" id="tool-bcomp" data-filterable="true" data-tool-cat="Code &amp; Context">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">06</span><h3 class="tool-ref-name">bcomp</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bcomp" target="_blank" rel="noopener noreferrer" aria-label="Open bcomp repository on GitHub">github.com/vilmerfrost/bcomp →</a>
@@ -1643,7 +1877,7 @@ bcomp pack --repo . --task &quot;fix parser&quot; --json</code></pre>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Preserves wrapped command exit code · --json stats &amp; saved-token receipts</span></div>
 </div>
 </article>
-<article class="tool-ref-card" id="tool-bdiff-live">
+<article class="tool-ref-card" id="tool-bdiff-live" data-filterable="true" data-tool-cat="Code &amp; Context">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">07</span><h3 class="tool-ref-name">bdiff-live</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bdiff-live" target="_blank" rel="noopener noreferrer" aria-label="Open bdiff-live repository on GitHub">github.com/vilmerfrost/bdiff-live →</a>
@@ -1660,7 +1894,7 @@ bdiff-live claim-check --files src/api.blood --repo . --json</code></pre>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 clear · 1 collision detected · --json conflict graph · 29 µs MCP</span></div>
 </div>
 </article>
-<article class="tool-ref-card" id="tool-bmerge">
+<article class="tool-ref-card" id="tool-bmerge" data-filterable="true" data-tool-cat="Remote &amp; Fleet">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">08</span><h3 class="tool-ref-name">bmerge</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bmerge" target="_blank" rel="noopener noreferrer" aria-label="Open bmerge repository on GitHub">github.com/vilmerfrost/bmerge →</a>
@@ -1677,7 +1911,7 @@ bmerge apply --repo . --receipt plan.json --json</code></pre>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 landed/clean · 1 gate/CAS conflict · --json deterministic receipt</span></div>
 </div>
 </article>
-<article class="tool-ref-card" id="tool-broute">
+<article class="tool-ref-card" id="tool-broute" data-filterable="true" data-tool-cat="Remote &amp; Fleet">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">09</span><h3 class="tool-ref-name">broute</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/broute" target="_blank" rel="noopener noreferrer" aria-label="Open broute repository on GitHub">github.com/vilmerfrost/broute →</a>
@@ -1694,7 +1928,7 @@ broute spin-check --hours 2 --json</code></pre>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 route picked · 1 error · --json quota headroom &amp; route rationale</span></div>
 </div>
 </article>
-<article class="tool-ref-card" id="tool-bpython">
+<article class="tool-ref-card" id="tool-bpython" data-filterable="true" data-tool-cat="Runtime &amp; VM">
 <div class="tool-ref-head">
 <div class="tool-title-group"><span class="tool-idx num">10</span><h3 class="tool-ref-name">bpython</h3><span class="tool-cat-tag">Runtime &amp; VM</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bpython" target="_blank" rel="noopener noreferrer" aria-label="Open bpython repository on GitHub">github.com/vilmerfrost/bpython →</a>
@@ -1713,13 +1947,14 @@ bpython --btest-worker</code></pre>
 </div>
 </article>
 </div>
+<p class="docs-empty-msg" id="docs-tools-empty" hidden>No matching tools — press Esc or select All to reset.</p>
 </section>
 </div>
 </div>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>2.1 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>3.5 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -1737,7 +1972,11 @@ bpython --btest-worker</code></pre>
       var orig = btn.textContent;
       function markCopied() {
         btn.textContent = 'Copied';
-        setTimeout(function() { btn.textContent = orig; }, 1400);
+        btn.classList.add('is-copied');
+        setTimeout(function() {
+          btn.textContent = orig;
+          btn.classList.remove('is-copied');
+        }, 1400);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(markCopied).catch(markCopied);
@@ -1746,6 +1985,81 @@ bpython --btest-worker</code></pre>
       }
     });
   });
+
+  var filterInput = document.getElementById('docs-filter');
+  var filterMeta = document.getElementById('docs-filter-meta');
+  var catBtns = Array.prototype.slice.call(document.querySelectorAll('[data-cat]'));
+  var toolCards = Array.prototype.slice.call(document.querySelectorAll('.tool-ref-card'));
+  var trapCards = Array.prototype.slice.call(document.querySelectorAll('.trap-card'));
+  var lawCards = Array.prototype.slice.call(document.querySelectorAll('.law-card'));
+  var emptyMsg = document.getElementById('docs-tools-empty');
+  var activeCat = 'all';
+
+  function applyFilter() {
+    var q = filterInput ? (filterInput.value || '').trim().toLowerCase() : '';
+    var shownTools = 0;
+    toolCards.forEach(function(el) {
+      var cat = el.getAttribute('data-tool-cat') || '';
+      var catOk = (activeCat === 'all' || cat === activeCat);
+      var qOk = (!q || el.textContent.toLowerCase().indexOf(q) !== -1);
+      var show = catOk && qOk;
+      el.hidden = !show;
+      if (show) shownTools += 1;
+    });
+    var shownTraps = 0;
+    trapCards.forEach(function(el) {
+      var show = (!q || el.textContent.toLowerCase().indexOf(q) !== -1);
+      el.hidden = !show;
+      if (show) shownTraps += 1;
+    });
+    var shownLaws = 0;
+    lawCards.forEach(function(el) {
+      var show = (!q || el.textContent.toLowerCase().indexOf(q) !== -1);
+      el.hidden = !show;
+      if (show) shownLaws += 1;
+    });
+    if (emptyMsg) emptyMsg.hidden = shownTools > 0;
+    if (filterMeta) {
+      filterMeta.textContent = q
+        ? (shownTools + ' tools · ' + shownTraps + ' traps · ' + shownLaws + ' laws')
+        : '';
+    }
+  }
+
+  if (filterInput) {
+    filterInput.addEventListener('input', applyFilter);
+  }
+  catBtns.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      activeCat = btn.getAttribute('data-cat') || 'all';
+      catBtns.forEach(function(b) { b.setAttribute('aria-selected', b === btn ? 'true' : 'false'); });
+      applyFilter();
+    });
+  });
+  document.addEventListener('keydown', function(e) {
+    if (e.key === '/' && document.activeElement !== filterInput && !e.metaKey && !e.ctrlKey) {
+      if (filterInput) { e.preventDefault(); filterInput.focus(); }
+    } else if (e.key === 'Escape' && filterInput && document.activeElement === filterInput) {
+      filterInput.value = '';
+      filterInput.blur();
+      applyFilter();
+    }
+  });
+
+  var spyLinks = Array.prototype.slice.call(document.querySelectorAll('[data-spy]'));
+  var spySections = spyLinks.map(function(a) { return document.getElementById(a.getAttribute('data-spy')); }).filter(Boolean);
+  if ('IntersectionObserver' in window && spySections.length) {
+    var io = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (!entry.isIntersecting) return;
+        var id = entry.target.id;
+        spyLinks.forEach(function(a) {
+          a.classList.toggle('is-active', a.getAttribute('data-spy') === id);
+        });
+      });
+    }, { rootMargin: '-20% 0px -65% 0px' });
+    spySections.forEach(function(s) { io.observe(s); });
+  }
 })();
 </script>
 </body>

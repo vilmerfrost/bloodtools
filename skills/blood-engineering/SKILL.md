@@ -15,6 +15,8 @@ blood guide std       # compact typed stdlib signature card
 blood guide packages  # package.blood, caps, grants, workspaces, dependencies
 blood guide ffi       # extern service, C ABI, Ffi.{common,macos,linux} Link blocks
 blood guide list      # full index of all 16 live compiler guide topics
+blood show <symbol>   # exact per-function signature & docs from installed std/packages
+blood map --sig       # module & function signature map (also spots oversized functions)
 ```
 
 Quick reminders straight from `blood guide`:
@@ -23,6 +25,19 @@ Quick reminders straight from `blood guide`:
 - Dot paths `.` (never `::`); pattern test `if x is .Some(v)`; string interpolation `"$x ${expr}"`.
 - Effects & errors: `fn f() -> T needs { S } fails { E }`; propagate with `?`/`??`; `try { ... } catch { ... }`.
 - Tests omit `fails` clauses and run via `blood test` (auto-syncs disk).
+
+### Top 8 "Wrong -> Right" Blood `0.0.25` Traps (Fast Compiler-Error Fixes)
+
+| Wrong (Common Guess) | Right (Blood `0.0.25`) | Why |
+|---|---|---|
+| `let mut x = 0` | `let x = 0` | `let` bindings are mutable by default |
+| `push(&mut v, item)` | `push(mut v, move item)` | Explicit `mut` / `move` at call sites; no `&mut` |
+| `if let Some(v) = x` / `std::fs` | `if x is .Some(v)` / `std.sys.Fs` | Dot paths & `is` pattern tests |
+| `xs.len` | `xs.len()` | Length is always a method call |
+| `provide { std.sys.Host }` in lib fn | Declare `needs { std.sys.Fs }`, provide in `main` | Libraries cannot provide host layers |
+| `lstat` on symlinked tool binary | `stat_follow_os` | Follows `~/.local/bin` & multi-call symlinks |
+| 900-line dispatcher + wide `needs` | Split into `<= 450`-line helpers + narrow `needs` | Prevents `41.7 GiB` cold-build OOM (`-> 2.90 GiB`) |
+| Write `> 64 KB` to child stdin at once | Chunk stdin `<= 32 KB` or interleave read/write | Avoids macOS `64 KB` pipe deadlock |
 
 ---
 

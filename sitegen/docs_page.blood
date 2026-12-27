@@ -27,6 +27,7 @@ priv fn push_docs_nav(mut h: std.bytes.Bytes) {
     h.push_str("<a class=\"nav-link\" href=\"#install\">Install</a>\n")
     h.push_str("<a class=\"nav-link\" href=\"#agents\">Agents</a>\n")
     h.push_str("<a class=\"nav-link\" href=\"#field-guide\">Field Guide</a>\n")
+    h.push_str("<a class=\"nav-link\" href=\"#traps\">Traps</a>\n")
     h.push_str("<a class=\"nav-link\" href=\"#tools\">Tools</a>\n")
     h.push_str("<a class=\"nav-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")
     h.push_str("</nav>\n</div>\n</header>\n")
@@ -36,23 +37,35 @@ priv fn push_docs_hero(mut h: std.bytes.Bytes) {
     h.push_str("<section class=\"docs-hero\" id=\"top\">\n<div class=\"wrap\">\n")
     h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>bloodtools Documentation · Blood 0.0.25 · 10 Native Tools</span></div>\n")
     h.push_str("<h1 class=\"docs-title\">Operational <mark class=\"stamp\">Docs</mark> &amp; Field Guide</h1>\n")
-    h.push_str("<p class=\"docs-lead\">Install the prebuilt suite in under two seconds, wire <span class=\"hi\">blood guide</span> and native dogfooding into AI coding agents, apply hard-won 209k-LOC Blood 0.0.25 engineering laws, and look up every tool in the suite.</p>\n")
+    h.push_str("<p class=\"docs-lead\">Install the prebuilt suite in under two seconds, wire <span class=\"hi\">blood guide</span> and native dogfooding into AI coding agents, fix common Blood 0.0.25 compiler traps fast, and look up every tool in the suite.</p>\n")
     h.push_str("<div class=\"docs-rule1-banner\">\n")
     h.push_str("<span class=\"docs-rule1-badge\">RULE #1</span>\n")
-    h.push_str("<p class=\"docs-rule1-text\">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, and <code>blood guide list</code> before writing Blood code. Never guess Rust or Zig syntax.</p>\n")
+    h.push_str("<p class=\"docs-rule1-text\">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, <code>blood show &lt;symbol&gt;</code>, and <code>blood map --sig</code> before writing Blood code. Never guess Rust or Zig syntax.</p>\n")
+    h.push_str("</div>\n")
+    h.push_str("<div class=\"hero-specs docs-hero-specs\">\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 209k+ LOC production Blood 0.0.25</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 10 standalone tools · 0 lint findings</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Prebuilt macOS arm64 + Linux x86_64</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Press <code>/</code> to filter docs</span>\n")
     h.push_str("</div>\n</div>\n</section>\n")
 }
 
 priv fn push_docs_sidebar(mut h: std.bytes.Bytes) {
     let tools = all_tool_docs()
     h.push_str("<aside class=\"docs-sidebar\" aria-label=\"Documentation sections\">\n")
+    h.push_str("<div class=\"docs-search-wrap\">\n")
+    h.push_str("<label class=\"sr-only\" for=\"docs-filter\">Filter docs, tools, flags, and traps</label>\n")
+    h.push_str("<input class=\"docs-search-input\" id=\"docs-filter\" type=\"search\" placeholder=\"Filter tools, flags, traps... (/)\" autocomplete=\"off\" spellcheck=\"false\">\n")
+    h.push_str("<div class=\"docs-search-meta\" id=\"docs-filter-meta\" aria-live=\"polite\"></div>\n")
+    h.push_str("</div>\n")
     h.push_str("<div class=\"docs-side-group\">\n")
     h.push_str("<div class=\"docs-side-heading\">SECTIONS</div>\n")
     h.push_str("<nav class=\"docs-side-nav\" aria-label=\"On this page\">\n")
-    h.push_str("<a class=\"docs-side-link\" href=\"#install\"><span class=\"num\">01</span> Install &amp; Quickstart</a>\n")
-    h.push_str("<a class=\"docs-side-link\" href=\"#agents\"><span class=\"num\">02</span> AI Coding Agents</a>\n")
-    h.push_str("<a class=\"docs-side-link\" href=\"#field-guide\"><span class=\"num\">03</span> Blood 0.0.25 Field Guide</a>\n")
-    h.push_str("<a class=\"docs-side-link\" href=\"#tools\"><span class=\"num\">04</span> 10-Tool Reference</a>\n")
+    h.push_str("<a class=\"docs-side-link is-active\" href=\"#install\" data-spy=\"install\"><span class=\"num\">01</span> Install &amp; Quickstart</a>\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"#agents\" data-spy=\"agents\"><span class=\"num\">02</span> AI Coding Agents</a>\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"#field-guide\" data-spy=\"field-guide\"><span class=\"num\">03</span> Blood 0.0.25 Field Guide</a>\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"#traps\" data-spy=\"traps\"><span class=\"num\">04</span> Wrong → Right Traps</a>\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"#tools\" data-spy=\"tools\"><span class=\"num\">05</span> 10-Tool Reference</a>\n")
     h.push_str("</nav>\n</div>\n")
     h.push_str("<div class=\"docs-side-group\">\n")
     h.push_str("<div class=\"docs-side-heading\">TOOL INDEX</div>\n")
@@ -128,15 +141,44 @@ priv fn push_docs_field_guide_section(mut h: std.bytes.Bytes) {
     h.push_str("</div>\n</section>\n")
 }
 
+priv fn push_docs_traps_section(mut h: std.bytes.Bytes) {
+    let traps = all_traps()
+    h.push_str("<section class=\"doc-section\" id=\"traps\">\n")
+    h.push_str("<div class=\"rail-num\">04 / WRONG → RIGHT TRAPS</div>\n")
+    h.push_str("<h2 class=\"doc-h2\">Eight Blood 0.0.25 <mark class=\"stamp\">traps</mark> fixed fast</h2>\n")
+    h.push_str("<p class=\"doc-p\">The exact syntax, compiler, symlink, pipe, and report mistakes agents hit most often — paired side-by-side with the verified fix. Run <code>blood show &lt;symbol&gt;</code> any time you need an exact stdlib signature.</p>\n")
+    h.push_str("<div class=\"traps-grid\">\n")
+    for tr in traps {
+        h.push_str("<article class=\"trap-card\" data-filterable=\"true\">\n")
+        h.push_str("<div class=\"law-top\"><span class=\"law-num num\">${html_escape(tr.id)} · ${html_escape(tr.category)}</span></div>\n")
+        h.push_str("<h3 class=\"trap-title\">${html_escape(tr.title)}</h3>\n")
+        h.push_str("<div class=\"trap-pair\">\n")
+        h.push_str("<div class=\"trap-box trap-wrong\"><span class=\"trap-tag trap-tag-wrong\">WRONG</span><pre class=\"trap-code\"><code>${html_escape(tr.wrong)}</code></pre></div>\n")
+        h.push_str("<div class=\"trap-box trap-right\"><span class=\"trap-tag trap-tag-right\">RIGHT</span><pre class=\"trap-code\"><code>${html_escape(tr.right)}</code></pre></div>\n")
+        h.push_str("</div>\n")
+        h.push_str("<p class=\"trap-why\">${html_escape(tr.why)}</p>\n")
+        h.push_str("</article>\n")
+    }
+    h.push_str("</div>\n</section>\n")
+}
+
 priv fn push_docs_tools_section(mut h: std.bytes.Bytes) {
     let tools = all_tool_docs()
     h.push_str("<section class=\"doc-section\" id=\"tools\">\n")
-    h.push_str("<div class=\"rail-num\">04 / TOOL REFERENCE DIRECTORY</div>\n")
+    h.push_str("<div class=\"rail-num\">05 / TOOL REFERENCE DIRECTORY</div>\n")
     h.push_str("<h2 class=\"doc-h2\">All <mark class=\"stamp\">10 tools</mark> at a glance</h2>\n")
-    h.push_str("<p class=\"doc-p\">Every tool compiles standalone in Blood 0.0.25, runs offline in single-digit megabytes, and exposes predictable exit codes plus structured <code>--json</code> output. Individual deep-dive guides plug directly into each tool anchor below.</p>\n")
+    h.push_str("<p class=\"doc-p\">Every tool compiles standalone in Blood 0.0.25, runs offline in single-digit megabytes, and exposes predictable exit codes plus structured <code>--json</code> output. Filter by category below or jump from the sidebar.</p>\n")
+    h.push_str("<div class=\"race-tabs docs-cat-tabs\" role=\"tablist\" aria-label=\"Filter tools by category\">\n")
+    h.push_str("<button class=\"race-tab\" type=\"button\" data-cat=\"all\" aria-selected=\"true\">All (10)</button>\n")
+    h.push_str("<button class=\"race-tab\" type=\"button\" data-cat=\"Testing &amp; QA\" aria-selected=\"false\">Testing &amp; QA</button>\n")
+    h.push_str("<button class=\"race-tab\" type=\"button\" data-cat=\"Code &amp; Context\" aria-selected=\"false\">Code &amp; Context</button>\n")
+    h.push_str("<button class=\"race-tab\" type=\"button\" data-cat=\"Bug Hunting\" aria-selected=\"false\">Bug Hunting</button>\n")
+    h.push_str("<button class=\"race-tab\" type=\"button\" data-cat=\"Remote &amp; Fleet\" aria-selected=\"false\">Remote &amp; Fleet</button>\n")
+    h.push_str("<button class=\"race-tab\" type=\"button\" data-cat=\"Runtime &amp; VM\" aria-selected=\"false\">Runtime &amp; VM</button>\n")
+    h.push_str("</div>\n")
     h.push_str("<div class=\"tool-ref-list\">\n")
     for t in tools {
-        h.push_str("<article class=\"tool-ref-card\" id=\"tool-${html_escape(t.slug)}\">\n")
+        h.push_str("<article class=\"tool-ref-card\" id=\"tool-${html_escape(t.slug)}\" data-filterable=\"true\" data-tool-cat=\"${html_escape(t.category)}\">\n")
         h.push_str("<div class=\"tool-ref-head\">\n")
         h.push_str("<div class=\"tool-title-group\"><span class=\"tool-idx num\">${html_escape(t.index)}</span>")
         h.push_str("<h3 class=\"tool-ref-name\">${html_escape(t.name)}</h3>")
@@ -157,7 +199,7 @@ priv fn push_docs_tools_section(mut h: std.bytes.Bytes) {
         h.push_str("<div><span class=\"meta-key\">EXIT / JSON:</span> <span class=\"meta-val\">${html_escape(t.exit_json)}</span></div>\n")
         h.push_str("</div>\n</article>\n")
     }
-    h.push_str("</div>\n</section>\n")
+    h.push_str("</div>\n<p class=\"docs-empty-msg\" id=\"docs-tools-empty\" hidden>No matching tools — press Esc or select All to reset.</p>\n</section>\n")
 }
 
 priv fn push_docs_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
@@ -176,7 +218,11 @@ priv fn push_docs_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
       var orig = btn.textContent;
       function markCopied() {
         btn.textContent = 'Copied';
-        setTimeout(function() { btn.textContent = orig; }, 1400);
+        btn.classList.add('is-copied');
+        setTimeout(function() {
+          btn.textContent = orig;
+          btn.classList.remove('is-copied');
+        }, 1400);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(markCopied).catch(markCopied);
@@ -185,6 +231,81 @@ priv fn push_docs_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
       }
     });
   });
+
+  var filterInput = document.getElementById('docs-filter');
+  var filterMeta = document.getElementById('docs-filter-meta');
+  var catBtns = Array.prototype.slice.call(document.querySelectorAll('[data-cat]'));
+  var toolCards = Array.prototype.slice.call(document.querySelectorAll('.tool-ref-card'));
+  var trapCards = Array.prototype.slice.call(document.querySelectorAll('.trap-card'));
+  var lawCards = Array.prototype.slice.call(document.querySelectorAll('.law-card'));
+  var emptyMsg = document.getElementById('docs-tools-empty');
+  var activeCat = 'all';
+
+  function applyFilter() {
+    var q = filterInput ? (filterInput.value || '').trim().toLowerCase() : '';
+    var shownTools = 0;
+    toolCards.forEach(function(el) {
+      var cat = el.getAttribute('data-tool-cat') || '';
+      var catOk = (activeCat === 'all' || cat === activeCat);
+      var qOk = (!q || el.textContent.toLowerCase().indexOf(q) !== -1);
+      var show = catOk && qOk;
+      el.hidden = !show;
+      if (show) shownTools += 1;
+    });
+    var shownTraps = 0;
+    trapCards.forEach(function(el) {
+      var show = (!q || el.textContent.toLowerCase().indexOf(q) !== -1);
+      el.hidden = !show;
+      if (show) shownTraps += 1;
+    });
+    var shownLaws = 0;
+    lawCards.forEach(function(el) {
+      var show = (!q || el.textContent.toLowerCase().indexOf(q) !== -1);
+      el.hidden = !show;
+      if (show) shownLaws += 1;
+    });
+    if (emptyMsg) emptyMsg.hidden = shownTools > 0;
+    if (filterMeta) {
+      filterMeta.textContent = q
+        ? (shownTools + ' tools · ' + shownTraps + ' traps · ' + shownLaws + ' laws')
+        : '';
+    }
+  }
+
+  if (filterInput) {
+    filterInput.addEventListener('input', applyFilter);
+  }
+  catBtns.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      activeCat = btn.getAttribute('data-cat') || 'all';
+      catBtns.forEach(function(b) { b.setAttribute('aria-selected', b === btn ? 'true' : 'false'); });
+      applyFilter();
+    });
+  });
+  document.addEventListener('keydown', function(e) {
+    if (e.key === '/' && document.activeElement !== filterInput && !e.metaKey && !e.ctrlKey) {
+      if (filterInput) { e.preventDefault(); filterInput.focus(); }
+    } else if (e.key === 'Escape' && filterInput && document.activeElement === filterInput) {
+      filterInput.value = '';
+      filterInput.blur();
+      applyFilter();
+    }
+  });
+
+  var spyLinks = Array.prototype.slice.call(document.querySelectorAll('[data-spy]'));
+  var spySections = spyLinks.map(function(a) { return document.getElementById(a.getAttribute('data-spy')); }).filter(Boolean);
+  if ('IntersectionObserver' in window && spySections.length) {
+    var io = new IntersectionObserver(function(entries) {
+      entries.forEach(function(entry) {
+        if (!entry.isIntersecting) return;
+        var id = entry.target.id;
+        spyLinks.forEach(function(a) {
+          a.classList.toggle('is-active', a.getAttribute('data-spy') === id);
+        });
+      });
+    }, { rootMargin: '-20% 0px -65% 0px' });
+    spySections.forEach(function(s) { io.observe(s); });
+  }
 })();
 </script>
 </body>
@@ -193,7 +314,7 @@ priv fn push_docs_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
 }
 
 pub fn render_docs_html(gen_ms: str) -> str {
-    let h = std.bytes.Bytes.with_capacity(49152u64)
+    let h = std.bytes.Bytes.with_capacity(65536u64)
     push_docs_head(mut h)
     push_docs_nav(mut h)
     h.push_str("<main id=\"main\">\n")
@@ -204,6 +325,7 @@ pub fn render_docs_html(gen_ms: str) -> str {
     push_docs_install_section(mut h)
     push_docs_agents_section(mut h)
     push_docs_field_guide_section(mut h)
+    push_docs_traps_section(mut h)
     push_docs_tools_section(mut h)
     h.push_str("</div>\n</div>\n</main>\n")
     push_docs_footer_and_script(mut h, gen_ms)
