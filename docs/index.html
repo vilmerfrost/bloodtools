@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bloodtools · Developer guide</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:0 6vw 4rem;max-width:1180px;background:#faf9f6;color:#201f20;font:17px/1.55 system-ui}header,footer,summary{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dcd9d4;padding:20px 0}a{color:#aa1937;text-underline-offset:4px}header b,summary b,small,code{font-family:ui-monospace,monospace}header b:before{content:'◆ ';color:#cf1236}h1{font-size:clamp(42px,6.6vw,80px);letter-spacing:-.065em;line-height:1.04;margin:64px 0 24px}p{max-width:66ch}h2{margin:48px 0 12px;letter-spacing:-.04em}pre{background:#211f21;color:#fffbf6;padding:20px;border-radius:6px;overflow:auto;font-size:15px}summary{cursor:pointer;gap:12px}summary b{width:32%;color:#aa1937}summary span{flex:1}summary:after{content:'+'}details[open] summary:after{content:'−'}details[open]{padding-bottom:24px}summary:hover,summary:focus-visible{background:#f5ece9}small{color:#76535a}footer{margin-top:42px;font-size:14px}details{scroll-margin:20px}summary::-webkit-details-marker{display:none}
+</style>
+<header><b>bloodtools</b><a href="https://github.com/vilmerfrost/bloodtools">GitHub ↗</a></header>
+<main><h1>Nine tools for parallel<br>development in Blood.</h1>
+<p>Build a command-line toolkit for coding agents. Start with one tool or install the suite to run tests, compare changes across worktrees and coordinate merges.</p>
+<h2>Build from source</h2>
+<p>On macOS or Linux, install <a href="https://blood-lang.org/">Blood</a> 0.0.25 or newer and Git. Put both on your PATH. For btest and bssh, add a C compiler.</p>
+<pre><code>git clone https://github.com/vilmerfrost/bloodtools.git
+cd bloodtools
+./install.sh</code></pre>
+<p>The installer clones each project into <code>~/.local/share/bloodtools</code> and runs <code>blood build --release</code>. Add <code>~/.local/bin</code> to your PATH or set <code>PREFIX</code> to a different bin directory before installing.</p>
+<h2>Tool reference</h2>
+<p>Choose a tool for its install command and benchmark. Run individual commands from the bloodtools checkout. Figures come from the <a href="https://github.com/vilmerfrost/bloodtools#the-suite-9-tools">project benchmarks</a> and depend on hardware and workload.</p>
+<details id="btest"><summary><b>btest</b><span>Run tests</span></summary>
+<p>Reuse workers across test runs while iterating on a compiler wrapper. Compare results with your existing runner before switching CI.</p><pre><code>./install.sh btest</code></pre>
+<small>BENCHMARK</small><p>22,494 outcomes checked across 1,271 modules.</p>
+<a href="https://github.com/vilmerfrost/btest#readme">btest usage and source ↗</a> · <a href="#btest">Permalink</a></details>
+<details id="bcomp"><summary><b>bcomp</b><span>Compress logs</span></summary>
+<p>Reduce verbose build output before handing it to a coding agent. Keep the original trace for debugging.</p><pre><code>./install.sh bcomp</code></pre>
+<small>BENCHMARK</small><p>1.28 GB/s on the five-provider audit.</p>
+<a href="https://github.com/vilmerfrost/bcomp#readme">bcomp usage and source ↗</a> · <a href="#bcomp">Permalink</a></details>
+<details id="bbrain"><summary><b>bbrain</b><span>Search code</span></summary>
+<p>Index a local checkout to find existing implementations before adding another helper.</p><pre><code>./install.sh bbrain</code></pre>
+<small>BENCHMARK</small><p>3.19 ms search on the indexed Linux kernel.</p>
+<a href="https://github.com/vilmerfrost/bbrain#readme">bbrain usage and source ↗</a> · <a href="#bbrain">Permalink</a></details>
+<details id="bsynth"><summary><b>bsynth</b><span>Test concurrency</span></summary>
+<p>Explore different event orders for a worker queue and look for races that a single test run can miss.</p><pre><code>./install.sh bsynth</code></pre>
+<small>BENCHMARK</small><p>1.05–2.41 million simulated timelines per second.</p>
+<a href="https://github.com/vilmerfrost/bsynth#readme">bsynth usage and source ↗</a> · <a href="#bsynth">Permalink</a></details>
+<details id="bdiff-live"><summary><b>bdiff-live</b><span>Compare worktrees</span></summary>
+<p>Watch parallel changes for incompatible signatures, flags and schemas before merging.</p><pre><code>./install.sh bdiff-live</code></pre>
+<small>BENCHMARK</small><p>0.19 ms for a live check across 16 worktrees.</p>
+<a href="https://github.com/vilmerfrost/bdiff-live#readme">bdiff-live usage and source ↗</a> · <a href="#bdiff-live">Permalink</a></details>
+<details id="bmerge"><summary><b>bmerge</b><span>Batch branches</span></summary>
+<p>Combine independent changes for a shared test run. Bisect a failing batch to isolate the branch responsible.</p><pre><code>./install.sh bmerge</code></pre>
+<small>BENCHMARK</small><p>47 ms to combine eight clean branches.</p>
+<a href="https://github.com/vilmerfrost/bmerge#readme">bmerge usage and source ↗</a> · <a href="#bmerge">Permalink</a></details>
+<details id="broute"><summary><b>broute</b><span>Route model requests</span></summary>
+<p>Use available capacity to choose where to send the next coding task. Review quota data before launching a batch.</p><pre><code>./install.sh broute</code></pre>
+<small>BENCHMARK</small><p>14–56 µs for account selection.</p>
+<a href="https://github.com/vilmerfrost/broute#readme">broute usage and source ↗</a> · <a href="#broute">Permalink</a></details>
+<details id="bssh"><summary><b>bssh</b><span>Work remotely</span></summary>
+<p>Reuse connections to a remote build host and compress logs before streaming them back.</p><pre><code>./install.sh bssh</code></pre>
+<small>BENCHMARK</small><p>3.91 MB of memory for an idle tunnel.</p>
+<a href="https://github.com/vilmerfrost/bssh#readme">bssh usage and source ↗</a> · <a href="#bssh">Permalink</a></details>
+<details id="bview"><summary><b>bview</b><span>Inspect web output</span></summary>
+<p>Check the web interface of a Blood project in a headless browser and capture a compact view for an agent.</p><pre><code>./install.sh bview</code></pre>
+<small>BENCHMARK</small><p>2.91 MB for the idle daemon, excluding the browser.</p>
+<a href="https://github.com/vilmerfrost/bview#readme">bview usage and source ↗</a> · <a href="#bview">Permalink</a></details>
+</main><footer>MIT · Vilmer Frost<a href="#">Back to top ↑</a></footer>
+<script>
+function showTool(){
+ const el=document.getElementById(location.hash.slice(1))
+ if(el){el.open=true;el.scrollIntoView()}
+}
+addEventListener('hashchange',showTool)
+showTool()
+</script></html>
