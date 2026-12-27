@@ -3,9 +3,11 @@
   <img src="logo/wordmark-light.svg" alt="bloodtools" height="56">
 </picture>
 
+**Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood `0.0.25`)*
+
 A zero-UI suite of **9** native [Blood](https://blood-lang.org) (`0.0.25+`) systems tools built for high-parallelism AI coding agents — replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, heavy Playwright browser dumps, and cold SSH shells with sub-millisecond native binaries.
 
-Every tool lives in its own standalone repository, compiles in ~0.2s, runs offline with tiny RAM (`2–27 MB`), ships with adversarial torture suites (`102/102` checks passing across the suite), exposes a thin stdio MCP server where applicable, and includes an instant `B*_OFF=1` escape hatch.
+Every tool lives in its own standalone repository, compiles in ~0.2s, runs offline with tiny RAM (`2–27 MB`), ships with adversarial torture suites (`138/138` checks passing across the suite), exposes a thin stdio MCP server where applicable, and includes an instant `B*_OFF=1` escape hatch.
 
 ## The Suite (9 Tools)
 
@@ -19,7 +21,7 @@ Every tool lives in its own standalone repository, compiles in ~0.2s, runs offli
 | **`bmerge`** | [vilmerfrost/bmerge](https://github.com/vilmerfrost/bmerge) | Serial one-by-one merge queues | Folds **8 clean branches in `47 ms` -> `1` gate run** · **`2.41x`** parallel bisect (`--jobs 4`) · atomic **`315 ms`** CAS `apply` & **`40 ms`** `rollback` · 16-branch mixed chaos (clean + conflict + 2 poisons + pairwise) · `6/6` CAS-race & binary/symlink torture PASS |
 | **`broute`** | [vilmerfrost/broute](https://github.com/vilmerfrost/broute) | Guesswork model routing, 429 walls & spinning agents | **`644 MB/s`** multi-account fleet miner (`5.61 GB` / `5,932` files in **`13.1 MB` RAM**) · **`14–56 µs`** live-quota account-shift-first routing across Claude/Codex/Antigravity/Droid/Muse · **`0`** superseded models ever picked · incremental `pread` spin watcher & MCP |
 | **`bssh`** | [vilmerfrost/bssh](https://github.com/vilmerfrost/bssh) | Cold `ssh`, slow `rsync`, fragile tunnels & heavy brokers | **`39 µs`** Ed25519 + ChaCha20-Poly1305 tunnel in **`3.91 MB` idle RAM** · **`99.92%`** daemon-side remote log compression · **`3.1x–4.4x`** faster delta `sync` · survivable PTYs (`6.37 ms` re-attach) · **Federated Hub** + 1-click mobile PWA switcher (`1.04 ms` switch, `0` CDNs, terminal QR pairing) · `@groups`, `auto_pick` job broker, CoW workspaces, port tunnels & MCP · `22/22` torture PASS |
-| **`bview`** | [vilmerfrost/bview](https://github.com/vilmerfrost/bview) | Heavy Playwright/Node runtimes, 40k-token DOM dumps & focus-stealing browser windows | **`1.8 MB`** binary · **`2.91 MB`** idle daemon RSS · invisible `--headless=new` 10-agent isolated `BrowserContext` pool (`0` leaks, `0` windows) · **`-99.3%`–`-99.5%`** compact map/check receipts (`1 ms` warm) · **`15/15`** visual geometry bugs caught (`0/5` FP) · **`31,126 req/s`** safe 50-VU load tester + circuit breaker · **`3 ms`** pure-Blood PNG pixel-diff + crimson boxes · Zero-Knowledge 1Password blind login + **`2 ms`** RAM `auth-clone` · **`197 ms`** live `bview watch` · `10/10` torture PASS |
+| **`bview`** | [vilmerfrost/bview](https://github.com/vilmerfrost/bview) | Heavy Playwright/Node runtimes, 40k-token DOM dumps & focus-stealing browser windows | **`4.4 MB`** binary · **`2.91 MB`** idle daemon RSS · invisible `--headless=new` 10-agent isolated `BrowserContext` pool (`0` leaks, `0` windows) · **`-98.8%`–`-99.5%`** compact map/check receipts (`1 ms` warm) · `< 5 ms` multi-framework UI/API route discovery · pure-Blood geometry + WCAG 2.1 A11y hunter · **`34,492 req/s`** safe 50-VU Keep-Alive load tester + circuit breaker · Zero-Knowledge 1Password blind login + **`2 ms`** RAM `auth-clone` · `< 900 KB` human HTML report + lightbox · `32/32` torture PASS |
 
 ## Live Benchmarks
 
