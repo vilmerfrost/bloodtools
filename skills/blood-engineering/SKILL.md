@@ -66,30 +66,63 @@ Quick reminders straight from `blood guide`:
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
 - **Self-contained HTML reports (`< 950 KB`):** Embed compressed WebP data URIs inline rather than relative local image paths (sandboxed viewers enforce a `1 MB` ceiling and block relative file paths), and set `flex-shrink: 0` on zoomed/lightbox images so high-DPI screenshots never squash.
 
-### 5. Dogfooding Loop (`bloodtools` on `PATH`)
-Actively use the local native `bloodtools` binaries while building Blood packages:
-- **`bbrain`** — `< 5 ms` offline symbol & commit radar:
+### 5. Dogfooding Loop — All 10 `bloodtools` Binaries (On `PATH`)
+Actively use the installed native `bloodtools` binaries while developing Blood & polyglot repos:
+- **`bbrain`** — `< 5 ms` offline symbol & commit radar (use before grepping big repos):
   ```sh
   bbrain index --db /tmp/repo.bbrain.db --repo . --json
   bbrain query --db /tmp/repo.bbrain.db "<symbol or concept>" --json
   ```
-- **`bcomp`** — compress verbose compiler/test output before reading it:
+- **`bcomp`** — `57 µs` output compressor & minimal task context packer (zero dropped errors):
   ```sh
   bcomp run -- blood test
+  bcomp pack --repo . --task "<short task>" --json
   ```
-- **`bsynth`** — `< 100 ms` static + chaos scan for race, lock, and crash hazards:
+- **`btest`** — zero-subprocess Python, `pytest`, Postgres Wire v3 (`--pg-pool`), Blood package (`--blood-pkg`), AOT, `--chaos`, and `--compact` runner:
+  ```sh
+  btest pytest tests/ --pg-pool --jobs 8 --compact
+  btest --blood-pkg .
+  ```
+- **`bsynth`** — `< 100 ms` static + chaos prover for race, lock, TOCTOU, and crash hazards:
   ```sh
   bsynth scan --repo . --json
   ```
-- **`bdiff-live`** — real-time conflict check across parallel worktrees:
+- **`bdiff-live`** — `0.12 ms` real-time collision check across parallel worktrees:
   ```sh
   bdiff-live claim-check --files src/foo.blood --repo . --json
   ```
-- **`bview`** — invisible headless Chrome visual + WCAG 2.1 A11y audit for web/HTML outputs:
+- **`bmerge`** — `47 ms` speculative batch merge-train & parallel `O(log N)` poison-branch bisect:
+  ```sh
+  bmerge plan --repo . --base main --branches b1,b2 --gate-cmd "blood test" --jobs 4 --json
+  ```
+- **`bview`** — invisible headless Chrome visual + WCAG 2.1 A11y + slow-API + load-test QA:
   ```sh
   bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json
+  bview doctor --cleanup --json
   ```
-- **`bloodtools doctor`** — verify `PATH`, all installed suite binaries, Blood toolchain, Chrome, and Docker.
+- **`bssh`** — `39 µs` encrypted remote exec & cross-platform Linux `x86_64` verification (always wrap non-login `PATH`):
+  ```sh
+  bssh exec <host> -- sh -c 'export PATH="$HOME/.local/bin:$PATH"; blood check && blood test'
+  ```
+- **`broute`** — `56 µs` multi-provider live-quota routing & stuck-agent spin detector:
+  ```sh
+  broute pick --live-quota --task "code" --json
+  broute spin-check --hours 2 --json
+  ```
+- **`bpython`** — free-threaded (no-GIL) pure-Blood Python 3.12 interpreter & persistent `--btest-worker` (zero CPython):
+  ```sh
+  bpython script.py
+  bpython --btest-worker
+  ```
+- **`bloodtools`** — unified hub CLI (`doctor`, `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`):
+  ```sh
+  bloodtools doctor
+  ```
+
+### 6. Extra Blood `0.0.25` Habits That Save Hours
+- **Linear resources (`linear struct`):** Always pass `move x` explicitly and consume/close on every branch (e.g. sockets, `PgConn`, file descriptors).
+- **Separate pure logic from host I/O:** Keep parsing, diffing, scoring, and HTML/JSON rendering free of `needs { std.sys.Fs, std.sys.Net }` so `blood test` runs in milliseconds.
+- **Zero force pushes:** On non-fast-forward remote updates, run `git pull --rebase origin main` and push cleanly.
 
 ---
 
