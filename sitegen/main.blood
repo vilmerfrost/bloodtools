@@ -23,6 +23,8 @@ pub struct CliArgs {
 pub struct BuildReport {
     pub index_path: str,
     pub html_bytes: u64,
+    pub docs_path: str,
+    pub docs_html_bytes: u64,
     pub asset_count: u64,
     pub elapsed_ms_str: str,
 }
@@ -161,10 +163,12 @@ priv fn write_public_file(path: str, text: str) needs { std.sys.Fs, std.sys.Cloc
 pub fn build_site(out_dir: str) -> BuildReport needs { std.sys.Fs, std.sys.Clock } fails { SiteError } {
     let t0 = std.sys.Clock.now()
     let assets_dir = std.path.join(out_dir, "assets")
+    let docs_dir = std.path.join(out_dir, "docs")
     try {
         std.sys.Fs.make_dir_all(assets_dir)?
+        std.sys.Fs.make_dir_all(docs_dir)?
     } catch {
-        e => fail SiteError.IoFailed { detail: "failed to create '${assets_dir}': ${e.kind.message()}" },
+        e => fail SiteError.IoFailed { detail: "failed to create output dirs under '${out_dir}': ${e.kind.message()}" },
     }
 
     let assets = raw_svg_assets()
@@ -179,17 +183,23 @@ pub fn build_site(out_dir: str) -> BuildReport needs { std.sys.Fs, std.sys.Clock
     write_public_file(cname_path, "bloodtools.bloodpkgs.org\n")?
 
     let _probe_html = render_index_html("0.0")
+    let _probe_docs = render_docs_html("0.0")
     let t1 = std.sys.Clock.now()
     let elapsed_ns = if t1 >= t0 { t1 - t0 } else { 0u64 }
     let elapsed_ms_str = format_ms_tenths(elapsed_ns)
     let final_html = render_index_html(elapsed_ms_str)
+    let final_docs = render_docs_html(elapsed_ms_str)
 
     let index_path = std.path.join(out_dir, "index.html")
+    let docs_path = std.path.join(docs_dir, "index.html")
     write_public_file(index_path, final_html)?
+    write_public_file(docs_path, final_docs)?
 
     BuildReport {
         index_path,
         html_bytes: final_html.len(),
+        docs_path,
+        docs_html_bytes: final_docs.len(),
         asset_count: written,
         elapsed_ms_str,
     }
@@ -222,7 +232,7 @@ pub fn run_cli(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.
                     return 1u8
                 },
             }
-            write_stdout("sitegen: built ${rep.index_path} (${rep.html_bytes} bytes, ${rep.asset_count} SVG assets) in ${rep.elapsed_ms_str} ms\n")
+            write_stdout("sitegen: built ${rep.index_path} (${rep.html_bytes} bytes) + ${rep.docs_path} (${rep.docs_html_bytes} bytes, ${rep.asset_count} SVG assets) in ${rep.elapsed_ms_str} ms\n")
             0u8
         },
         .Serve => serve_directory(parsed.serve_dir, parsed.port),
@@ -256,6 +266,8 @@ test "mime_and_path_sanitization" {
     assert(mime_type_for_path("app.css") == "text/css; charset=utf-8")
 
     assert(sanitize_request_path("/") == .Some("index.html"))
+    assert(sanitize_request_path("/docs") == .Some("docs/index.html"))
+    assert(sanitize_request_path("/docs/") == .Some("docs/index.html"))
     assert(sanitize_request_path("/assets/bview.svg?v=1") == .Some("assets/bview.svg"))
     assert(sanitize_request_path("/../etc/passwd") == .None)
     assert(sanitize_request_path("/%2e%2e/secret") == .None)
@@ -289,7 +301,20 @@ test "build_site_end_to_end" {
         assert(html.contains("https://bloodtools.bloodpkgs.org/install.sh"))
         assert(html.contains("--single-file"))
         assert(html.contains("--from-source"))
+        assert(html.contains("href=\"docs/\""))
         assert(!html.contains("/Users/"))
+        assert(rep.docs_html_bytes > 10000u64)
+        let docs_html = std.sys.Fs.read_text(rep.docs_path)?
+        assert(docs_html.contains("blood guide"))
+        assert(docs_html.contains("41.7 GiB"))
+        assert(docs_html.contains("2.90 GiB"))
+        assert(docs_html.contains("bpython"))
+        assert(docs_html.contains("Jeff Garzik"))
+        assert(docs_html.contains("jgarzik/bpython"))
+        assert(docs_html.contains("https://bloodtools.bloodpkgs.org/install.sh"))
+        assert(docs_html.contains("--single-file"))
+        assert(docs_html.contains("href=\"../\""))
+        assert(!docs_html.contains("/Users/"))
         let cname = std.sys.Fs.read_text(std.path.join(tmp_dir, "CNAME"))?
         assert(cname == "bloodtools.bloodpkgs.org\n")
         let bview_svg = std.sys.Fs.read_text(std.path.join(tmp_dir, "assets/bview.svg"))?

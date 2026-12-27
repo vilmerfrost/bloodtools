@@ -3,7 +3,7 @@
   <img src="logo/wordmark-light.svg" alt="bloodtools" height="56">
 </picture>
 
-**Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood `0.0.25`)*
+**Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood `0.0.25`)* · **Docs & Tool Directory:** **[bloodtools.bloodpkgs.org/docs/](https://bloodtools.bloodpkgs.org/docs/)** · **Field Guide:** [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) · **Agent Skill:** [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md)
 
 A zero-UI suite of **9** native [Blood](https://blood-lang.org) (`0.0.25+`) systems tools built for high-parallelism AI coding agents — replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, heavy Playwright browser dumps, and cold SSH shells with sub-millisecond native binaries.
 

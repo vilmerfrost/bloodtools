@@ -1,0 +1,211 @@
+namespace sitegen
+
+priv fn push_docs_head(mut h: std.bytes.Bytes) {
+    h.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n")
+    h.push_str("<meta charset=\"utf-8\">\n")
+    h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
+    h.push_str("<title>bloodtools Docs — Install, AI Agent Recipes, Blood 0.0.25 Field Guide &amp; Tool Reference</title>\n")
+    h.push_str("<meta name=\"description\" content=\"Official documentation for bloodtools: 1-line install, AI coding agent setup, the 209k-LOC Blood 0.0.25 Field Guide, and reference directory for all 10 native tools.\">\n")
+    h.push_str("<link rel=\"icon\" type=\"image/svg+xml\" href=\"../assets/mark.svg\">\n")
+    h.push_str("<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n")
+    h.push_str("<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n")
+    h.push_str("<link href=\"https://fonts.googleapis.com/css2?family=Anton&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap\" rel=\"stylesheet\">\n")
+    h.push_str("<style>\n")
+    h.push_str(docs_stylesheet())
+    h.push_str("</style>\n</head>\n<body>\n")
+    h.push_str(render_svg_filters())
+    h.push_str("\n<a class=\"skip-link\" href=\"#main\">Skip to content</a>\n")
+}
+
+priv fn push_docs_nav(mut h: std.bytes.Bytes) {
+    h.push_str("<header class=\"site-header\">\n<div class=\"wrap nav-inner\">\n")
+    h.push_str("<a class=\"brand-link\" href=\"../\" aria-label=\"bloodtools home\">")
+    h.push_str("<img src=\"../assets/wordmark-dark.svg\" alt=\"bloodtools\" width=\"147\" height=\"30\">")
+    h.push_str("</a>\n")
+    h.push_str("<nav class=\"nav-links\" aria-label=\"Primary\">\n")
+    h.push_str("<a class=\"nav-link\" href=\"../\">Home</a>\n")
+    h.push_str("<a class=\"nav-link\" href=\"#install\">Install</a>\n")
+    h.push_str("<a class=\"nav-link\" href=\"#agents\">Agents</a>\n")
+    h.push_str("<a class=\"nav-link\" href=\"#field-guide\">Field Guide</a>\n")
+    h.push_str("<a class=\"nav-link\" href=\"#tools\">Tools</a>\n")
+    h.push_str("<a class=\"nav-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")
+    h.push_str("</nav>\n</div>\n</header>\n")
+}
+
+priv fn push_docs_hero(mut h: std.bytes.Bytes) {
+    h.push_str("<section class=\"docs-hero\" id=\"top\">\n<div class=\"wrap\">\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>bloodtools Documentation · Blood 0.0.25 · 10 Native Tools</span></div>\n")
+    h.push_str("<h1 class=\"docs-title\">Operational <mark class=\"stamp\">Docs</mark> &amp; Field Guide</h1>\n")
+    h.push_str("<p class=\"docs-lead\">Install the prebuilt suite in under two seconds, wire <span class=\"hi\">blood guide</span> and native dogfooding into AI coding agents, apply hard-won 209k-LOC Blood 0.0.25 engineering laws, and look up every tool in the suite.</p>\n")
+    h.push_str("<div class=\"docs-rule1-banner\">\n")
+    h.push_str("<span class=\"docs-rule1-badge\">RULE #1</span>\n")
+    h.push_str("<p class=\"docs-rule1-text\">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, and <code>blood guide list</code> before writing Blood code. Never guess Rust or Zig syntax.</p>\n")
+    h.push_str("</div>\n</div>\n</section>\n")
+}
+
+priv fn push_docs_sidebar(mut h: std.bytes.Bytes) {
+    let tools = all_tool_docs()
+    h.push_str("<aside class=\"docs-sidebar\" aria-label=\"Documentation sections\">\n")
+    h.push_str("<div class=\"docs-side-group\">\n")
+    h.push_str("<div class=\"docs-side-heading\">SECTIONS</div>\n")
+    h.push_str("<nav class=\"docs-side-nav\" aria-label=\"On this page\">\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"#install\"><span class=\"num\">01</span> Install &amp; Quickstart</a>\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"#agents\"><span class=\"num\">02</span> AI Coding Agents</a>\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"#field-guide\"><span class=\"num\">03</span> Blood 0.0.25 Field Guide</a>\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"#tools\"><span class=\"num\">04</span> 10-Tool Reference</a>\n")
+    h.push_str("</nav>\n</div>\n")
+    h.push_str("<div class=\"docs-side-group\">\n")
+    h.push_str("<div class=\"docs-side-heading\">TOOL INDEX</div>\n")
+    h.push_str("<nav class=\"docs-tool-jump\" aria-label=\"Tool directory links\">\n")
+    for t in tools {
+        h.push_str("<a class=\"docs-jump-pill\" href=\"#tool-${html_escape(t.slug)}\">${html_escape(t.name)}</a>\n")
+    }
+    h.push_str("</nav>\n</div>\n")
+    h.push_str("<div class=\"docs-side-group\">\n")
+    h.push_str("<div class=\"docs-side-heading\">REPO DOCS</div>\n")
+    h.push_str("<nav class=\"docs-side-nav\" aria-label=\"Source documents\">\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIELD_GUIDE.md\" target=\"_blank\" rel=\"noopener noreferrer\">BLOOD_FIELD_GUIDE.md →</a>\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/skills/blood-engineering/SKILL.md\" target=\"_blank\" rel=\"noopener noreferrer\">blood-engineering SKILL.md →</a>\n")
+    h.push_str("</nav>\n</div>\n</aside>\n")
+}
+
+priv fn push_code_box(mut h: std.bytes.Bytes, label: str, code: str, copy_label: str) {
+    h.push_str("<div class=\"doc-code-block\">\n")
+    h.push_str("<div class=\"doc-code-head\"><span class=\"doc-code-label\">${html_escape(label)}</span>")
+    h.push_str("<button class=\"btn-copy-inline\" type=\"button\" data-copy=\"${html_escape(code)}\" aria-label=\"Copy ${html_escape(copy_label)}\">Copy</button></div>\n")
+    h.push_str("<pre class=\"doc-pre\"><code>${html_escape(code)}</code></pre>\n")
+    h.push_str("</div>\n")
+}
+
+priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
+    let std_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
+    let single_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
+    let src_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source"
+    let cli_cmds = "bloodtools doctor            # verify PATH, binaries, blood, chrome, docker\nbloodtools list --json       # machine-readable status for all installed tools\nbloodtools pack --bin-dir ./dist --out ./bloodtools\nbloodtools verify --file ./bloodtools\nbloodtools unpack --prefix ~/.local/bin --symlinks"
+    h.push_str("<section class=\"doc-section\" id=\"install\">\n")
+    h.push_str("<div class=\"rail-num\">01 / INSTALL &amp; QUICKSTART</div>\n")
+    h.push_str("<h2 class=\"doc-h2\">Zero-dependency <mark class=\"stamp\">prebuilt</mark> install</h2>\n")
+    h.push_str("<p class=\"doc-p\">Prebuilt, SHA-256 verified release binaries for macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> in under two seconds with zero Blood compiler and zero <code>sudo</code>.</p>\n")
+    push_code_box(mut h, "Standard Install (macOS arm64 & Linux x86_64)", std_install, "standard install command")
+    push_code_box(mut h, "Single-File BLDTLS01 Bundle (E2B Sandboxes, Containers & Air-Gapped VPS)", single_install, "single-file install command")
+    push_code_box(mut h, "Build From Source (Requires Blood 0.0.25+ & git)", src_install, "source install command")
+    h.push_str("<h3 class=\"doc-h3\">Unified Hub CLI (doctor, list, pack, unpack, verify)</h3>\n")
+    h.push_str("<p class=\"doc-p\">The pure-Blood <code>bloodtools</code> hub binary manages bundle verification, symlinks, environment health checks, and MCP configuration snippets.</p>\n")
+    push_code_box(mut h, "bloodtools Hub Commands", cli_cmds, "bloodtools hub commands")
+    h.push_str("</section>\n")
+}
+
+priv fn push_docs_agents_section(mut h: std.bytes.Bytes) {
+    let snippet = "## Rule #1 — Always Run `blood guide` First\nRun `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`,\nand `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.\n\n## Blood 0.0.25 Hard Laws\n- Keep functions <= 450 lines with minimal `needs` (prevents cold-build OOM).\n- Keep `provide { std.sys.Host }` in `main.blood` and tests only.\n- Run `blood check && blood lint && blood test` (0 lint findings) after edits.\n\n## Dogfood Local bloodtools\n- `bbrain query --db /tmp/repo.bbrain.db \"<concept>\" --json` (< 5 ms lookup)\n- `bcomp run -- blood test` (shrink verbose output, 0 dropped errors)\n- `bsynth scan --repo . --json` (< 100 ms race/lock/crash scan)\n- `bdiff-live claim-check --files <paths> --repo . --json` (worktree guard)\n- `bview check <url> --viewports desktop,iphone15 --a11y --json` (headless QA)"
+    let recipes = "# 1. Index & query repo symbols/history in < 5 ms (offline)\nbbrain index --db /tmp/repo.bbrain.db --repo . --json\nbbrain query --db /tmp/repo.bbrain.db \"dispatch handler\" --json\n\n# 2. Compress verbose test/build logs without dropping failures\nbcomp run -- blood test\n\n# 3. Catch lock, race, and crash hazards before commit\nbsynth scan --repo . --json\n\n# 4. Run zero-subprocess Python/Postgres tests & parallel worktree guards\nbtest pytest tests/ --pg-pool --json\nbdiff-live claim-check --files src/main.blood --repo . --json\n\n# 5. Headless visual + WCAG 2.1 A11y QA + stdio MCP server config\nbview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json\nbloodtools mcp-config bview"
+    h.push_str("<section class=\"doc-section\" id=\"agents\">\n")
+    h.push_str("<div class=\"rail-num\">02 / AI CODING AGENTS</div>\n")
+    h.push_str("<h2 class=\"doc-h2\">Using bloodtools with <mark class=\"stamp\">AI agents</mark></h2>\n")
+    h.push_str("<p class=\"doc-p\">Drop this starter block into your repository's <code>AGENTS.md</code> and <code>CLAUDE.md</code>. Keep <code>blood guide</code> as Rule #1 so agents always check exact Blood 0.0.25 signatures instead of guessing Rust or Zig syntax.</p>\n")
+    push_code_box(mut h, "Drop-In AGENTS.md / CLAUDE.md Snippet", snippet, "AGENTS.md snippet")
+    h.push_str("<h3 class=\"doc-h3\">Everyday Dogfooding &amp; MCP Recipes</h3>\n")
+    h.push_str("<p class=\"doc-p\">Six tools ship native newline-delimited JSON-RPC stdio MCP servers (<code>bview mcp</code>, <code>bbrain mcp</code>, <code>bsynth mcp</code>, <code>bcomp mcp</code>, <code>bdiff-live mcp</code>, <code>bssh mcp</code>). Run <code>bloodtools mcp-config all</code> to emit ready-to-paste client JSON — for browser QA, <code>bview mcp</code> replaces heavy Playwright stacks with a 2.91 MB invisible Chrome pool.</p>\n")
+    push_code_box(mut h, "Agent Dogfooding Workflow", recipes, "agent dogfooding workflow")
+    h.push_str("</section>\n")
+}
+
+priv fn push_docs_field_guide_section(mut h: std.bytes.Bytes) {
+    let laws = all_field_laws()
+    h.push_str("<section class=\"doc-section\" id=\"field-guide\">\n")
+    h.push_str("<div class=\"rail-num\">03 / 209K-LOC BLOOD 0.0.25 FIELD GUIDE</div>\n")
+    h.push_str("<h2 class=\"doc-h2\">Six production <mark class=\"stamp\">laws</mark></h2>\n")
+    h.push_str("<p class=\"doc-p\">Distilled from 209,000+ lines of production Blood 0.0.25 across all 10 tools, benchmarked on <code>torvalds/linux</code>, <code>microsoft/vscode</code>, and <code>python/cpython</code> on macOS <code>arm64</code> and Linux <code>x86_64</code>.</p>\n")
+    h.push_str("<div class=\"laws-grid\">\n")
+    for law in laws {
+        h.push_str("<article class=\"law-card\">\n")
+        h.push_str("<div class=\"law-top\"><span class=\"law-num num\">${html_escape(law.num)} · ${html_escape(law.tag)}</span>")
+        h.push_str("<span class=\"law-metric num\">${html_escape(law.metric)}</span></div>\n")
+        h.push_str("<h3 class=\"law-title\">${html_escape(law.title)}</h3>\n")
+        h.push_str("<p class=\"law-body\">${html_escape(law.summary)}</p>\n")
+        h.push_str("<pre class=\"law-code\"><code>${html_escape(law.code)}</code></pre>\n")
+        h.push_str("</article>\n")
+    }
+    h.push_str("</div>\n</section>\n")
+}
+
+priv fn push_docs_tools_section(mut h: std.bytes.Bytes) {
+    let tools = all_tool_docs()
+    h.push_str("<section class=\"doc-section\" id=\"tools\">\n")
+    h.push_str("<div class=\"rail-num\">04 / TOOL REFERENCE DIRECTORY</div>\n")
+    h.push_str("<h2 class=\"doc-h2\">All <mark class=\"stamp\">10 tools</mark> at a glance</h2>\n")
+    h.push_str("<p class=\"doc-p\">Every tool compiles standalone in Blood 0.0.25, runs offline in single-digit megabytes, and exposes predictable exit codes plus structured <code>--json</code> output. Individual deep-dive guides plug directly into each tool anchor below.</p>\n")
+    h.push_str("<div class=\"tool-ref-list\">\n")
+    for t in tools {
+        h.push_str("<article class=\"tool-ref-card\" id=\"tool-${html_escape(t.slug)}\">\n")
+        h.push_str("<div class=\"tool-ref-head\">\n")
+        h.push_str("<div class=\"tool-title-group\"><span class=\"tool-idx num\">${html_escape(t.index)}</span>")
+        h.push_str("<h3 class=\"tool-ref-name\">${html_escape(t.name)}</h3>")
+        h.push_str("<span class=\"tool-cat-tag\">${html_escape(t.category)}</span></div>\n")
+        h.push_str("<a class=\"tool-repo-link\" href=\"${html_escape(t.repo_url)}\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"Open ${html_escape(t.name)} repository on GitHub\">github.com/vilmerfrost/${html_escape(t.slug)} →</a>\n")
+        h.push_str("</div>\n")
+        h.push_str("<p class=\"tool-ref-summary\">${html_escape(t.summary)}</p>\n")
+        if !t.attribution.is_empty() {
+            h.push_str("<p class=\"tool-ref-credit\">${html_escape(t.attribution)} <a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\" target=\"_blank\" rel=\"noopener noreferrer\">jgarzik/bpython →</a></p>\n")
+        }
+        h.push_str("<div class=\"doc-code-block doc-code-compact\">\n")
+        h.push_str("<div class=\"doc-code-head\"><span class=\"doc-code-label\">Key Commands</span>")
+        h.push_str("<button class=\"btn-copy-inline\" type=\"button\" data-copy=\"${html_escape(t.commands)}\" aria-label=\"Copy ${html_escape(t.name)} commands\">Copy</button></div>\n")
+        h.push_str("<pre class=\"doc-pre\"><code>${html_escape(t.commands)}</code></pre>\n")
+        h.push_str("</div>\n")
+        h.push_str("<div class=\"tool-ref-meta\">\n")
+        h.push_str("<div><span class=\"meta-key\">FLAGS:</span> <span class=\"meta-val\">${html_escape(t.flags_note)}</span></div>\n")
+        h.push_str("<div><span class=\"meta-key\">EXIT / JSON:</span> <span class=\"meta-val\">${html_escape(t.exit_json)}</span></div>\n")
+        h.push_str("</div>\n</article>\n")
+    }
+    h.push_str("</div>\n</section>\n")
+}
+
+priv fn push_docs_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
+    h.push_str("<footer class=\"site-footer\">\n<div class=\"wrap footer-inner\">\n")
+    h.push_str("<div class=\"footer-stamp num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>\n")
+    h.push_str("<div class=\"footer-links\">\n")
+    h.push_str("<a class=\"footer-link\" href=\"../\">Home</a>\n")
+    h.push_str("<a class=\"footer-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")
+    h.push_str("<a class=\"footer-link\" href=\"https://blood-lang.org\" target=\"_blank\" rel=\"noopener noreferrer\">Blood Language</a>\n")
+    h.push_str("<a class=\"footer-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/LICENSE\" target=\"_blank\" rel=\"noopener noreferrer\">MIT License</a>\n")
+    h.push_str("</div>\n</div>\n</footer>\n<script>\n(function() {\n")
+    h.push_str(r##"  var copyBtns = Array.prototype.slice.call(document.querySelectorAll('[data-copy]'));
+  copyBtns.forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var text = btn.getAttribute('data-copy') || '';
+      var orig = btn.textContent;
+      function markCopied() {
+        btn.textContent = 'Copied';
+        setTimeout(function() { btn.textContent = orig; }, 1400);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(markCopied).catch(markCopied);
+      } else {
+        markCopied();
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>
+"##)
+}
+
+pub fn render_docs_html(gen_ms: str) -> str {
+    let h = std.bytes.Bytes.with_capacity(49152u64)
+    push_docs_head(mut h)
+    push_docs_nav(mut h)
+    h.push_str("<main id=\"main\">\n")
+    push_docs_hero(mut h)
+    h.push_str("<div class=\"wrap docs-shell\">\n")
+    push_docs_sidebar(mut h)
+    h.push_str("<div class=\"docs-content\">\n")
+    push_docs_install_section(mut h)
+    push_docs_agents_section(mut h)
+    push_docs_field_guide_section(mut h)
+    push_docs_tools_section(mut h)
+    h.push_str("</div>\n</div>\n</main>\n")
+    push_docs_footer_and_script(mut h, gen_ms)
+    std.text.from_utf8_lossy(h.view_of())
+}

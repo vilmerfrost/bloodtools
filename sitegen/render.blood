@@ -48,6 +48,7 @@ priv fn push_nav(mut h: std.bytes.Bytes) {
     h.push_str("<a class=\"nav-link\" href=\"#speed\">Speed</a>\n")
     h.push_str("<a class=\"nav-link\" href=\"#tools\">Tools</a>\n")
     h.push_str("<a class=\"nav-link\" href=\"#why-blood\">Why Blood</a>\n")
+    h.push_str("<a class=\"nav-link\" href=\"docs/\">Docs</a>\n")
     h.push_str("<a class=\"nav-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")
     h.push_str("</nav>\n</div>\n</header>\n")
 }
@@ -222,6 +223,7 @@ priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
     h.push_str("<footer class=\"site-footer\">\n<div class=\"wrap footer-inner\">\n")
     h.push_str("<div class=\"footer-stamp num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>\n")
     h.push_str("<div class=\"footer-links\">\n")
+    h.push_str("<a class=\"footer-link\" href=\"docs/\">Docs</a>\n")
     h.push_str("<a class=\"footer-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")
     h.push_str("<a class=\"footer-link\" href=\"https://blood-lang.org\" target=\"_blank\" rel=\"noopener noreferrer\">Blood Language</a>\n")
     h.push_str("<a class=\"footer-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/LICENSE\" target=\"_blank\" rel=\"noopener noreferrer\">MIT License</a>\n")

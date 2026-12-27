@@ -1,0 +1,201 @@
+namespace sitegen
+
+pub struct FieldLaw {
+    pub num: str,
+    pub tag: str,
+    pub title: str,
+    pub metric: str,
+    pub summary: str,
+    pub code: str,
+}
+
+pub struct ToolDocEntry {
+    pub index: str,
+    pub slug: str,
+    pub name: str,
+    pub category: str,
+    pub summary: str,
+    pub commands: str,
+    pub flags_note: str,
+    pub exit_json: str,
+    pub repo_url: str,
+    pub attribution: str,
+}
+
+pub fn all_field_laws() -> Vec<FieldLaw> {
+    let out: Vec<FieldLaw> = Vec.with_capacity(6u64)
+    out.push(FieldLaw {
+        num: "LAW 01",
+        tag: "ALWAYS FIRST",
+        title: "Run blood guide before writing a line",
+        metric: "16 live topics",
+        summary: "Never guess Rust, Zig, or Go syntax. Blood 0.0.25 uses mutable-by-default let, .len(), dot paths, if x is .Some(v), and explicit mut/move at call sites. Put blood guide at the top of every AGENTS.md and CLAUDE.md.",
+        code: "blood guide && blood guide std && blood guide packages && blood guide ffi",
+    })
+    out.push(FieldLaw {
+        num: "LAW 02",
+        tag: "COMPILER OOM GUARD",
+        title: "Keep functions <= 450 lines & trim needs",
+        metric: "41.7 GiB -> 2.90 GiB",
+        summary: "Giant 800+ line dispatchers with broad needs { ... } effect rows spike Blood 0.0.25 cold --release RAM past 40 GiB. Splitting into <= 450-line helpers with narrow needs drops cold builds to 2.90 GiB and < 30 s. Enforce max_fn <= 500 in torture tests.",
+        code: "blood map --sig && blood build --release -o ./tool",
+    })
+    out.push(FieldLaw {
+        num: "LAW 03",
+        tag: "CAPABILITY BOUNDARY",
+        title: "Keep provide { std.sys.Host } in main.blood only",
+        metric: "0 hidden I/O",
+        summary: "Library packages must never call provide { std.sys.Host } or spin up PoolTasks inside exported functions. Declare minimal needs { ... } on helpers and narrow caps / grants in package.blood so unit tests stay deterministic.",
+        code: "Dep { name: \"tls.io\", source: .Blood, caps: [.Fs, .Net] }",
+    })
+    out.push(FieldLaw {
+        num: "LAW 04",
+        tag: "CROSS-OS FFI",
+        title: "Target-scoped macos vs linux Link blocks",
+        metric: "arm64 + x86_64",
+        summary: "Separate Darwin and Linux libraries inside Ffi { common: Link, macos: Link, linux: Link } in package.blood, guard C shims with #ifdef __APPLE__, and always use stat_follow_os (never lstat) when resolving symlinked binaries.",
+        code: "macos: Link { c_flags: [\"-I/opt/homebrew/include\"], libs: [\"panel\", \"ncurses\"] }",
+    })
+    out.push(FieldLaw {
+        num: "LAW 05",
+        tag: "PIPE & SHELL SAFETY",
+        title: "Chunk macOS stdin <= 32 KB & normalize remote PATH",
+        metric: "64 KB Darwin pipe",
+        summary: "macOS pipes fill at 64 KB: writing huge batches to git cat-file --batch stdin before draining stdout deadlocks. Chunk stdin writes <= 32 KB (or interleave I/O), and wrap remote non-login shells with explicit PATH exports.",
+        code: "sh -c 'export PATH=\"$$HOME/.local/bin:/opt/homebrew/bin:$$PATH\"; bloodtools doctor'",
+    })
+    out.push(FieldLaw {
+        num: "LAW 06",
+        tag: "AGENT-FIRST CLI",
+        title: "--json, --compact, clean exits & < 950 KB WebP reports",
+        metric: "-98.8% tokens",
+        summary: "Expose --json, compact summaries, exit 78 kill switches (B*_OFF=1), and doctor --cleanup for zero leaked daemons. Keep HTML reports < 950 KB with inline WebP data URIs (no relative local paths) and flex-shrink: 0 on zoomed images.",
+        code: "bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json",
+    })
+    out
+}
+
+pub fn all_tool_docs() -> Vec<ToolDocEntry> {
+    let out: Vec<ToolDocEntry> = Vec.with_capacity(10u64)
+    out.push(ToolDocEntry {
+        index: "01",
+        slug: "btest",
+        name: "btest",
+        category: "Testing & QA",
+        summary: "Zero-subprocess Python, pytest, Postgres Wire v3, selftests, and E2B cloud test runner with portable 2.9 KB warm cache, AOT compilation, and deterministic --chaos replay.",
+        commands: "btest pytest tests/ --pg-pool --jobs 8\nbtest watch tests/ --chaos",
+        flags_note: "--pg-pool, --jobs N, --chaos, --e2b-cache PATH, --compact, --json",
+        exit_json: "Exit 0 pass · 1 failure · 2 usage · 78 BTEST_OFF=1 · --json structured receipts",
+        repo_url: "https://github.com/vilmerfrost/btest",
+        attribution: "",
+    })
+    out.push(ToolDocEntry {
+        index: "02",
+        slug: "bview",
+        name: "bview",
+        category: "Testing & QA",
+        summary: "Invisible 10-agent headless Chrome CDP pool, -98.8% compact DOM maps, geometry + WCAG 2.1 A11y bug hunter, 34k req/s safe load tester, blind 1Password login, and < 950 KB WebP HTML reports.",
+        commands: "bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json\nbview audit --from-repo . --base-url http://127.0.0.1:8787 --html-report out.html",
+        flags_note: "--viewports, --a11y, --annotate, --html-report, --portable-html, doctor --cleanup, mcp",
+        exit_json: "Exit 0 clean · 1 bugs/failure · 78 BVIEW_OFF=1 · --json & stdio MCP (bview mcp)",
+        repo_url: "https://github.com/vilmerfrost/bview",
+        attribution: "",
+    })
+    out.push(ToolDocEntry {
+        index: "03",
+        slug: "bssh",
+        name: "bssh",
+        category: "Remote & Fleet",
+        summary: "39 µs Ed25519 + ChaCha20-Poly1305 encrypted remote exec, 99.92% daemon-side log filtering, survivable PTYs, delta sync, Federated Hub with auto-pick job broker, and zero-CDN mobile PWA.",
+        commands: "bssh run --group @linux --auto-pick --filter -- blood test\nbssh up --port 7722 && bssh qr",
+        flags_note: "--group, --auto-pick, --filter, --sync LOCAL:REMOTE, --fallback-ssh, --json, mcp",
+        exit_json: "Mirrors remote exit code · 78 BSSH_OFF=1 · --json telemetry & stdio MCP",
+        repo_url: "https://github.com/vilmerfrost/bssh",
+        attribution: "",
+    })
+    out.push(ToolDocEntry {
+        index: "04",
+        slug: "bsynth",
+        name: "bsynth",
+        category: "Bug Hunting",
+        summary: "Static + deterministic chaos prover scanning 8 ecosystems (VS Code 3.15M LOC in 566 ms) and proving lock/race/TOCTOU fixes at 2.41M simulated timelines/sec.",
+        commands: "bsynth scan --repo . --json\nbsynth pr-check --repo . --prove --sarif",
+        flags_note: "--prove, --sarif, --fail-on critical|high|none, --include-dirty, --json, mcp",
+        exit_json: "Exit 0 clean · 1 findings above threshold · --json / SARIF 2.1.0 · 40 µs MCP",
+        repo_url: "https://github.com/vilmerfrost/bsynth",
+        attribution: "",
+    })
+    out.push(ToolDocEntry {
+        index: "05",
+        slug: "bbrain",
+        name: "bbrain",
+        category: "Code & Context",
+        summary: "Offline < 5 ms local agent memory and symbol/commit radar (1M+ Linux kernel items in 3.19 ms, 12.2 MB RAM) tracking shipped, reverted, and flag-gated history.",
+        commands: "bbrain index --db /tmp/repo.bbrain.db --repo . --json\nbbrain query --db /tmp/repo.bbrain.db \"auth middleware\" --json",
+        flags_note: "--db PATH, --repo PATH, --repo-filter, --max N, --budget-lines N, --json, mcp",
+        exit_json: "Exit 0 ok · 1 error · --json hybrid lexical+semantic scores · 0.35 ms MCP",
+        repo_url: "https://github.com/vilmerfrost/bbrain",
+        attribution: "",
+    })
+    out.push(ToolDocEntry {
+        index: "06",
+        slug: "bcomp",
+        name: "bcomp",
+        category: "Code & Context",
+        summary: "1.28 GB/s dynamic context-window compiler stripping noisy build/test/MCP dumps in 57 µs without dropping errors, plus -96.3% task capsules and 5-provider transcript auditing.",
+        commands: "bcomp run -- blood test\nbcomp pack --repo . --task \"fix parser\" --json",
+        flags_note: "--kind auto|test|git|build|json, --max-lines N, --verbatim, --json, mcp",
+        exit_json: "Preserves wrapped command exit code · --json stats & saved-token receipts",
+        repo_url: "https://github.com/vilmerfrost/bcomp",
+        attribution: "",
+    })
+    out.push(ToolDocEntry {
+        index: "07",
+        slug: "bdiff-live",
+        name: "bdiff-live",
+        category: "Code & Context",
+        summary: "Real-time multi-worktree collision radar (155 worktrees in 4.56 s) warning parallel agents in 0.12 ms when another lane mutates shared symbols, migrations, or lockfiles.",
+        commands: "bdiff-live scan --repo . --base main --json\nbdiff-live claim-check --files src/api.blood --repo . --json",
+        flags_note: "--repo PATH, --base REF, --files CSV, --alerts-dir PATH, --json, mcp",
+        exit_json: "Exit 0 clear · 1 collision detected · --json conflict graph · 29 µs MCP",
+        repo_url: "https://github.com/vilmerfrost/bdiff-live",
+        attribution: "",
+    })
+    out.push(ToolDocEntry {
+        index: "08",
+        slug: "bmerge",
+        name: "bmerge",
+        category: "Remote & Fleet",
+        summary: "Speculative batch merge-train folding 8 branches in 47 ms into 1 gate run, isolating poison or pairwise conflicts via parallel O(log N) bisect, with atomic CAS apply & rollback.",
+        commands: "bmerge plan --repo . --base main --branches b1,b2 --gate-cmd \"blood test\" --jobs 4 --json\nbmerge apply --repo . --receipt plan.json --json",
+        flags_note: "--branches CSV, --gate-cmd CMD, --jobs N, --receipt PATH, --dry-run, --json",
+        exit_json: "Exit 0 landed/clean · 1 gate/CAS conflict · --json deterministic receipt",
+        repo_url: "https://github.com/vilmerfrost/bmerge",
+        attribution: "",
+    })
+    out.push(ToolDocEntry {
+        index: "09",
+        slug: "broute",
+        name: "broute",
+        category: "Remote & Fleet",
+        summary: "644 MB/s multi-account fleet miner and 14–56 µs live-quota model router across Claude, Codex, Antigravity, Droid, and Muse with incremental pread spin detection.",
+        commands: "broute pick --live-quota --task \"review PR\" --json\nbroute spin-check --hours 2 --json",
+        flags_note: "--live-quota, --task STR, --policy PATH, --window-hours N, --json, mcp",
+        exit_json: "Exit 0 route picked · 1 error · --json quota headroom & route rationale",
+        repo_url: "https://github.com/vilmerfrost/broute",
+        attribution: "",
+    })
+    out.push(ToolDocEntry {
+        index: "10",
+        slug: "bpython",
+        name: "bpython",
+        category: "Runtime & VM",
+        summary: "Free-threaded (no-GIL) Python 3.12 interpreter in safe Blood passing 22,670 CPython Lib/test cases (311/313 suites 100% OK), extended with macOS arm64 support and persistent --btest-worker mode.",
+        commands: "bpython script.py\nbpython --btest-worker",
+        flags_note: "-c CMD, -m MOD, --btest-worker (persistent JSONL worker), tools/gen.py --check",
+        exit_json: "Standard Python exit codes · --btest-worker emits per-request JSONL verdicts",
+        repo_url: "https://github.com/vilmerfrost/bpython",
+        attribution: "Fork of jgarzik/bpython originally created by Jeff Garzik (MIT License).",
+    })
+    out
+}

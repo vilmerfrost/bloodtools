@@ -54,6 +54,9 @@ pub fn sanitize_request_path(raw_target: str) -> Option<str> {
         return .Some("index.html")
     }
     let trimmed = str_slice(clean, 1u64, clean.len())
+    if trimmed == "docs" {
+        return .Some("docs/index.html")
+    }
     if trimmed.ends_with("/") {
         return .Some("${trimmed}index.html")
     }
