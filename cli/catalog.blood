@@ -1,6 +1,6 @@
 namespace bloodtools
 
-pub const VERSION: str = "0.3.0"
+pub const VERSION: str = "0.4.0"
 pub const BUNDLE_MAGIC: str = "BLDTLS01"
 pub const TRAILER_LEN: u64 = 16u64
 
@@ -48,6 +48,13 @@ pub fn all_known_tools() -> Vec<ToolSpec> {
     let out = suite_tools()
     out.push(ToolSpec { name: "bpython", summary: "Optional pure-Blood Python runtime", optional: true, has_mcp: false })
     out
+}
+
+// The hub is part of the installed fleet but is never a dispatch target.
+pub fn fleet_names() -> Vec<str> {
+    let names: Vec<str> = ["bloodtools"]
+    for tool in all_known_tools() { names.push(tool.name.clone()) }
+    names
 }
 
 pub fn is_known_tool(name: str) -> bool {

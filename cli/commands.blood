@@ -1,5 +1,33 @@
 namespace bloodtools
 
+priv fn run_versions_cmd(args: Vec<str>, self_path: str, argv0_dir: str) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio }
+{
+    let json = false
+    let fresh = false
+    for i in 1..args.len() {
+        if args[i] == "--json" { json = true }
+        else if args[i] == "--no-cache" { fresh = true }
+        else {
+            std.sys.Stdio.eprintln("versions accepts --json and --no-cache")
+            return 2u8
+        }
+    }
+    let dir = if argv0_dir.is_empty() {
+        match (try { std.path.parent(self_path)? }) { .Ok(d) => d, .Err(_) => default_prefix() }
+    } else { argv0_dir.clone() }
+    let report = fleet_versions(self_path, dir, fresh)
+    if json {
+        write_stdout("${std.json.encode(report)}\n")
+    } else {
+        for t in report.tools {
+            let status = if t.ok { "ok" } else { "unavailable" }
+            write_stdout("${t.name} ${t.version} ${status} ${t.sha256} ${t.path}\n")
+        }
+    }
+    0u8
+}
+
 pub struct DoctorToolCheck {
     pub name: str,
     pub status: str,
