@@ -29,7 +29,7 @@ Quick reminders straight from `blood guide`:
 - Effects & errors: `fn f() -> T needs { S } fails { E }`; propagate with `?`/`??`; `try { ... } catch { ... }`.
 - Tests omit `fails` clauses and run via `blood test` (auto-syncs disk).
 
-### Top 8 "Wrong -> Right" Blood `0.0.25` Traps (Fast Compiler-Error Fixes)
+### Top 13 "Wrong -> Right" Blood `0.0.25` Traps (Fast Compiler-Error Fixes)
 
 | Wrong (Common Guess) | Right (Blood `0.0.25`) | Why |
 |---|---|---|
@@ -41,6 +41,11 @@ Quick reminders straight from `blood guide`:
 | `lstat` or `std.sys.Fs.stat` on symlinked binary | `std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(bin_path))?` | Plain `std.sys.Fs.stat` also behaves like `lstat` (does not follow symlinks) |
 | 900-line dispatcher + wide `needs` | Split into `<= 450`-line helpers + narrow `needs` | Prevents `41.7 GiB` cold-build OOM (`-> 2.90 GiB`) |
 | Write `> 64 KB` to child stdin at once | Send `<= 32 KB`, then drain stdout before next batch | Avoids `64 KB` pipe deadlock on macOS and Linux |
+| `std.sys.Fs.stat(p)?.size` | `std.sys.Fs.stat(p)?.len` | `std.sys.Stat` has a `len` field (no call, no `size`) |
+| `let p = tmp.join("a")` and no `close` | `defer std.r#test.TempDir.close(move tmp)?` right after creation, then `tmp.join("a")?` | `TempDir` is linear, and `join` can fail |
+| `["cat", path]`, then `path` again | `["cat", path.clone()]` | `Vec` literals move their `str` elements (`use_after_move`) |
+| `catch { _ => false }` | Name the failures (`std.sys.IoError { .. } => false`) or pass them on (`_ => ?`) | A catch-all that drops the failure trips the `silent_catch` lint |
+| `run_status(std.sys.argv_command(argv))` to proxy a command | Set `cmd.stdout = .Inherit` and `cmd.stderr = .Inherit` first | `argv_command` drops stdout (`.Null`) and captures stderr; `std.sys.command` captures both. `run_status` prints neither |
 
 ---
 
@@ -68,7 +73,7 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 ### 1. Compiler OOM Guard (`<= 450` Lines & Minimal `needs`)
 - **Keep new or edited functions `<= 450` lines with minimal `needs`** (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files) and **trim unused `needs { ... }` effect rows**.
 - Giant `800+` line dispatchers/handlers with wide effect sets cause Blood `0.0.25` cold `--release` builds to spike past **`40 GiB` RSS** (`41.7 GiB` observed in production).
-- Splitting monolithic dispatchers into focused sub-functions with narrow `needs` drops cold release builds to **`< 3 GiB` RSS (`2.90 GiB`) and `< 30 s`**.
+- Splitting monolithic dispatchers into focused sub-functions with narrow `needs` cut that cold release build to **`2.90 GiB` RSS and `< 30 s`**. Plan for **`< 4 GiB`**: the largest suite builds peak at about `3.75 GiB` (`bbrain`) and `3.68 GiB` (`btest`).
 - Spot oversized/complex functions with `blood map --hotspots` and inspect signatures with `blood map --sig` (both run inside a Blood package).
 
 ### 2. Capability & `provide` Boundary Law
@@ -87,10 +92,10 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 - **Honest exit codes & exact per-tool kill switches:** `0` pass, `1` failure, `2` usage error (`bcomp`: `1`; `bbrain` DB errors exit `2`; `bmerge apply` exits `1` when refused on moved base, `2` on invalid/non-landable receipt). Kill switches vary by tool — do not assume a suite-wide exit `78`:
   - `BVIEW_OFF=1`: exits `78` (`--version` and `doctor` still run)
   - `BSSH_OFF=1`: `exec`, `up`, `run`, `ping` exit `78`; `status` and `doctor` still run
-  - `BTEST_OFF=1`: `run` falls back to `python3`, `pytest` falls back to stock `pytest`, `selftests` falls back to stock `bash` (exits `78` if unavailable, never silent `0`)
+  - `BTEST_OFF=1`: `run` falls back to `python3`, `pytest` to stock `pytest`, `selftests` to stock `bash`, with inherited output and the real exit code; `shard`, `canary` and a missing stock runner exit `78`, never silent `0`
   - `BSYNTH_OFF=1`: `pr-check`, `nightwatch`, MCP only (does NOT stop `scan`)
-  - `BDIFF_OFF=1` (NOT `BDIFF_LIVE_OFF`): `claim-check` (empty stdout), MCP only (does NOT stop `scan`)
-  - `BMERGE_OFF=1`: `apply`, `rollback` only (does NOT stop `plan`/`bisect`)
+  - `BDIFF_OFF=1` or its alias `BDIFF_LIVE_OFF=1`: `claim-check` exits `0` (empty stdout in text mode, valid JSON with `"disabled":true` under `--json`), MCP only (does NOT stop `scan`)
+  - `BMERGE_OFF=1`: `apply` and `rollback` change nothing, report `REFUSED_OFF` and exit `0` (does NOT stop `plan`/`bisect`)
   - `BROUTE_OFF=1`: `pick`, MCP only (does NOT stop `spin-check`/`quota`)
   - `BCOMP_OFF=1`: passes through wrapped command exit code; `BBRAIN_OFF=1`: MCP only; `bpython`: no kill switch.
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
@@ -102,13 +107,20 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   ```sh
   bbrain index --db /tmp/repo.bbrain.db --repo . --json
   bbrain query --db /tmp/repo.bbrain.db "<symbol or concept>" --json
+  bbrain index --db /tmp/repo.bbrain.db --jsonl notes.jsonl --json   # or `--jsonl -` for stdin
   ```
+  `--jsonl` reads one JSON object per line and needs no `--repo`. `id` and `title` are required; the rest is optional:
+  ```json
+  {"kind":"todo","id":"T-101","title":"Add HTTP retry","status":"open","body":"Back off on 429","tags":["http"],"path":"todo.md","repo":"my-repo","updated_at":"2026-12-28"}
+  ```
+  `kind` is `todo`, `spec`, `decision`, `trap` or your own word (default `note`). `tags` is an array or a comma-separated string. A record with the same `kind` and `id` replaces the old one. Bad lines are skipped and counted in `jsonl_lines_malformed`.
 - **`bcomp`** — `57 µs` output compressor & minimal task context packer (zero dropped errors; `bcomp run -- <cmd>` compresses by default even in non-TTY agent shells — use `--raw` / `--verbatim` for raw output, `--boundary tool-result` still supported; `bcomp pack` supports `.c`/`.h`/`.cpp`/`.vue`/`.bicep` alongside Blood/Python/TS/Rust/Go):
   ```sh
   bcomp run -- blood test
   bcomp pack --repo . --task "<short task>" --json
   ```
-- **`btest`** — zero-subprocess Python, `pytest`, Stage 7B persistent `bpython` worker pool + pure-Blood `bpy_pg` bridge (`--pg-pool`, `--pg-tx-rollback`), Blood package (`btest run --blood-pkg`), function-level cache (`fn_hash`), AOT, `--chaos`, `--strict-blood` / `--no-fallback`, `--flake-check` / `--flake-strict` radar, and `--compact` (`-89%` to `-97%` tokens) runner (`30/30` torture):
+  `bcomp run` passes output through verbatim when stdout is valid JSON or the command has `--json`/`--porcelain`; `--force-compress` turns that off. RAM is capped at 32 MiB per stream (`--max-capture-bytes N`). With a read-only `TMPDIR` it skips the raw log and keeps the exit code.
+- **`btest`** — zero-subprocess Python, `pytest`, Stage 7B persistent `bpython` worker pool + pure-Blood `bpy_pg` bridge (`--pg-pool`, `--pg-tx-rollback`), Blood package (`btest run --blood-pkg`), function-level cache (`fn_hash`), AOT, `--chaos`, `--strict-blood` / `--no-fallback`, `--flake-check` / `--flake-strict` / `--flake-only` (scan without running tests) radar, and `--compact` (`-89%` to `-97%` tokens) runner (`31/31` torture):
   ```sh
   btest pytest tests/ --pg-pool --jobs 8 --compact
   btest run --blood-pkg . --flake-check
@@ -120,13 +132,16 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
 - **`bdiff-live`** — real-time collision check across parallel worktrees (`~20 ms` live with `--repo`; `0.12 ms` cached `--alerts-dir` path):
   ```sh
   bdiff-live claim-check --files src/foo.blood --repo . --json
+  bdiff-live scan --repo . --active-only --json   # the default: skip worktrees idle for 7 days (--include-stale for all)
   ```
+  `claim-check` exits `0` even with conflicts, so read `matches[]`. It exits `2` when `--repo` is missing or git cannot scan it.
 - **`bmerge`** — `47 ms` speculative batch merge-train & parallel `O(log N)` poison-branch bisect (keep the receipt outside the checkout and pass `--sync-worktree` for a clean checked-out base):
   ```sh
   receipt=$(mktemp)
   bmerge plan --repo . --base main --branches b1,b2 --gate-cmd "blood test" --jobs 4 --receipt "$receipt" --json
   bmerge apply --repo . --receipt "$receipt" --sync-worktree --json
   ```
+  Without `--sync-worktree`, `apply` refuses a checked-out base (`REFUSED_WORKTREE`, exit `1`). `plan` and `bisect` retry a failing gate once; `--retry-failed N` changes that, `0` disables it. `--rollback-ref` must be under `refs/bmerge/rollback/`.
 - **`bview`** — invisible headless Chrome visual + WCAG 2.1 A11y + slow-API + load-test QA:
   ```sh
   bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json
@@ -134,22 +149,27 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   ```
 - **`bssh`** — `39 µs` encrypted remote exec & cross-platform Linux `x86_64` verification (put `--cwd <repo>` before `--` and wrap non-login `PATH`):
   ```sh
-  bssh exec <host> --cwd <repo> -- sh -c 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"; blood check && blood test'
+  bssh exec <host> --cwd <repo> --timeout 5m -- sh -c 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"; blood check && blood test'
   ```
+  `--timeout` (`500ms`, `30s`, `5m`, `1h`) stops the remote process group and exits `124`.
 - **`broute`** — `56 µs` multi-provider live-quota routing & stuck-agent spin detector:
   ```sh
   broute pick --live-quota --task "code" --json
   broute spin-check --hours 2 --json
+  broute quota --out laptop.json && broute quota --merge-quota laptop.json,server.json --json
   ```
+  Quota comes from local transcripts through an incremental cache (mode `0600`; move it with `--cache PATH`, skip it with `--no-cache`). `--pin-model ID` keeps a model that broute would drop as superseded.
 - **`bpython`** — free-threaded (no-GIL) pure-Blood Python 3.12 interpreter & persistent `--btest-worker` (zero CPython):
   ```sh
   bpython script.py
   bpython --btest-worker
   ```
+  Install it with `install.sh --with-bpython`. It needs its `stdlib/` directory beside the binary: `bpython --version` works without it, `import json` does not. `bloodtools doctor` checks the import.
 - **`bloodtools`** — unified hub CLI (`doctor`, `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`):
   ```sh
   bloodtools doctor
   ```
+  Pin a release download with `install.sh --sha256 HEX` (or `BLOODTOOLS_SHA256`). A pin disables source builds.
 
 ### 6. Extra Blood `0.0.25` Habits That Save Hours
 - **Linear resources (`linear struct`):** Always pass `move x` explicitly and consume/close on every branch (e.g. sockets, `PgConn`, file descriptors).
@@ -167,5 +187,5 @@ Every change to a Blood package must clear this full pipeline before commit/push
 3. **Unit tests:** `blood test` (or `bcomp run -- blood test`; compresses by default even in non-TTY agent shells, `--raw`/`--verbatim` for raw output, `--boundary tool-result` still supported)
 4. **Adversarial torture suite:** run the repo's `<tool> torture-check --all` *(where available — `broute` and `bloodtools` use `blood test` + E2E checks)* (only `btest`'s torture suite checks function length mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files)
 5. **Real-repo / workload stress test:** verify latency, correctness, and zero leaked processes on real targets
-6. **Cold release build check:** time `blood build --release` and confirm peak RSS (`< 3 GiB`) and build wall time (`< 30 s`)
+6. **Cold release build check:** time `blood build --release` and confirm peak RSS (`< 4 GiB`) and build wall time (`< 30 s`)
 7. **Public-repo zero-PII hygiene check:** confirm zero personal local paths (`/Users/...`, `/home/...`), zero private IPs, zero private client names, zero tokens/keys, and never modify `logo/` or `LICENSE`.

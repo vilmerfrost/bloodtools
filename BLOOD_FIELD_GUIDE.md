@@ -21,6 +21,14 @@ Blood `0.0.25` has deliberate, cohesive ergonomics that differ from Rust and Zig
 | Effects & errors | `fn f() -> T needs { S } fails { E }` | `fn f() -> Result<T, E>` |
 | Error propagation | `?`, `??`, `try { ... } catch { ... }` | `try!`, `.unwrap()` |
 
+Five more traps that the syntax guide does not warn about, each checked against the `0.0.25` compiler:
+
+- **`std.sys.Stat` has `.len`, not `.size`.** It is a field, so write `std.sys.Fs.stat(p)?.len` without a call.
+- **`TempDir` is linear and `join` can fail.** Write `defer std.r#test.TempDir.close(move tmp)?` right after you create it, and `tmp.join("a")?` with the `?`.
+- **`Vec` literals move their elements.** After `["cat", path]`, `path` is gone (`use_after_move`). Write `path.clone()` if you need it later.
+- **`catch { _ => false }` trips the `silent_catch` lint.** Name the failures you expect (`std.sys.IoError { .. } => false`), or pass the rest on with `_ => ?`.
+- **Proxied commands print nothing by default.** `std.sys.argv_command` drops stdout and captures stderr, and `std.sys.command` captures both. `run_status` returns the captured text but does not print it. Set `cmd.stdout = .Inherit` and `cmd.stderr = .Inherit` for fallbacks and interactive commands.
+
 Make `blood guide` the very first line of every `AGENTS.md`, `CLAUDE.md`, and skill file. Humans and AI agents alike stop hitting syntax churn the moment they read `blood guide std` instead of guessing.
 
 ---
@@ -31,6 +39,7 @@ The single highest-leverage compiler lesson from scaling Blood `0.0.25` past 200
 
 - **Monolithic dispatchers blow up cold release RAM.** An `800+` line function carrying a wide `needs { ... }` effect row caused a cold `blood build --release` to spike to **`41.7 GiB` peak RSS** and risk OOM on laptops and CI runners.
 - **Splitting fixes it dramatically.** Keep new or edited functions `<= 450` lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files). Breaking large command dispatchers, parsers, and HTML/protocol builders into focused sub-functions cut the exact same binary's cold release build down to **`2.90 GiB` peak RSS and `< 30 s`** — a **14.4x memory reduction** with zero behavioral change.
+- **Budget `< 4 GiB` for a cold release build.** `2.90 GiB` is that one binary. The largest suite builds peak at about `3.75 GiB` (`bbrain`) and `3.68 GiB` (`btest`).
 - **Monitor & enforce it.** Spot oversized/complex functions with `blood map --hotspots` (inside a Blood package; use `blood map --sig` strictly for signatures). In `btest`, torture check `#27` mechanically enforces `<= 500` lines for `fn`/`pub fn` in its own top-level files so regressions are caught immediately, never weeks later on a release runner.
 
 ---
@@ -98,7 +107,7 @@ Prebuilt distribution is what makes native Blood tools adoptable in `< 2 s` with
 
 - **Per-platform release binaries:** Build release binaries natively on macOS `arm64` and Linux `x86_64` (using `blood build --release -o <name>`), publish SHA-256 checksums, and let `install.sh` verify every download before placing it in `~/.local/bin`.
 - **Single-file multi-call bundle (`BLDTLS01`):** For ephemeral cloud sandboxes (E2B, containers, air-gapped VPS hosts), `bloodtools pack` bundles all suite binaries into one self-verifying executable. Symlinks dispatch each tool name, extracting on first use to `${XDG_CACHE_HOME:-$HOME/.cache}/bloodtools/<sha12>/<tool>` with SHA-256 verification.
-- **Minimal runtime footprint & dynamic linking:** On macOS, the **9 prebuilt tools link only `libSystem`** (truly zero-dependency), whereas optional **`bpython` links Homebrew `openssl` and `xz`**. Across published benchmarks, tools run offline in **`2–34 MB`** RAM with microsecond startup.
+- **Minimal runtime footprint & dynamic linking:** On macOS, the **9 prebuilt tools link only `libSystem`** (truly zero-dependency), whereas optional **`bpython` links Homebrew `openssl` and `xz`** and needs its `stdlib/` directory beside the binary, so it is never part of a single-file bundle. Across published benchmarks, tools run offline in **`2–34 MB`** RAM with microsecond startup.
 
 ---
 
@@ -107,13 +116,14 @@ Prebuilt distribution is what makes native Blood tools adoptable in `< 2 s` with
 When 10+ AI coding agents run concurrently against a large repository, traditional developer tools fail in predictable ways: multi-second Python/Node cold starts, 40k-token stdout dumps, focus-stealing browser windows, and orphaned child processes. Every tool in `bloodtools` follows five agent-first rules:
 
 1. **Structured & compact outputs:** Always offer `--json` for programmatic callers and compact default/summary output (`--compact`) that preserves every failure line while stripping noise (e.g. `bcomp run -- <cmd>` now compresses by default even in non-TTY agent shells with `--raw` / `--verbatim` for raw output and `--boundary tool-result` still supported, cutting `99.87M` raw tokens at `56.9 µs` with `0` dropped errors; `bcomp pack` supports `.c`/`.h`/`.cpp`/`.vue`/`.bicep`; `btest --compact` shrinks failures by `89%–97%`; `bview` shrinks DOM/page maps by `98.8%–99.5%`; `bbrain` natively expands leading `~/` via `$HOME` and auto-creates parent directories).
-2. **Predictable exit codes & exact per-tool kill switches:** `0` = success, `1` = runtime/check failure, `2` = CLI usage error (`bcomp`: `1`; `bbrain` DB errors exit `2`; `bmerge apply` exits `1` when refused on a moved base and `2` on an invalid/non-landable receipt). Kill switches vary by tool — do not assume suite-wide exit `78`:
+   Compression must also know when to stay away: `bcomp run` passes valid JSON and `--json`/`--porcelain` output through verbatim (`--force-compress` overrides), caps RAM at 32 MiB per stream (`--max-capture-bytes N`) and works with a read-only `TMPDIR`.
+2. **Predictable exit codes & exact per-tool kill switches:** `0` = success, `1` = runtime/check failure, `2` = CLI usage error (`bcomp`: `1`; `bbrain` DB errors exit `2`; `bmerge apply` exits `1` when refused on a moved base and `2` on an invalid/non-landable receipt; `bssh --timeout` exits `124`). "Could not check" is never "all clear": `bdiff-live claim-check` exits `2` when `--repo` cannot be scanned. Kill switches vary by tool — do not assume suite-wide exit `78`:
    - `BVIEW_OFF=1`: exits `78` (`--version` and `doctor` still run)
    - `BSSH_OFF=1`: `exec`, `up`, `run`, `ping` exit `78`; `status` and `doctor` still run
-   - `BTEST_OFF=1`: `run` falls back to `python3`, `pytest` falls back to stock `pytest`, `selftests` falls back to stock `bash` (exits `78` if stock runner unavailable, never silent `0`)
+   - `BTEST_OFF=1`: `run` falls back to `python3`, `pytest` to stock `pytest`, `selftests` to stock `bash`, with inherited output and the real exit code; `shard`, `canary` and a missing stock runner exit `78`, never silent `0`
    - `BSYNTH_OFF=1`: `pr-check`, `nightwatch`, MCP only (does NOT stop `scan`)
-   - `BDIFF_OFF=1` (NOT `BDIFF_LIVE_OFF`): `claim-check` (empty stdout), MCP only (does NOT stop `scan`)
-   - `BMERGE_OFF=1`: `apply`, `rollback` only (does NOT stop `plan`/`bisect`)
+   - `BDIFF_OFF=1` or its alias `BDIFF_LIVE_OFF=1`: `claim-check` exits `0` (empty stdout in text mode, valid JSON with `"disabled":true` under `--json`), MCP only (does NOT stop `scan`)
+   - `BMERGE_OFF=1`: `apply` and `rollback` change nothing, report `REFUSED_OFF` and exit `0` (does NOT stop `plan`/`bisect`)
    - `BROUTE_OFF=1`: `pick`, MCP only (does NOT stop `spin-check`/`quota`)
    - `BCOMP_OFF=1`: passes through wrapped command exit code; `BBRAIN_OFF=1`: MCP only; `bpython`: no kill switch.
 3. **Zero leaked daemons or browsers:** Track spawned PIDs, tear down sessions deterministically, and expose `doctor --cleanup` / `down`.
@@ -152,7 +162,7 @@ blood lint                            # 0 warnings/findings
 bcomp run -- blood test               # compresses by default even in non-TTY shells (--raw/--verbatim for raw; --boundary tool-result still supported)
 bsynth scan --repo . --json           # exits 1 on any hazard (including HIGH); triage findings cleanly (or use bsynth pr-check --fail-on critical)
 ./<tool> torture-check --all --json   # adversarial torture suite passing (where available)
-blood build --release -o <tool>       # verify < 30 s & < 3 GiB cold RSS
+blood build --release -o <tool>       # verify < 30 s & < 4 GiB cold RSS
 ```
 
 And always verify public-repo hygiene: zero local `/Users/...` or `/home/...` paths, zero private IPs or hostnames, zero secrets, and untouched `logo/` and `LICENSE`.

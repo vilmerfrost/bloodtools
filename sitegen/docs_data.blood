@@ -59,7 +59,7 @@ pub fn all_field_laws() -> Vec<FieldLaw> {
         tag: "COMPILER OOM GUARD",
         title: "Keep new/edited functions <= 450 lines & trim needs",
         metric: "41.7 GiB -> 2.90 GiB",
-        summary: "Giant 800+ line dispatchers with broad needs { ... } effect rows spike Blood 0.0.25 cold --release RAM past 40 GiB. Keep new or edited functions <= 450 lines with minimal needs (convention; only btest's torture suite checks it mechanically, at <= 500 lines for fn/pub fn in its own top-level files) to drop cold builds to 2.90 GiB and < 30 s. Spot hotspots with blood map --hotspots.",
+        summary: "Giant 800+ line dispatchers with broad needs { ... } effect rows spike Blood 0.0.25 cold --release RAM past 40 GiB. Keep new or edited functions <= 450 lines with minimal needs (convention; only btest's torture suite checks it mechanically, at <= 500 lines for fn/pub fn in its own top-level files) to stay under 4 GiB cold: splitting took one binary from 41.7 to 2.90 GiB in < 30 s, and the largest suite builds peak at about 3.75 GiB (bbrain) and 3.68 GiB (btest). Spot hotspots with blood map --hotspots.",
         code: "blood map --hotspots && blood build --release -o ./tool",
     })
     out.push(FieldLaw {
@@ -91,7 +91,7 @@ pub fn all_field_laws() -> Vec<FieldLaw> {
         tag: "AGENT-FIRST CLI",
         title: "--json, --compact, honest exits & < 950 KB WebP reports",
         metric: "-98.8% tokens",
-        summary: "Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back to stock python3/pytest/bash (78 if unavailable, never silent 0); BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 claim-check (empty stdout)/MCP only; BMERGE_OFF=1 apply/rollback only; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports < 950 KB with inline WebP and flex-shrink: 0.",
+        summary: "Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back to stock python3/pytest/bash for run/pytest/selftests (shard, canary or a missing runner: 78); BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 or BDIFF_LIVE_OFF=1 claim-check (valid JSON under --json)/MCP only; BMERGE_OFF=1 apply/rollback report REFUSED_OFF and exit 0; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports < 950 KB with inline WebP and flex-shrink: 0.",
         code: "bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json",
     })
     out
@@ -160,7 +160,7 @@ pub fn fit_snippet() -> str {
 }
 
 pub fn all_traps() -> Vec<TrapEntry> {
-    let out: Vec<TrapEntry> = Vec.with_capacity(8u64)
+    let out: Vec<TrapEntry> = Vec.with_capacity(13u64)
     out.push(TrapEntry {
         id: "T01",
         category: "SYNTAX",
@@ -225,6 +225,46 @@ pub fn all_traps() -> Vec<TrapEntry> {
         right: "<img src=\"data:image/webp;base64,...\" style=\"flex-shrink:0\">",
         why: "Sandboxed viewers enforce a 1 MB limit and block local relative paths; inline WebP < 950 KB with flex-shrink: 0.",
     })
+    out.push(TrapEntry {
+        id: "T09",
+        category: "STDLIB",
+        title: "File size is Stat.len",
+        wrong: "let n = std.sys.Fs.stat(path)?.size",
+        right: "let n = std.sys.Fs.stat(path)?.len",
+        why: "std.sys.Stat has a len field. It is not a method, and there is no size.",
+    })
+    out.push(TrapEntry {
+        id: "T10",
+        category: "TESTS",
+        title: "TempDir is linear and join can fail",
+        wrong: "let tmp = std.r#test.TempDir.with_prefix(\"t-\")?\nlet file = tmp.join(\"a.txt\")",
+        right: "let tmp = std.r#test.TempDir.with_prefix(\"t-\")?\ndefer std.r#test.TempDir.close(move tmp)?\nlet file = tmp.join(\"a.txt\")?",
+        why: "The compiler makes you consume a linear value. Put the defer right after creation so every exit closes it.",
+    })
+    out.push(TrapEntry {
+        id: "T11",
+        category: "OWNERSHIP",
+        title: "Vec literals move their elements",
+        wrong: "let argv = [\"cat\", path]\nlog(path) // use_after_move",
+        right: "let argv = [\"cat\", path.clone()]\nlog(path)",
+        why: "A str variable inside [..] is moved into the Vec. Clone it if you use it again.",
+    })
+    out.push(TrapEntry {
+        id: "T12",
+        category: "LINT",
+        title: "Catch-all arms that hide failures",
+        wrong: "try { load(path)? } catch { _ => false }",
+        right: "try { load(path)? } catch {\n    std.sys.IoError { .. } => false,\n    _ => ?,\n}",
+        why: "blood lint reports silent_catch. Name the failures you expect and pass the rest on with _ => ?.",
+    })
+    out.push(TrapEntry {
+        id: "T13",
+        category: "SUBPROCESS",
+        title: "Proxied commands that print nothing",
+        wrong: "let cmd = std.sys.argv_command(argv)\nstd.sys.Process.run_status(cmd)?",
+        right: "let cmd = std.sys.argv_command(argv)\ncmd.stdout = .Inherit\ncmd.stderr = .Inherit\nstd.sys.Process.run_status(cmd)?",
+        why: "argv_command drops stdout and captures stderr; std.sys.command captures both. run_status prints neither, so a fallback looks silent.",
+    })
     out
 }
 
@@ -235,10 +275,10 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "btest",
         name: "btest",
         category: "Testing & QA",
-        summary: "Zero-subprocess Python, pytest, Stage 7B persistent bpython worker + pure-Blood bpy_pg bridge, selftests, and E2B cloud runner (30/30 torture) with function-level fn_hash cache, --compact (-89% to -97% tokens), --flake-check radar, --strict-blood, AOT, and --chaos replay.",
+        summary: "Zero-subprocess Python, pytest, Stage 7B persistent bpython worker + pure-Blood bpy_pg bridge, selftests, and E2B cloud runner (31/31 torture) with function-level fn_hash cache, --compact (-89% to -97% tokens), --flake-check radar, --strict-blood, AOT, and --chaos replay.",
         commands: "btest pytest tests/ --pg-pool --jobs 8 --compact\nbtest run --repo . --flake-check --strict-blood\nbtest watch --repo . --once --json",
-        flags_note: "--engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict/--flake-only, --pg-pool, --pg-tx-rollback, --pg-template-name, --pg-init-sql, --chaos, --json",
-        exit_json: "Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1: falls back to stock python3/pytest/bash (exits 78 if unavailable, never silent 0) · --json receipts",
+        flags_note: "--engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict, --flake-only (scan without running tests), --pg-pool, --pg-tx-rollback, --pg-template-name, --pg-init-sql, --chaos, --json",
+        exit_json: "Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1: run/pytest/selftests use stock python3/pytest/bash with the real exit code; shard, canary or a missing runner exit 78 · --json receipts",
         repo_url: "https://github.com/vilmerfrost/btest",
         attribution: "",
     })
@@ -261,8 +301,8 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         category: "Remote & Fleet",
         summary: "39 µs Ed25519 + ChaCha20-Poly1305 encrypted remote exec, 99.92% daemon-side log filtering, survivable PTYs, delta sync, Federated Hub with auto-pick job broker, and zero-CDN mobile PWA.",
         commands: "bssh exec <host> --cwd <repo> -- sh -c 'export PATH=\"$$HOME/.local/bin:/opt/homebrew/bin:$$PATH\"; blood test'\nbssh run --group @linux --auto-pick --filter --cwd <repo> -- sh -c 'export PATH=\"$$HOME/.local/bin:/opt/homebrew/bin:$$PATH\"; blood test'",
-        flags_note: "--cwd PATH (before --), --group, --auto-pick, --filter, --sync LOCAL:REMOTE, --fallback-ssh, --json, mcp",
-        exit_json: "Mirrors remote exit code · 2 usage · BSSH_OFF=1: exec/up/run/ping exit 78 (status and doctor still run) · --json telemetry & stdio MCP",
+        flags_note: "--cwd PATH (before --), --timeout 500ms|30s|5m|1h (stops the remote process group), --group, --auto-pick, --filter, --sync LOCAL:REMOTE, --fallback-ssh, --json, mcp",
+        exit_json: "Mirrors remote exit code · 124 on --timeout · 2 usage · BSSH_OFF=1: exec/up/run/ping exit 78 (status and doctor still run) · --json telemetry & stdio MCP",
         repo_url: "https://github.com/vilmerfrost/bssh",
         attribution: "",
     })
@@ -284,8 +324,8 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         name: "bbrain",
         category: "Code & Context",
         summary: "Offline < 5 ms local agent memory and symbol/commit radar (1M+ Linux kernel items in 3.19 ms, 12.2 MB RAM) tracking shipped, reverted, and flag-gated history; expands leading ~/ via $$HOME and auto-creates parent dirs.",
-        commands: "bbrain index --db /tmp/repo.bbrain.db --repo . --json\nbbrain query --db /tmp/repo.bbrain.db \"auth middleware\" --json",
-        flags_note: "--db PATH (supports ~/), --repo PATH, --repo-filter, --max N, --budget-lines N, --json, mcp --db PATH",
+        commands: "bbrain index --db /tmp/repo.bbrain.db --repo . --json\nbbrain query --db /tmp/repo.bbrain.db \"auth middleware\" --json\n\n# Add your own notes, one JSON object per line (--jsonl - reads stdin)\nbbrain index --db /tmp/repo.bbrain.db --jsonl notes.jsonl --json\n{\"kind\":\"todo\",\"id\":\"T-101\",\"title\":\"Add HTTP retry\",\"status\":\"open\",\"body\":\"Back off on 429\",\"tags\":[\"http\"],\"path\":\"todo.md\",\"repo\":\"my-repo\",\"updated_at\":\"2026-12-28\"}",
+        flags_note: "--db PATH (supports ~/), --repo PATH, --jsonl PATH|- (id and title required; kind, status, body, tags, path, repo, updated_at optional; same kind + id replaces), --repo-filter, --max N, --budget-lines N, --json, mcp --db PATH",
         exit_json: "Exit 0 ok · 1 error · 2 usage/DB error · BBRAIN_OFF=1 disables MCP only · --json hybrid lexical+semantic scores · 0.35 ms MCP (bbrain mcp --db PATH)",
         repo_url: "https://github.com/vilmerfrost/bbrain",
         attribution: "",
@@ -297,8 +337,8 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         category: "Code & Context",
         summary: "1.28 GB/s dynamic context-window compiler stripping noisy build/test/MCP dumps in 57 µs without dropping errors — compresses by default even in non-TTY agent shells (--raw/--verbatim for raw), plus -96.3% task capsules supporting .c/.h/.cpp/.vue/.bicep.",
         commands: "bcomp run -- blood test\nbcomp pack --repo . --task \"fix parser\" --json",
-        flags_note: "--raw/--verbatim, --boundary auto|tool-result|pipeline (still supported), --kind auto|test|git|build|json, --max-lines N, --json, mcp",
-        exit_json: "Preserves wrapped command exit code (usage errors exit 1; BCOMP_OFF=1 passes through) · --json stats & saved-token receipts",
+        flags_note: "--raw/--verbatim, --boundary auto|tool-result|pipeline (still supported), --kind auto|test|git|build|json|snapshot|search|mcp|generic, --max-lines N, --force-compress (JSON and --porcelain output is passed through by default), --max-capture-bytes N (default 32 MiB per stream), --json, mcp",
+        exit_json: "Preserves wrapped command exit code (usage errors exit 1; BCOMP_OFF=1 passes through) · a read-only TMPDIR only skips the raw log · --json stats & saved-token receipts",
         repo_url: "https://github.com/vilmerfrost/bcomp",
         attribution: "",
     })
@@ -309,8 +349,8 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         category: "Code & Context",
         summary: "Real-time multi-worktree collision radar (155 worktrees in 4.56 s) warning parallel agents (~20 ms live with --repo; 0.12 ms cached --alerts-dir path) when another lane mutates shared symbols, migrations, or lockfiles.",
         commands: "bdiff-live scan --repo . --base main --json\nbdiff-live claim-check --files src/api.blood --repo . --json",
-        flags_note: "--repo PATH, --base REF, --files CSV, --alerts-dir PATH, --json, mcp",
-        exit_json: "claim-check always exits 0; read matches[] in JSON · 2 usage · BDIFF_OFF=1 (not BDIFF_LIVE_OFF): claim-check (empty stdout) & MCP only (does NOT stop scan) · 29 µs MCP",
+        flags_note: "--repo PATH, --base REF, --files CSV, --alerts-dir PATH, --active-only (scan default: skip worktrees idle for 7 days), --include-stale (scan all), --max-age DAYS, --json, mcp",
+        exit_json: "claim-check exits 0 even with conflicts, so read matches[] in JSON; 2 when --repo cannot be scanned · 2 usage · BDIFF_OFF=1 or BDIFF_LIVE_OFF=1: claim-check (valid JSON under --json) & MCP only (does NOT stop scan) · 29 µs MCP",
         repo_url: "https://github.com/vilmerfrost/bdiff-live",
         attribution: "",
     })
@@ -321,8 +361,8 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         category: "Remote & Fleet",
         summary: "Speculative batch merge-train folding 8 branches in 47 ms into 1 gate run, isolating poison or pairwise conflicts via parallel O(log N) bisect, with atomic CAS apply & rollback.",
         commands: "receipt=$$(mktemp)\nbmerge plan --repo . --base main --branches b1,b2 --gate-cmd \"blood test\" --jobs 4 --receipt \"$$receipt\" --json\nbmerge apply --repo . --receipt \"$$receipt\" --sync-worktree --json",
-        flags_note: "--branches CSV, --gate-cmd CMD, --jobs N, --retry-failed N (default 1), --receipt PATH, --sync-worktree, --author-name NAME, --author-email EMAIL, --dry-run, --json",
-        exit_json: "plan/bisect exit 0 (read decision in JSON); apply exits 1 on a moved base, dirty checkout or missing sync consent and 2 on invalid/non-landable receipt · BMERGE_OFF=1: apply/rollback only (does NOT stop plan/bisect)",
+        flags_note: "--branches CSV, --gate-cmd CMD, --jobs N, --retry-failed N (default 1), --receipt PATH, --sync-worktree (update a clean checked-out base), --author-name NAME, --author-email EMAIL, --dry-run, --json",
+        exit_json: "plan/bisect exit 0 (read decision in JSON); apply exits 1 on a moved base, dirty checkout or missing sync consent and 2 on invalid/non-landable receipt · BMERGE_OFF=1: apply/rollback report REFUSED_OFF and exit 0 (does NOT stop plan/bisect)",
         repo_url: "https://github.com/vilmerfrost/bmerge",
         attribution: "",
     })
@@ -332,8 +372,8 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         name: "broute",
         category: "Remote & Fleet",
         summary: "644 MB/s multi-account fleet miner and 14–56 µs live-quota model router across Claude, Codex, Antigravity, Droid, and Muse with incremental pread spin detection and stdio MCP.",
-        commands: "broute pick --live-quota --task \"review PR\" --json\nbroute spin-check --hours 2 --json",
-        flags_note: "--live-quota, --task STR, --policy PATH, --window-hours N, --json, mcp (broute_pick, broute_spin_check, broute_quota)",
+        commands: "broute pick --live-quota --task \"review PR\" --json\nbroute spin-check --hours 2 --json\nbroute quota --merge-quota laptop.json,server.json --json",
+        flags_note: "--live-quota, --task STR, --policy PATH, --pin-model ID (never drop as superseded), --cache PATH/--no-cache (quota cache, mode 0600), --merge-quota FILE1,FILE2, --window-hours N, --json, mcp (broute_pick, broute_spin_check, broute_quota)",
         exit_json: "Exit 0 route picked · 1 error · 2 usage · BROUTE_OFF=1: pick & MCP only (does NOT stop spin-check/quota) · --json quota headroom & stdio MCP (broute mcp)",
         repo_url: "https://github.com/vilmerfrost/broute",
         attribution: "",
@@ -345,7 +385,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         category: "Runtime & VM",
         summary: "Free-threaded (no-GIL) Python 3.12 interpreter in safe Blood passing 22,670 CPython Lib/test cases (311/313 suites 100% OK), extended with macOS arm64 support and persistent --btest-worker mode. Repo generator script: python3.12 tools/gen.py --check.",
         commands: "bpython script.py\nbpython --btest-worker",
-        flags_note: "-c CMD, -m MOD, --btest-worker (persistent JSONL worker)",
+        flags_note: "-c CMD, -m MOD, --btest-worker (persistent JSONL worker) · needs stdlib/ beside the binary (install.sh --with-bpython adds and checks it)",
         exit_json: "Standard Python exit codes · no kill switch · --btest-worker emits per-request JSONL verdicts",
         repo_url: "https://github.com/vilmerfrost/bpython",
         attribution: "Fork of jgarzik/bpython originally created by Jeff Garzik (MIT License).",

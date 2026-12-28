@@ -142,7 +142,8 @@ a:focus-visible, button:focus-visible {
   justify-content: space-between;
   gap: 20px;
   min-height: 64px;
-  padding: 10px 0;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 .brand-link {
   display: inline-flex;
@@ -326,6 +327,7 @@ a:focus-visible, button:focus-visible {
   text-transform: uppercase;
   color: var(--ink-muted);
 }
+.bs-band[id] { scroll-margin-top: 65px; }
 .bs-band {
   padding: 64px 0;
   border-bottom: 1px dashed var(--rule-strong);
@@ -962,7 +964,8 @@ a:focus-visible, button:focus-visible {
 }
 @media (max-width: 720px) {
   .wrap { padding: 0 16px; }
-  .nav-inner { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
+  .nav-inner { flex-wrap: wrap; row-gap: 8px; padding-top: 12px; padding-bottom: 12px; }
+  .bs-band[id] { scroll-margin-top: 128px; }
   .nav-links { width: 100%; justify-content: flex-start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--rule); }
   .nav-link { padding: 0 10px; font-size: 12px; }
   .hero-band { padding: 40px 0 38px; }
@@ -974,6 +977,10 @@ a:focus-visible, button:focus-visible {
   .tool-row { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 22px 0; }
   .tool-icon-bare { justify-content: flex-start; }
   .tool-cli-code { max-width: 220px; }
+}
+@media (max-width: 380px) {
+  .nav-links { gap: 2px; }
+  .nav-link { padding: 0 6px; }
 }
 .docs-hero {
   padding: 52px 0 42px;
@@ -1442,8 +1449,10 @@ a:focus-visible, button:focus-visible {
   .docs-side-link { border-left: 1px solid var(--rule); border: 1px solid var(--rule); background: var(--surface); }
   .laws-grid { grid-template-columns: minmax(0, 1fr); }
   .traps-grid { grid-template-columns: minmax(0, 1fr); }
+  .doc-section, .tool-ref-card { scroll-margin-top: 118px; }
 }
 @media (max-width: 720px) {
+  .doc-section, .tool-ref-card { scroll-margin-top: 168px; }
   .docs-hero { padding: 36px 0 32px; }
   .tool-ref-card { padding: 16px; }
   .law-card { padding: 16px; }
@@ -1570,7 +1579,8 @@ a:focus-visible, button:focus-visible {
 <div class="rail-num">01 / INSTALL &amp; QUICKSTART</div>
 <h2 class="doc-h2">Zero-dependency <mark class="stamp">prebuilt</mark> install</h2>
 <p class="doc-p">Prebuilt, SHA-256 verified release binaries for all 9 prebuilt tools (<code>v0.2.0</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> in under two seconds with zero Blood compiler and zero <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>
-<p class="doc-p">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds. If the optional runtime is absent, unpinned installs with Blood and Git build it from source. On macOS, run <code>brew install openssl xz</code> first.</p>
+<p class="doc-p">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds.</p>
+<p class="doc-p">Add <code>--with-bpython</code> for the optional Python runtime. It installs <code>bpython</code> with its <code>stdlib/</code> beside it and checks that <code>import json</code> works. If the release has no complete runtime, unpinned installs with Blood and Git build it from source. On macOS, run <code>brew install openssl xz</code> first.</p>
 <div class="doc-code-block">
 <div class="doc-code-head"><span class="doc-code-label">Standard Install (macOS arm64 &amp; Linux x86_64)</span><button class="btn-copy-inline" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh" aria-label="Copy standard install command">Copy</button></div>
 <pre class="doc-pre"><code>curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh</code></pre>
@@ -1582,6 +1592,10 @@ a:focus-visible, button:focus-visible {
 <div class="doc-code-block">
 <div class="doc-code-head"><span class="doc-code-label">Build From Source (Requires Blood 0.0.25+ &amp; git)</span><button class="btn-copy-inline" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source" aria-label="Copy source install command">Copy</button></div>
 <pre class="doc-pre"><code>curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source</code></pre>
+</div>
+<div class="doc-code-block">
+<div class="doc-code-head"><span class="doc-code-label">Add the Optional Python Runtime</span><button class="btn-copy-inline" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --with-bpython" aria-label="Copy bpython install command">Copy</button></div>
+<pre class="doc-pre"><code>curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --with-bpython</code></pre>
 </div>
 <h3 class="doc-h3">Unified Hub CLI (doctor, list, pack, unpack, verify)</h3>
 <p class="doc-p">The pure-Blood <code>bloodtools</code> hub binary manages bundle verification, symlinks, environment health checks, and MCP configuration snippets.</p>
@@ -1752,7 +1766,7 @@ blood guide traps      # what is missing</code></pre>
 <article class="law-card">
 <div class="law-top"><span class="law-num num">LAW 02 · COMPILER OOM GUARD</span><span class="law-metric num">41.7 GiB -&gt; 2.90 GiB</span></div>
 <h3 class="law-title">Keep new/edited functions &lt;= 450 lines &amp; trim needs</h3>
-<p class="law-body">Giant 800+ line dispatchers with broad needs { ... } effect rows spike Blood 0.0.25 cold --release RAM past 40 GiB. Keep new or edited functions &lt;= 450 lines with minimal needs (convention; only btest's torture suite checks it mechanically, at &lt;= 500 lines for fn/pub fn in its own top-level files) to drop cold builds to 2.90 GiB and &lt; 30 s. Spot hotspots with blood map --hotspots.</p>
+<p class="law-body">Giant 800+ line dispatchers with broad needs { ... } effect rows spike Blood 0.0.25 cold --release RAM past 40 GiB. Keep new or edited functions &lt;= 450 lines with minimal needs (convention; only btest's torture suite checks it mechanically, at &lt;= 500 lines for fn/pub fn in its own top-level files) to stay under 4 GiB cold: splitting took one binary from 41.7 to 2.90 GiB in &lt; 30 s, and the largest suite builds peak at about 3.75 GiB (bbrain) and 3.68 GiB (btest). Spot hotspots with blood map --hotspots.</p>
 <pre class="law-code"><code>blood map --hotspots &amp;&amp; blood build --release -o ./tool</code></pre>
 </article>
 <article class="law-card">
@@ -1776,15 +1790,15 @@ blood guide traps      # what is missing</code></pre>
 <article class="law-card">
 <div class="law-top"><span class="law-num num">LAW 06 · AGENT-FIRST CLI</span><span class="law-metric num">-98.8% tokens</span></div>
 <h3 class="law-title">--json, --compact, honest exits &amp; &lt; 950 KB WebP reports</h3>
-<p class="law-body">Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back to stock python3/pytest/bash (78 if unavailable, never silent 0); BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 claim-check (empty stdout)/MCP only; BMERGE_OFF=1 apply/rollback only; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports &lt; 950 KB with inline WebP and flex-shrink: 0.</p>
+<p class="law-body">Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back to stock python3/pytest/bash for run/pytest/selftests (shard, canary or a missing runner: 78); BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 or BDIFF_LIVE_OFF=1 claim-check (valid JSON under --json)/MCP only; BMERGE_OFF=1 apply/rollback report REFUSED_OFF and exit 0; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports &lt; 950 KB with inline WebP and flex-shrink: 0.</p>
 <pre class="law-code"><code>bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json</code></pre>
 </article>
 </div>
 </section>
 <section class="doc-section" id="traps">
 <div class="rail-num">05 / WRONG → RIGHT TRAPS</div>
-<h2 class="doc-h2">Eight Blood 0.0.25 <mark class="stamp">traps</mark> fixed fast</h2>
-<p class="doc-p">The exact syntax, compiler, symlink, pipe, and report mistakes agents hit most often — paired side-by-side with the verified fix. Run <code>blood show &lt;symbol&gt;</code> any time you need an exact stdlib signature.</p>
+<h2 class="doc-h2">Thirteen Blood 0.0.25 <mark class="stamp">traps</mark> fixed fast</h2>
+<p class="doc-p">The exact syntax, compiler, ownership, subprocess, and report mistakes agents hit most often — paired side-by-side with the verified fix. Run <code>blood show &lt;symbol&gt;</code> any time you need an exact stdlib signature.</p>
 <div class="traps-grid">
 <article class="trap-card" data-filterable="true">
 <div class="law-top"><span class="law-num num">T01 · SYNTAX</span></div>
@@ -1879,6 +1893,63 @@ macos: Link { libs: [&quot;panel&quot;, &quot;ncurses&quot;] }</code></pre></div
 </div>
 <p class="trap-why">Sandboxed viewers enforce a 1 MB limit and block local relative paths; inline WebP &lt; 950 KB with flex-shrink: 0.</p>
 </article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T09 · STDLIB</span></div>
+<h3 class="trap-title">File size is Stat.len</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>let n = std.sys.Fs.stat(path)?.size</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>let n = std.sys.Fs.stat(path)?.len</code></pre></div>
+</div>
+<p class="trap-why">std.sys.Stat has a len field. It is not a method, and there is no size.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T10 · TESTS</span></div>
+<h3 class="trap-title">TempDir is linear and join can fail</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>let tmp = std.r#test.TempDir.with_prefix(&quot;t-&quot;)?
+let file = tmp.join(&quot;a.txt&quot;)</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>let tmp = std.r#test.TempDir.with_prefix(&quot;t-&quot;)?
+defer std.r#test.TempDir.close(move tmp)?
+let file = tmp.join(&quot;a.txt&quot;)?</code></pre></div>
+</div>
+<p class="trap-why">The compiler makes you consume a linear value. Put the defer right after creation so every exit closes it.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T11 · OWNERSHIP</span></div>
+<h3 class="trap-title">Vec literals move their elements</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>let argv = [&quot;cat&quot;, path]
+log(path) // use_after_move</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>let argv = [&quot;cat&quot;, path.clone()]
+log(path)</code></pre></div>
+</div>
+<p class="trap-why">A str variable inside [..] is moved into the Vec. Clone it if you use it again.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T12 · LINT</span></div>
+<h3 class="trap-title">Catch-all arms that hide failures</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>try { load(path)? } catch { _ =&gt; false }</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>try { load(path)? } catch {
+    std.sys.IoError { .. } =&gt; false,
+    _ =&gt; ?,
+}</code></pre></div>
+</div>
+<p class="trap-why">blood lint reports silent_catch. Name the failures you expect and pass the rest on with _ =&gt; ?.</p>
+</article>
+<article class="trap-card" data-filterable="true">
+<div class="law-top"><span class="law-num num">T13 · SUBPROCESS</span></div>
+<h3 class="trap-title">Proxied commands that print nothing</h3>
+<div class="trap-pair">
+<div class="trap-box trap-wrong"><span class="trap-tag trap-tag-wrong">WRONG</span><pre class="trap-code"><code>let cmd = std.sys.argv_command(argv)
+std.sys.Process.run_status(cmd)?</code></pre></div>
+<div class="trap-box trap-right"><span class="trap-tag trap-tag-right">RIGHT</span><pre class="trap-code"><code>let cmd = std.sys.argv_command(argv)
+cmd.stdout = .Inherit
+cmd.stderr = .Inherit
+std.sys.Process.run_status(cmd)?</code></pre></div>
+</div>
+<p class="trap-why">argv_command drops stdout and captures stderr; std.sys.command captures both. run_status prints neither, so a fallback looks silent.</p>
+</article>
 </div>
 </section>
 <section class="doc-section" id="tools">
@@ -1899,7 +1970,7 @@ macos: Link { libs: [&quot;panel&quot;, &quot;ncurses&quot;] }</code></pre></div
 <div class="tool-title-group"><span class="tool-idx num">01</span><h3 class="tool-ref-name">btest</h3><span class="tool-cat-tag">Testing &amp; QA</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest repository on GitHub">github.com/vilmerfrost/btest →</a>
 </div>
-<p class="tool-ref-summary">Zero-subprocess Python, pytest, Stage 7B persistent bpython worker + pure-Blood bpy_pg bridge, selftests, and E2B cloud runner (30/30 torture) with function-level fn_hash cache, --compact (-89% to -97% tokens), --flake-check radar, --strict-blood, AOT, and --chaos replay.</p>
+<p class="tool-ref-summary">Zero-subprocess Python, pytest, Stage 7B persistent bpython worker + pure-Blood bpy_pg bridge, selftests, and E2B cloud runner (31/31 torture) with function-level fn_hash cache, --compact (-89% to -97% tokens), --flake-check radar, --strict-blood, AOT, and --chaos replay.</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --pg-pool --jobs 8 --compact
 btest run --repo . --flake-check --strict-blood
@@ -1909,8 +1980,8 @@ btest run --repo . --flake-check --strict-blood
 btest watch --repo . --once --json</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict/--flake-only, --pg-pool, --pg-tx-rollback, --pg-template-name, --pg-init-sql, --chaos, --json</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1: falls back to stock python3/pytest/bash (exits 78 if unavailable, never silent 0) · --json receipts</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict, --flake-only (scan without running tests), --pg-pool, --pg-tx-rollback, --pg-template-name, --pg-init-sql, --chaos, --json</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1: run/pytest/selftests use stock python3/pytest/bash with the real exit code; shard, canary or a missing runner exit 78 · --json receipts</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bview" data-filterable="true" data-tool-cat="Testing &amp; QA">
@@ -1943,8 +2014,8 @@ bssh run --group @linux --auto-pick --filter --cwd &lt;repo&gt; -- sh -c 'export
 bssh run --group @linux --auto-pick --filter --cwd &lt;repo&gt; -- sh -c 'export PATH=&quot;$HOME/.local/bin:/opt/homebrew/bin:$PATH&quot;; blood test'</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--cwd PATH (before --), --group, --auto-pick, --filter, --sync LOCAL:REMOTE, --fallback-ssh, --json, mcp</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Mirrors remote exit code · 2 usage · BSSH_OFF=1: exec/up/run/ping exit 78 (status and doctor still run) · --json telemetry &amp; stdio MCP</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--cwd PATH (before --), --timeout 500ms|30s|5m|1h (stops the remote process group), --group, --auto-pick, --filter, --sync LOCAL:REMOTE, --fallback-ssh, --json, mcp</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Mirrors remote exit code · 124 on --timeout · 2 usage · BSSH_OFF=1: exec/up/run/ping exit 78 (status and doctor still run) · --json telemetry &amp; stdio MCP</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bsynth" data-filterable="true" data-tool-cat="Bug Hunting">
@@ -1972,12 +2043,20 @@ bsynth pr-check --repo . --prove --sarif</code></pre>
 <p class="tool-ref-summary">Offline &lt; 5 ms local agent memory and symbol/commit radar (1M+ Linux kernel items in 3.19 ms, 12.2 MB RAM) tracking shipped, reverted, and flag-gated history; expands leading ~/ via $HOME and auto-creates parent dirs.</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bbrain index --db /tmp/repo.bbrain.db --repo . --json
-bbrain query --db /tmp/repo.bbrain.db &quot;auth middleware&quot; --json" aria-label="Copy bbrain commands">Copy</button></div>
+bbrain query --db /tmp/repo.bbrain.db &quot;auth middleware&quot; --json
+
+# Add your own notes, one JSON object per line (--jsonl - reads stdin)
+bbrain index --db /tmp/repo.bbrain.db --jsonl notes.jsonl --json
+{&quot;kind&quot;:&quot;todo&quot;,&quot;id&quot;:&quot;T-101&quot;,&quot;title&quot;:&quot;Add HTTP retry&quot;,&quot;status&quot;:&quot;open&quot;,&quot;body&quot;:&quot;Back off on 429&quot;,&quot;tags&quot;:[&quot;http&quot;],&quot;path&quot;:&quot;todo.md&quot;,&quot;repo&quot;:&quot;my-repo&quot;,&quot;updated_at&quot;:&quot;2026-12-28&quot;}" aria-label="Copy bbrain commands">Copy</button></div>
 <pre class="doc-pre"><code>bbrain index --db /tmp/repo.bbrain.db --repo . --json
-bbrain query --db /tmp/repo.bbrain.db &quot;auth middleware&quot; --json</code></pre>
+bbrain query --db /tmp/repo.bbrain.db &quot;auth middleware&quot; --json
+
+# Add your own notes, one JSON object per line (--jsonl - reads stdin)
+bbrain index --db /tmp/repo.bbrain.db --jsonl notes.jsonl --json
+{&quot;kind&quot;:&quot;todo&quot;,&quot;id&quot;:&quot;T-101&quot;,&quot;title&quot;:&quot;Add HTTP retry&quot;,&quot;status&quot;:&quot;open&quot;,&quot;body&quot;:&quot;Back off on 429&quot;,&quot;tags&quot;:[&quot;http&quot;],&quot;path&quot;:&quot;todo.md&quot;,&quot;repo&quot;:&quot;my-repo&quot;,&quot;updated_at&quot;:&quot;2026-12-28&quot;}</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--db PATH (supports ~/), --repo PATH, --repo-filter, --max N, --budget-lines N, --json, mcp --db PATH</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--db PATH (supports ~/), --repo PATH, --jsonl PATH|- (id and title required; kind, status, body, tags, path, repo, updated_at optional; same kind + id replaces), --repo-filter, --max N, --budget-lines N, --json, mcp --db PATH</span></div>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 ok · 1 error · 2 usage/DB error · BBRAIN_OFF=1 disables MCP only · --json hybrid lexical+semantic scores · 0.35 ms MCP (bbrain mcp --db PATH)</span></div>
 </div>
 </article>
@@ -1994,8 +2073,8 @@ bcomp pack --repo . --task &quot;fix parser&quot; --json" aria-label="Copy bcomp
 bcomp pack --repo . --task &quot;fix parser&quot; --json</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--raw/--verbatim, --boundary auto|tool-result|pipeline (still supported), --kind auto|test|git|build|json, --max-lines N, --json, mcp</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Preserves wrapped command exit code (usage errors exit 1; BCOMP_OFF=1 passes through) · --json stats &amp; saved-token receipts</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--raw/--verbatim, --boundary auto|tool-result|pipeline (still supported), --kind auto|test|git|build|json|snapshot|search|mcp|generic, --max-lines N, --force-compress (JSON and --porcelain output is passed through by default), --max-capture-bytes N (default 32 MiB per stream), --json, mcp</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Preserves wrapped command exit code (usage errors exit 1; BCOMP_OFF=1 passes through) · a read-only TMPDIR only skips the raw log · --json stats &amp; saved-token receipts</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bdiff-live" data-filterable="true" data-tool-cat="Code &amp; Context">
@@ -2011,8 +2090,8 @@ bdiff-live claim-check --files src/api.blood --repo . --json" aria-label="Copy b
 bdiff-live claim-check --files src/api.blood --repo . --json</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--repo PATH, --base REF, --files CSV, --alerts-dir PATH, --json, mcp</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">claim-check always exits 0; read matches[] in JSON · 2 usage · BDIFF_OFF=1 (not BDIFF_LIVE_OFF): claim-check (empty stdout) &amp; MCP only (does NOT stop scan) · 29 µs MCP</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--repo PATH, --base REF, --files CSV, --alerts-dir PATH, --active-only (scan default: skip worktrees idle for 7 days), --include-stale (scan all), --max-age DAYS, --json, mcp</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">claim-check exits 0 even with conflicts, so read matches[] in JSON; 2 when --repo cannot be scanned · 2 usage · BDIFF_OFF=1 or BDIFF_LIVE_OFF=1: claim-check (valid JSON under --json) &amp; MCP only (does NOT stop scan) · 29 µs MCP</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bmerge" data-filterable="true" data-tool-cat="Remote &amp; Fleet">
@@ -2030,8 +2109,8 @@ bmerge plan --repo . --base main --branches b1,b2 --gate-cmd &quot;blood test&qu
 bmerge apply --repo . --receipt &quot;$receipt&quot; --sync-worktree --json</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--branches CSV, --gate-cmd CMD, --jobs N, --retry-failed N (default 1), --receipt PATH, --sync-worktree, --author-name NAME, --author-email EMAIL, --dry-run, --json</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">plan/bisect exit 0 (read decision in JSON); apply exits 1 on a moved base, dirty checkout or missing sync consent and 2 on invalid/non-landable receipt · BMERGE_OFF=1: apply/rollback only (does NOT stop plan/bisect)</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--branches CSV, --gate-cmd CMD, --jobs N, --retry-failed N (default 1), --receipt PATH, --sync-worktree (update a clean checked-out base), --author-name NAME, --author-email EMAIL, --dry-run, --json</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">plan/bisect exit 0 (read decision in JSON); apply exits 1 on a moved base, dirty checkout or missing sync consent and 2 on invalid/non-landable receipt · BMERGE_OFF=1: apply/rollback report REFUSED_OFF and exit 0 (does NOT stop plan/bisect)</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-broute" data-filterable="true" data-tool-cat="Remote &amp; Fleet">
@@ -2042,12 +2121,14 @@ bmerge apply --repo . --receipt &quot;$receipt&quot; --sync-worktree --json</cod
 <p class="tool-ref-summary">644 MB/s multi-account fleet miner and 14–56 µs live-quota model router across Claude, Codex, Antigravity, Droid, and Muse with incremental pread spin detection and stdio MCP.</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="broute pick --live-quota --task &quot;review PR&quot; --json
-broute spin-check --hours 2 --json" aria-label="Copy broute commands">Copy</button></div>
+broute spin-check --hours 2 --json
+broute quota --merge-quota laptop.json,server.json --json" aria-label="Copy broute commands">Copy</button></div>
 <pre class="doc-pre"><code>broute pick --live-quota --task &quot;review PR&quot; --json
-broute spin-check --hours 2 --json</code></pre>
+broute spin-check --hours 2 --json
+broute quota --merge-quota laptop.json,server.json --json</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--live-quota, --task STR, --policy PATH, --window-hours N, --json, mcp (broute_pick, broute_spin_check, broute_quota)</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--live-quota, --task STR, --policy PATH, --pin-model ID (never drop as superseded), --cache PATH/--no-cache (quota cache, mode 0600), --merge-quota FILE1,FILE2, --window-hours N, --json, mcp (broute_pick, broute_spin_check, broute_quota)</span></div>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 route picked · 1 error · 2 usage · BROUTE_OFF=1: pick &amp; MCP only (does NOT stop spin-check/quota) · --json quota headroom &amp; stdio MCP (broute mcp)</span></div>
 </div>
 </article>
@@ -2065,7 +2146,7 @@ bpython --btest-worker" aria-label="Copy bpython commands">Copy</button></div>
 bpython --btest-worker</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">-c CMD, -m MOD, --btest-worker (persistent JSONL worker)</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">-c CMD, -m MOD, --btest-worker (persistent JSONL worker) · needs stdlib/ beside the binary (install.sh --with-bpython adds and checks it)</span></div>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Standard Python exit codes · no kill switch · --btest-worker emits per-request JSONL verdicts</span></div>
 </div>
 </article>
@@ -2077,7 +2158,7 @@ bpython --btest-worker</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>4.2 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>2.4 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>

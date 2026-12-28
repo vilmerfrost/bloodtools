@@ -142,7 +142,8 @@ a:focus-visible, button:focus-visible {
   justify-content: space-between;
   gap: 20px;
   min-height: 64px;
-  padding: 10px 0;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 .brand-link {
   display: inline-flex;
@@ -326,6 +327,7 @@ a:focus-visible, button:focus-visible {
   text-transform: uppercase;
   color: var(--ink-muted);
 }
+.bs-band[id] { scroll-margin-top: 65px; }
 .bs-band {
   padding: 64px 0;
   border-bottom: 1px dashed var(--rule-strong);
@@ -962,7 +964,8 @@ a:focus-visible, button:focus-visible {
 }
 @media (max-width: 720px) {
   .wrap { padding: 0 16px; }
-  .nav-inner { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
+  .nav-inner { flex-wrap: wrap; row-gap: 8px; padding-top: 12px; padding-bottom: 12px; }
+  .bs-band[id] { scroll-margin-top: 128px; }
   .nav-links { width: 100%; justify-content: flex-start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--rule); }
   .nav-link { padding: 0 10px; font-size: 12px; }
   .hero-band { padding: 40px 0 38px; }
@@ -974,6 +977,10 @@ a:focus-visible, button:focus-visible {
   .tool-row { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 22px 0; }
   .tool-icon-bare { justify-content: flex-start; }
   .tool-cli-code { max-width: 220px; }
+}
+@media (max-width: 380px) {
+  .nav-links { gap: 2px; }
+  .nav-link { padding: 0 6px; }
 }
 </style>
 </head>
@@ -1115,7 +1122,7 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">01</span><h3 class="tool-name">btest</h3><span class="tool-cat-tag">Testing &amp; QA</span></div><span class="tool-stat-hi num">31.7× faster cold DB · 1,957× faster warm</span></div>
 <p class="tool-desc">Runs real Python &amp; Postgres suites via persistent bpython + bpy_pg bridge without CPython, hashes functions for 0 ms skips, shrinks failures 89–97% with --compact, and flags flakes in &lt; 50 ms.</p>
-<div class="tool-meta-line num">13.2 MB memory · 30/30 stress checks passed</div>
+<div class="tool-meta-line num">13.2 MB memory · 31/31 stress checks passed</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">btest pytest tests/ --pg-pool --jobs 8 --compact</code><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --pg-pool --jobs 8 --compact" aria-label="Copy btest command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest on GitHub">github.com/vilmerfrost/btest →</a></div>
 </div>
 </article>
@@ -1158,7 +1165,7 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">03</span><h3 class="tool-name">bssh</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">39 µs response · 1.04 ms host switch</span></div>
 <p class="tool-desc">Encrypted remote shell that strips 99.9% of noisy logs before sending a byte, routes jobs to idle machines, and switches live terminals from your phone.</p>
-<div class="tool-meta-line num">3.9 MB idle memory · 22/22 stress checks passed</div>
+<div class="tool-meta-line num">3.9 MB idle memory · 23/23 stress checks passed</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bssh run --group @linux --auto-pick -- cargo test</code><button class="btn-copy-inline" type="button" data-copy="bssh run --group @linux --auto-pick -- cargo test" aria-label="Copy bssh command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bssh" target="_blank" rel="noopener noreferrer" aria-label="Open bssh on GitHub">github.com/vilmerfrost/bssh →</a></div>
 </div>
 </article>
@@ -1186,7 +1193,7 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">05</span><h3 class="tool-name">bbrain</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">3.19 ms across 1M Linux kernel symbols</span></div>
 <p class="tool-desc">Instant offline memory for huge codebases — searches 1,000,000+ Linux symbols in 3.19 ms and knows if a feature was reverted or turned off.</p>
-<div class="tool-meta-line num">12.2 MB memory · 14/14 stress checks passed</div>
+<div class="tool-meta-line num">12.2 MB memory · 15/15 stress checks passed</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bbrain query &quot;prevent double billing&quot;</code><button class="btn-copy-inline" type="button" data-copy="bbrain query &quot;prevent double billing&quot;" aria-label="Copy bbrain command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bbrain" target="_blank" rel="noopener noreferrer" aria-label="Open bbrain on GitHub">github.com/vilmerfrost/bbrain →</a></div>
 </div>
 </article>
@@ -1199,7 +1206,7 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">06</span><h3 class="tool-name">bcomp</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">1.28 GB/s · 99.87M tokens saved</span></div>
 <p class="tool-desc">Cuts AI coding context bloat in 57 microseconds across 5 AI providers — compressing by default even in non-TTY agent shells without losing a single error.</p>
-<div class="tool-meta-line num">57 µs per call · 12/12 stress checks passed</div>
+<div class="tool-meta-line num">57 µs per call · 15/15 stress checks passed</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bcomp run -- pytest -q</code><button class="btn-copy-inline" type="button" data-copy="bcomp run -- pytest -q" aria-label="Copy bcomp command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bcomp" target="_blank" rel="noopener noreferrer" aria-label="Open bcomp on GitHub">github.com/vilmerfrost/bcomp →</a></div>
 </div>
 </article>
@@ -1223,7 +1230,7 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">08</span><h3 class="tool-name">bmerge</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">47 ms 8-branch fold · 2.41× faster bisect</span></div>
 <p class="tool-desc">Tests 8 pull requests together in 47 ms, isolates any bad branch in parallel, and lands or rolls back the whole batch cleanly in one atomic step.</p>
-<div class="tool-meta-line num">315 ms atomic land · 6/6 stress checks passed</div>
+<div class="tool-meta-line num">315 ms atomic land · 8/8 stress checks passed</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bmerge plan --repo . --base main --jobs 4</code><button class="btn-copy-inline" type="button" data-copy="bmerge plan --repo . --base main --jobs 4" aria-label="Copy bmerge command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bmerge" target="_blank" rel="noopener noreferrer" aria-label="Open bmerge on GitHub">github.com/vilmerfrost/bmerge →</a></div>
 </div>
 </article>
@@ -1268,7 +1275,7 @@ a:focus-visible, button:focus-visible {
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>4.2 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>2.4 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="docs/">Docs</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -1279,7 +1286,7 @@ a:focus-visible, button:focus-visible {
 </footer>
 <script>
 (function() {
-var RACES = [{"tool":"bbrain","title":"Search 1,000,000+ symbols across the entire Linux kernel","sub":"35 million lines of code indexed offline — answers in 3.19 milliseconds instead of stalling for minutes.","bDisp":"3.19 ms","sDisp":"> 224 s","sName":"Legacy full-repo search","badge":"12 MB memory","mem":"Down from 1.24 GB+ RAM · 100% offline","bMs":3,"sMs":224000},{"tool":"btest","title":"58 real Postgres test modules (761 tests) on warm cache","sub":"Verifies function-level hashes natively and skips unchanged suites in 41 ms without booting Python — plus 31.7× faster cold DB and 238/270 pure-Blood Postgres coverage.","bDisp":"41.0 ms","sDisp":"48.22 s","sName":"Stock pytest + Python","badge":"1,176× faster","mem":"13.3 MB peak memory · 0 false passes · 30/30 stress checks","bMs":41,"sMs":48220},{"tool":"bsynth","title":"Scan all 3.15 million lines of Microsoft VS Code for crash bugs","sub":"Checks 10,086 production files in 566 ms and proves fixes across 2.41 million simulated crash timelines per second.","bDisp":"566 ms","sDisp":"15.83 s","sName":"Single-threaded scan","badge":"28.0× faster","mem":"33.2 MB peak memory · 2.41M timelines/sec","bMs":566,"sMs":15830},{"tool":"btest","title":"Discover & parse 132 repo test scripts before running a line","sub":"Reads headers, platform rules, and run order natively in 7.46 ms while Bash takes over two full seconds.","bDisp":"7.46 ms","sDisp":"2.35 s","sName":"Bash 3.2 script runner","badge":"315× faster","mem":"4.1 MB peak memory · 0 child shells","bMs":7,"sMs":2353},{"tool":"bview","title":"50 simultaneous virtual users hammering a live web app","sub":"Sustains 34,492 requests per second at 1.03 ms median response inside 12.9 MB — with built-in circuit breaking.","bDisp":"1.03 ms","sDisp":"462 ms","sName":"Full browser-per-user swarm","badge":"34,492 req/s","mem":"12.9 MB peak memory · 0 leaked Chrome tabs","bMs":1,"sMs":462},{"tool":"bcomp","title":"Compress 14 days of AI coding logs (8.46 GB, 238,739 calls)","sub":"Streams at 1.28 GB/s, saving 99.87 million wasted tokens in 57 microseconds per command without dropping a single error.","bDisp":"57 µs","sDisp":"207.2M tok","sName":"Uncompressed raw agent logs","badge":"1.28 GB/s","mem":"99.87M tokens saved · 0 dropped errors","bMs":1,"sMs":6610}];
+var RACES = [{"tool":"bbrain","title":"Search 1,000,000+ symbols across the entire Linux kernel","sub":"35 million lines of code indexed offline — answers in 3.19 milliseconds instead of stalling for minutes.","bDisp":"3.19 ms","sDisp":"> 224 s","sName":"Legacy full-repo search","badge":"12 MB memory","mem":"Down from 1.24 GB+ RAM · 100% offline","bMs":3,"sMs":224000},{"tool":"btest","title":"58 real Postgres test modules (761 tests) on warm cache","sub":"Verifies function-level hashes natively and skips unchanged suites in 41 ms without booting Python — plus 31.7× faster cold DB and 238/270 pure-Blood Postgres coverage.","bDisp":"41.0 ms","sDisp":"48.22 s","sName":"Stock pytest + Python","badge":"1,176× faster","mem":"13.3 MB peak memory · 0 false passes · 31/31 stress checks","bMs":41,"sMs":48220},{"tool":"bsynth","title":"Scan all 3.15 million lines of Microsoft VS Code for crash bugs","sub":"Checks 10,086 production files in 566 ms and proves fixes across 2.41 million simulated crash timelines per second.","bDisp":"566 ms","sDisp":"15.83 s","sName":"Single-threaded scan","badge":"28.0× faster","mem":"33.2 MB peak memory · 2.41M timelines/sec","bMs":566,"sMs":15830},{"tool":"btest","title":"Discover & parse 132 repo test scripts before running a line","sub":"Reads headers, platform rules, and run order natively in 7.46 ms while Bash takes over two full seconds.","bDisp":"7.46 ms","sDisp":"2.35 s","sName":"Bash 3.2 script runner","badge":"315× faster","mem":"4.1 MB peak memory · 0 child shells","bMs":7,"sMs":2353},{"tool":"bview","title":"50 simultaneous virtual users hammering a live web app","sub":"Sustains 34,492 requests per second at 1.03 ms median response inside 12.9 MB — with built-in circuit breaking.","bDisp":"1.03 ms","sDisp":"462 ms","sName":"Full browser-per-user swarm","badge":"34,492 req/s","mem":"12.9 MB peak memory · 0 leaked Chrome tabs","bMs":1,"sMs":462},{"tool":"bcomp","title":"Compress 14 days of AI coding logs (8.46 GB, 238,739 calls)","sub":"Streams at 1.28 GB/s, saving 99.87 million wasted tokens in 57 microseconds per command without dropping a single error.","bDisp":"57 µs","sDisp":"207.2M tok","sName":"Uncompressed raw agent logs","badge":"1.28 GB/s","mem":"99.87M tokens saved · 0 dropped errors","bMs":1,"sMs":6610}];
   var raceTabs = Array.prototype.slice.call(document.querySelectorAll('.race-tab'));
   var ledgerItems = Array.prototype.slice.call(document.querySelectorAll('[data-ledger-idx]'));
   var rTitle = document.getElementById('race-title');

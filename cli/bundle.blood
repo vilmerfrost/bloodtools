@@ -364,6 +364,8 @@ priv fn finalize_temp_executable(tmp_path: str, dest_path: str, move fd: std.os.
     }
 }
 
+/// Packs the suite binaries found in `bin_dir`. Optional tools stay out: bpython needs its
+/// `stdlib/` directory beside it, which a single-file bundle cannot carry.
 pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
     let self_stat = try {
         std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(self_bin))?
@@ -386,7 +388,7 @@ pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary ne
     let write_res: Result<u64, CliError> = try {
         let base_written = copy_prefix_into_fd(self_bin, base_len, dst_fd)?
         cursor = base_written
-        let known = all_known_tools()
+        let known = suite_tools()
         for t in known {
             let cand = std.path.join(bin_dir, t.name)
             let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(cand))? }

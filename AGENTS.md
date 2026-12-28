@@ -30,4 +30,6 @@ Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and 
 ## Repo-Specific Notes (`bloodtools`)
 - Contains two standalone Blood packages: `cli/` (`bloodtools` multi-call hub) and `sitegen/` (pure-Blood static site generator for `docs/index.html` and `docs/docs/index.html`).
 - After editing `sitegen/`, rebuild both pages (`cd sitegen && blood build --release -o sitegen && ./sitegen build --out ../docs`) and verify `/` and `/docs/` pass `bview check --viewports desktop,iphone15 --a11y --json` with `0` bugs.
+- `install.sh` and `docs/install.sh` must stay identical. Run `sh tests/install.sh` (offline) after editing them. `bpython` needs `stdlib/` beside its binary: keep the `import json` check in the installer and in `bloodtools doctor`, and keep `bpython` out of `bloodtools pack`.
+- The sticky header is taller on phones. Keep `scroll-margin-top` in `sitegen/styles.blood` above the real header height (`112px` on `/`, `152px` on `/docs/` at 390 px wide).
 - Never touch `logo/` or `LICENSE`. Stay 100% public-repo safe: zero personal local paths, private IPs, client names, or secrets.

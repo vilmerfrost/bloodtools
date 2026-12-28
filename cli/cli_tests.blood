@@ -181,3 +181,46 @@ test "pack_verify_unpack_and_tamper_detection" {
         let _rm = try { std.sys.Fs.remove_tree(root)? }
     }
 }
+
+priv fn write_fake_tool(path: str, script: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(script))?
+    let fd = std.sys.Fs.open(path, .ReadWrite)?
+    let mode_res: Result<(), std.sys.IoError> = try { std.sys.set_file_mode(fd, 0o755u32)? }
+    std.sys.Fs.close(move fd)?
+    mode_res?
+}
+
+/// A bpython without `stdlib/` answers `--version` but cannot import anything.
+test "doctor_fails_bpython_that_cannot_import_and_pack_leaves_it_out" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bloodtools-doctor-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let hub = tmp.join("bloodtools")?
+        let bpython = tmp.join("bpython")?
+        write_fake_tool(hub, "#!/bin/sh\necho hub\n")?
+        write_fake_tool(tmp.join("bsynth")?, "#!/bin/sh\necho bsynth 1\n")?
+
+        for works in [false, true] {
+            let import_rc = if works { "0" } else { "1" }
+            write_fake_tool(bpython, "#!/bin/sh\ncase \"$$*\" in *import*) exit ${import_rc} ;; esac\necho Python 3.12\n")?
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("PATH", tmp.path())
+                let rep = run_doctor(hub, tmp.path())?
+                let seen = false
+                for t in rep.tools {
+                    if t.name == "bpython" {
+                        seen = true
+                        assert(t.ok == works)
+                        assert(t.detail.starts_with("Python 3.12"))
+                        assert(t.detail.contains("stdlib/") == !works)
+                    }
+                }
+                assert(seen)
+            }
+        }
+
+        let packed = pack_bundle(hub, tmp.path(), tmp.join("bundle")?)?
+        assert(packed.entries.len() == 1u64)
+        assert(packed.entries[0].name == "bsynth")
+    }
+}

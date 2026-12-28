@@ -127,6 +127,21 @@ priv fn probe_command(program: str, args: Vec<str>) -> (bool, str) needs { std.s
     (ok, detail)
 }
 
+/// Health of an installed tool. `bpython --version` works even without `stdlib/` beside the
+/// executable, so for bpython a real import has to succeed as well.
+priv fn probe_tool(name: str, exec_path: str) -> (bool, str) needs { std.sys.Process } {
+    let (ok_v, det_v) = probe_command(exec_path, ["--version"])
+    let (ok, det) = if ok_v { (true, det_v) } else { probe_command(exec_path, ["--help"]) }
+    if !ok || name != "bpython" {
+        return (ok, det)
+    }
+    let (imports, _) = probe_command(exec_path, ["-I", "-c", "import json"])
+    if imports {
+        return (true, det)
+    }
+    (false, "${det}, but 'import json' fails: needs stdlib/ beside the bpython binary (reinstall with --with-bpython)")
+}
+
 priv fn is_dir_on_path(dir: str) -> bool needs { std.sys.Env, std.sys.Fs } {
     if dir.is_empty() {
         return false
@@ -271,12 +286,7 @@ pub fn run_doctor(
         } else {
             info.path.clone()
         }
-        let (ok_v, det_v) = probe_command(exec_path, ["--version"])
-        let (ok, det) = if ok_v {
-            (true, det_v)
-        } else {
-            probe_command(exec_path, ["--help"])
-        }
+        let (ok, det) = probe_tool(t.name, exec_path)
         if ok {
             healthy = healthy + 1u64
         }

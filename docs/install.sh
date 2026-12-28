@@ -28,7 +28,7 @@ Options:
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
   --version TAG       Release tag to install (default: v0.2.0)
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
-  --with-bpython      Include the optional Python runtime (build if missing with Blood + git, unless pinned)
+  --with-bpython      Include the optional Python runtime and its stdlib/ (build if missing with Blood + git, unless pinned)
   --tool NAME         Install only a specific tool (may be repeated)
   --from-source       Build from source using the local Blood 0.0.25+ toolchain
   -h, --help          Show this help message
@@ -229,6 +229,36 @@ check_bpython_headers() {
   fi
 }
 
+# bpython loads its standard library from `stdlib/` beside the real executable.
+install_bpython_stdlib() {
+  _src="$1"
+  _dest="$PREFIX/stdlib"
+  [ -f "$_src/os.py" ] || die "bpython standard library not found at $_src"
+  if [ -e "$_dest" ] || [ -L "$_dest" ]; then
+    # Only replace something that is recognizably a Python standard library.
+    [ -f "$_dest/os.py" ] && [ -d "$_dest/json" ] ||
+      die "$_dest exists and is not a Python standard library. Move it or choose another --prefix"
+  fi
+  rm -rf "$_dest.tmp.$$"
+  cp -R "$_src" "$_dest.tmp.$$"
+  if [ -e "$_dest" ]; then
+    mv "$_dest" "$_dest.old.$$"
+  fi
+  mv "$_dest.tmp.$$" "$_dest"
+  rm -rf "$_dest.old.$$"
+}
+
+# `bpython --version` works without a standard library, so prove that an import does.
+bpython_imports() {
+  "$1" -I -c 'import json' >/dev/null 2>&1
+}
+
+verify_bpython() {
+  bpython_imports "$PREFIX/bpython" ||
+    die "$PREFIX/bpython cannot run 'import json'. Its standard library belongs in $PREFIX/stdlib"
+  say "  [OK] bpython import check passed"
+}
+
 build_tool() (
   _tool="$1"
   _repo_dir="$2/$_tool"
@@ -247,6 +277,9 @@ build_tool() (
     fi
     blood build --release -o "$PREFIX/$_tool.tmp.$$"
   )
+  if [ "$_tool" = bpython ]; then
+    install_bpython_stdlib "$_repo_dir/stdlib"
+  fi
   chmod 0755 "$PREFIX/$_tool.tmp.$$"
   mv -f "$PREFIX/$_tool.tmp.$$" "$PREFIX/$_tool"
   say "    installed $PREFIX/$_tool"
@@ -255,7 +288,6 @@ build_tool() (
 install_from_source() {
   if [ "$WITH_BPYTHON" -eq 1 ]; then
     check_bpython_headers
-    TOOLS="$TOOLS bpython"
   fi
   command -v blood >/dev/null 2>&1 || die "blood toolchain not found on PATH (see https://blood-lang.org)"
   command -v git >/dev/null 2>&1 || die "git not found on PATH"
@@ -290,20 +322,26 @@ install_from_source() {
       ln -sf bloodtools "$PREFIX/$_tool"
     done
   fi
+  if [ "$WITH_BPYTHON" -eq 1 ]; then
+    # Stays a separate binary in every mode: a bundle cannot carry stdlib/.
+    build_tool bpython "$SRC_DIR"
+    BUILT_BPYTHON=1
+    [ "$SINGLE_FILE" -eq 1 ] || _count=$((_count + 1))
+  fi
   INSTALLED_COUNT="$_count"
 }
 
 optional_bpython_missing() {
   # A release pin must never trigger a build from an unpinned checkout.
   if [ -z "$PIN" ] && command -v blood >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
-    say "==> $VERSION has no bundled bpython. Building the optional runtime from source."
+    say "==> $VERSION has no bpython with its standard library. Building the optional runtime from source."
     check_bpython_headers
     mkdir -p "$PREFIX"
     build_tool bpython "$_tmp"
     BUILT_BPYTHON=1
     return
   fi
-  say "Note: $VERSION for $PLATFORM has no bundled bpython. The optional Python runtime was not installed." >&2
+  say "Note: $VERSION for $PLATFORM has no bpython with its standard library. The optional Python runtime was not installed." >&2
   say "To build it with Blood, run install.sh --from-source --with-bpython without a release pin or clone https://github.com/vilmerfrost/bpython." >&2
 }
 
@@ -330,7 +368,11 @@ install_prebuilt() {
 
     if [ "$WITH_BPYTHON" -eq 1 ]; then
       "$PREFIX/bloodtools" verify > "$_tmp/verified" || die "bundle verification failed"
-      if awk '$1 == "[PASS]" && $2 == "bpython" { found=1 } END { exit !found }' "$_tmp/verified"; then
+      # Probe through a temporary link: a bundle without stdlib/ must not replace a working bpython.
+      mkdir "$_tmp/probe"
+      ln -s "$PREFIX/bloodtools" "$_tmp/probe/bpython"
+      if awk '$1 == "[PASS]" && $2 == "bpython" { found=1 } END { exit !found }' "$_tmp/verified" &&
+        bpython_imports "$_tmp/probe/bpython"; then
         TOOLS="$TOOLS bpython"
       else
         optional_bpython_missing
@@ -353,8 +395,10 @@ install_prebuilt() {
     tar -xzf "$_tmp/$_asset" -C "$_tmp/extract"
 
     if [ "$WITH_BPYTHON" -eq 1 ]; then
-      if [ -f "$_tmp/extract/bpython" ]; then
+      if [ -f "$_tmp/extract/bpython" ] && [ -f "$_tmp/extract/stdlib/os.py" ]; then
         TOOLS="$TOOLS bpython"
+        mkdir -p "$PREFIX"
+        install_bpython_stdlib "$_tmp/extract/stdlib"
       else
         optional_bpython_missing
       fi
@@ -405,6 +449,11 @@ else
   say "No prebuilt archive for $PLATFORM; falling back to --from-source..."
   install_from_source
 fi
+
+case " $TOOLS " in
+  *" bpython "*) verify_bpython ;;
+  *) [ "$BUILT_BPYTHON" -eq 0 ] || verify_bpython ;;
+esac
 
 say ""
 if [ "$SINGLE_FILE" -eq 1 ]; then

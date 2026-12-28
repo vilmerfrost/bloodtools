@@ -72,7 +72,7 @@ pub fn all_races() -> Vec<RaceScenario> {
         stock_display: "48.22 s",
         stock_name: "Stock pytest + Python",
         delta_badge: "1,176× faster",
-        memory_note: "13.3 MB peak memory · 0 false passes · 30/30 stress checks",
+        memory_note: "13.3 MB peak memory · 0 false passes · 31/31 stress checks",
         blood_anim_ms: 41u64,
         stock_anim_ms: 48220u64,
         blood_bar_pct: 100u64,
@@ -150,7 +150,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Testing & QA",
         summary: "Runs real Python & Postgres suites via persistent bpython + bpy_pg bridge without CPython, hashes functions for 0 ms skips, shrinks failures 89–97% with --compact, and flags flakes in < 50 ms.",
         stat_primary: "31.7× faster cold DB · 1,957× faster warm",
-        stat_secondary: "13.2 MB memory · 30/30 stress checks passed",
+        stat_secondary: "13.2 MB memory · 31/31 stress checks passed",
         cli: "btest pytest tests/ --pg-pool --jobs 8 --compact",
         repo_url: "https://github.com/vilmerfrost/btest",
     })
@@ -174,7 +174,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Remote & Fleet",
         summary: "Encrypted remote shell that strips 99.9% of noisy logs before sending a byte, routes jobs to idle machines, and switches live terminals from your phone.",
         stat_primary: "39 µs response · 1.04 ms host switch",
-        stat_secondary: "3.9 MB idle memory · 22/22 stress checks passed",
+        stat_secondary: "3.9 MB idle memory · 23/23 stress checks passed",
         cli: "bssh run --group @linux --auto-pick -- cargo test",
         repo_url: "https://github.com/vilmerfrost/bssh",
     })
@@ -198,7 +198,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Code & Context",
         summary: "Instant offline memory for huge codebases — searches 1,000,000+ Linux symbols in 3.19 ms and knows if a feature was reverted or turned off.",
         stat_primary: "3.19 ms across 1M Linux kernel symbols",
-        stat_secondary: "12.2 MB memory · 14/14 stress checks passed",
+        stat_secondary: "12.2 MB memory · 15/15 stress checks passed",
         cli: "bbrain query \"prevent double billing\"",
         repo_url: "https://github.com/vilmerfrost/bbrain",
     })
@@ -210,7 +210,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Code & Context",
         summary: "Cuts AI coding context bloat in 57 microseconds across 5 AI providers — compressing by default even in non-TTY agent shells without losing a single error.",
         stat_primary: "1.28 GB/s · 99.87M tokens saved",
-        stat_secondary: "57 µs per call · 12/12 stress checks passed",
+        stat_secondary: "57 µs per call · 15/15 stress checks passed",
         cli: "bcomp run -- pytest -q",
         repo_url: "https://github.com/vilmerfrost/bcomp",
     })
@@ -234,7 +234,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Remote & Fleet",
         summary: "Tests 8 pull requests together in 47 ms, isolates any bad branch in parallel, and lands or rolls back the whole batch cleanly in one atomic step.",
         stat_primary: "47 ms 8-branch fold · 2.41× faster bisect",
-        stat_secondary: "315 ms atomic land · 6/6 stress checks passed",
+        stat_secondary: "315 ms atomic land · 8/8 stress checks passed",
         cli: "bmerge plan --repo . --base main --jobs 4",
         repo_url: "https://github.com/vilmerfrost/bmerge",
     })

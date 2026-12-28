@@ -137,7 +137,8 @@ pub fn css_nav_and_hero() -> str {
   justify-content: space-between;
   gap: 20px;
   min-height: 64px;
-  padding: 10px 0;
+  padding-top: 10px;
+  padding-bottom: 10px;
 }
 .brand-link {
   display: inline-flex;
@@ -325,7 +326,8 @@ pub fn css_nav_and_hero() -> str {
 }
 
 pub fn css_editorial_bands_and_race() -> str {
-    r##".bs-band {
+    r##".bs-band[id] { scroll-margin-top: 65px; }
+.bs-band {
   padding: 64px 0;
   border-bottom: 1px dashed var(--rule-strong);
 }
@@ -969,7 +971,8 @@ pub fn css_animations_and_responsive() -> str {
 }
 @media (max-width: 720px) {
   .wrap { padding: 0 16px; }
-  .nav-inner { flex-wrap: wrap; row-gap: 8px; padding: 12px 0; }
+  .nav-inner { flex-wrap: wrap; row-gap: 8px; padding-top: 12px; padding-bottom: 12px; }
+  .bs-band[id] { scroll-margin-top: 128px; }
   .nav-links { width: 100%; justify-content: flex-start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--rule); }
   .nav-link { padding: 0 10px; font-size: 12px; }
   .hero-band { padding: 40px 0 38px; }
@@ -981,6 +984,10 @@ pub fn css_animations_and_responsive() -> str {
   .tool-row { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 22px 0; }
   .tool-icon-bare { justify-content: flex-start; }
   .tool-cli-code { max-width: 220px; }
+}
+@media (max-width: 380px) {
+  .nav-links { gap: 2px; }
+  .nav-link { padding: 0 6px; }
 }
 "##
 }
@@ -1244,7 +1251,11 @@ pub fn css_docs_layout() -> str {
   border-color: var(--crimson);
   color: var(--crimson-bright);
 }
-.docs-content {
+"##
+}
+
+pub fn css_docs_content() -> str {
+    r##".docs-content {
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1453,8 +1464,10 @@ pub fn css_docs_layout() -> str {
   .docs-side-link { border-left: 1px solid var(--rule); border: 1px solid var(--rule); background: var(--surface); }
   .laws-grid { grid-template-columns: minmax(0, 1fr); }
   .traps-grid { grid-template-columns: minmax(0, 1fr); }
+  .doc-section, .tool-ref-card { scroll-margin-top: 118px; }
 }
 @media (max-width: 720px) {
+  .doc-section, .tool-ref-card { scroll-margin-top: 168px; }
   .docs-hero { padding: 36px 0 32px; }
   .tool-ref-card { padding: 16px; }
   .law-card { padding: 16px; }
@@ -1506,6 +1519,7 @@ pub fn docs_stylesheet() -> str {
     let b = std.bytes.Bytes.with_capacity(26000u64)
     b.push_str(full_stylesheet())
     b.push_str(css_docs_layout())
+    b.push_str(css_docs_content())
     b.push_str(css_docs_fit())
     std.text.from_utf8_lossy(b.view_of())
 }

@@ -97,15 +97,18 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
     let std_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
     let single_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     let src_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source"
+    let py_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --with-bpython"
     let cli_cmds = "bloodtools doctor            # verify PATH, binaries, blood, chrome, docker\nbloodtools list --json       # machine-readable status for all installed tools\nbloodtools pack --bin-dir ./dist --out ./bloodtools\nbloodtools verify --file ./bloodtools\nbloodtools unpack --prefix ~/.local/bin --symlinks"
     h.push_str("<section class=\"doc-section\" id=\"install\">\n")
     h.push_str("<div class=\"rail-num\">01 / INSTALL &amp; QUICKSTART</div>\n")
     h.push_str("<h2 class=\"doc-h2\">Zero-dependency <mark class=\"stamp\">prebuilt</mark> install</h2>\n")
     h.push_str("<p class=\"doc-p\">Prebuilt, SHA-256 verified release binaries for all 9 prebuilt tools (<code>v0.2.0</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> in under two seconds with zero Blood compiler and zero <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>\n")
-    h.push_str("<p class=\"doc-p\">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds. If the optional runtime is absent, unpinned installs with Blood and Git build it from source. On macOS, run <code>brew install openssl xz</code> first.</p>\n")
+    h.push_str("<p class=\"doc-p\">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds.</p>\n")
+    h.push_str("<p class=\"doc-p\">Add <code>--with-bpython</code> for the optional Python runtime. It installs <code>bpython</code> with its <code>stdlib/</code> beside it and checks that <code>import json</code> works. If the release has no complete runtime, unpinned installs with Blood and Git build it from source. On macOS, run <code>brew install openssl xz</code> first.</p>\n")
     push_code_box(mut h, "Standard Install (macOS arm64 & Linux x86_64)", std_install, "standard install command")
     push_code_box(mut h, "Single-File BLDTLS01 Bundle (E2B Sandboxes, Containers & Air-Gapped VPS)", single_install, "single-file install command")
     push_code_box(mut h, "Build From Source (Requires Blood 0.0.25+ & git)", src_install, "source install command")
+    push_code_box(mut h, "Add the Optional Python Runtime", py_install, "bpython install command")
     h.push_str("<h3 class=\"doc-h3\">Unified Hub CLI (doctor, list, pack, unpack, verify)</h3>\n")
     h.push_str("<p class=\"doc-p\">The pure-Blood <code>bloodtools</code> hub binary manages bundle verification, symlinks, environment health checks, and MCP configuration snippets.</p>\n")
     push_code_box(mut h, "bloodtools Hub Commands", cli_cmds, "bloodtools hub commands")
@@ -176,8 +179,8 @@ priv fn push_docs_traps_section(mut h: std.bytes.Bytes) {
     let traps = all_traps()
     h.push_str("<section class=\"doc-section\" id=\"traps\">\n")
     h.push_str("<div class=\"rail-num\">05 / WRONG → RIGHT TRAPS</div>\n")
-    h.push_str("<h2 class=\"doc-h2\">Eight Blood 0.0.25 <mark class=\"stamp\">traps</mark> fixed fast</h2>\n")
-    h.push_str("<p class=\"doc-p\">The exact syntax, compiler, symlink, pipe, and report mistakes agents hit most often — paired side-by-side with the verified fix. Run <code>blood show &lt;symbol&gt;</code> any time you need an exact stdlib signature.</p>\n")
+    h.push_str("<h2 class=\"doc-h2\">Thirteen Blood 0.0.25 <mark class=\"stamp\">traps</mark> fixed fast</h2>\n")
+    h.push_str("<p class=\"doc-p\">The exact syntax, compiler, ownership, subprocess, and report mistakes agents hit most often — paired side-by-side with the verified fix. Run <code>blood show &lt;symbol&gt;</code> any time you need an exact stdlib signature.</p>\n")
     h.push_str("<div class=\"traps-grid\">\n")
     for tr in traps {
         h.push_str("<article class=\"trap-card\" data-filterable=\"true\">\n")
