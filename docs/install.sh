@@ -8,6 +8,7 @@ ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bc
 PREFIX="${PREFIX:-$HOME/.local/bin}"
 SRC_DIR="${SRC_DIR:-$HOME/.local/share/bloodtools}"
 VERSION="${BLOODTOOLS_VERSION:-$DEFAULT_VERSION}"
+RELEASE_ROOT=""
 UNINSTALL=0
 SINGLE_FILE=0
 FROM_SOURCE=0
@@ -30,6 +31,7 @@ Options:
   --list-tools        Print the 16 release CLI names
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
   --version TAG       Release tag to install (default: v0.5.1)
+  --base-url URL      HTTPS release mirror or file:/// fixture (requires a pin)
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
   --with-bpython      Include the optional Python runtime and its stdlib/ (build if missing with Blood + git, unless pinned)
   --tool NAME         Install only a specific tool (may be repeated)
@@ -88,6 +90,15 @@ while [ "$#" -gt 0 ]; do
     --with-bpython)
       WITH_BPYTHON=1
       shift
+      ;;
+    --base-url)
+      [ "$#" -ge 2 ] || die "--base-url requires a releases root"
+      case "$2" in
+        *'?'*|*'#'*) die "invalid releases root" ;;
+        https://?*|file:///?*) RELEASE_ROOT="${2%/}" ;;
+        *) die "expected https:// or file:/// releases root" ;;
+      esac
+      shift 2
       ;;
     --sha256)
       [ "$#" -ge 2 ] || die "--sha256 requires 64 hex digits"
@@ -154,6 +165,10 @@ if [ "$PIN_SET" = x ]; then
   [ "$FROM_SOURCE" -eq 0 ] || die "--sha256 only verifies prebuilt releases, remove --from-source"
 fi
 
+if [ -n "$RELEASE_ROOT" ] && [ -z "$PIN" ]; then
+  die "--base-url requires --sha256 or BLOODTOOLS_SHA256"
+fi
+
 case "$PREFIX" in
   /*) ;;
   *) PREFIX="$PWD/$PREFIX" ;;
@@ -199,6 +214,9 @@ has_prebuilt() {
 download_file() {
   _url="$1"
   _dest="$2"
+  case "$_url" in
+    file:///*) cp "${_url#file://}" "$_dest"; return ;;
+  esac
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL "$_url" -o "$_dest"
   elif command -v wget >/dev/null 2>&1; then
@@ -409,7 +427,7 @@ optional_bpython_missing() {
 }
 
 install_prebuilt() {
-  _base_url="https://github.com/$REPO/releases/download/$VERSION"
+  _base_url="${RELEASE_ROOT:-https://github.com/$REPO/releases}/download/$VERSION"
   _tmp="$(mktemp -d "${TMPDIR:-/tmp}/bloodtools-install.XXXXXX")"
   trap 'rm -rf "$_tmp"' EXIT INT TERM
 

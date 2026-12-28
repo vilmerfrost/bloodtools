@@ -61,6 +61,14 @@ mkdir -p "$tmp/tools/stdlib/json"
 touch "$tmp/tools/stdlib/os.py" "$tmp/tools/stdlib/json/__init__.py"
 printf '#!/bin/sh\necho hub\n' > "$tmp/tools/bloodtools"
 tar -czf "$ASSET" -C "$tmp/tools" bloodtools $tools bpython stdlib
+mkdir -p "$tmp/releases/download/v0.5.1"
+for platform in darwin-arm64 linux-x86_64; do
+  cp "$ASSET" "$tmp/releases/download/v0.5.1/bloodtools-v0.5.1-$platform.tar.gz"
+done
+if sh install.sh --base-url "file://$tmp/releases" --prefix "$tmp/mirror" > "$tmp/log" 2>&1; then exit 1; fi
+grep -q 'requires --sha256' "$tmp/log"
+sh install.sh --base-url "file://$tmp/releases/" --sha256 "$(digest)" --prefix "$tmp/mirror" > /dev/null
+test -x "$tmp/mirror/bloodtools"
 BLOODTOOLS_SHA256=$(digest) sh install.sh --prefix "$tmp/archive" --with-bpython > "$tmp/log"
 test "$("$tmp/archive/bpython")" = runtime
 test -f "$tmp/archive/stdlib/json/__init__.py"

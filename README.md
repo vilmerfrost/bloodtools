@@ -138,6 +138,8 @@ sh install.sh --from-source --with-bpython --prefix "$HOME/.local/bin"
 
 Run `sh install.sh --uninstall --prefix DIR` to remove the unchanged binaries and links listed in `DIR/.bloodtools-install`. This leaves modified files, optional `bpython`, its standard library and caches in place. Run `sh tests/install.sh` for offline checks.
 
+For a pinned prebuilt install, add `--base-url URL` to use an HTTPS release mirror or a `file:///absolute/path` fixture. Put the asset under `download/vX.Y.Z/` at that root. The installer requires `--sha256` or `BLOODTOOLS_SHA256` with this option.
+
 ### Update all 16 commands
 
 The native updater ships with `v0.5.1`. If you have an older hub, run the installer once to get the updater.
