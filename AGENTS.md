@@ -9,16 +9,17 @@ Before writing or editing Blood code, run:
 Never guess Rust, Zig, or Go syntax.
 
 ## Engineering Skill & Field Guide
-Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.25` laws (204k+ tracked Blood LOC across the 9 suite tools + hub; 436k+ including `bpython`) and shipping gate.
+Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.25` laws (435k+ tracked Blood LOC with `bpython`; 204k+ without `bpython`) and shipping gate.
 
 ## Blood `0.0.25` Hard Laws
-- Keep new or edited functions `<= 450` lines (`<= 350` lines in `sitegen/`) with minimal `needs` (legacy functions and `src/gen/` exempt; mechanically enforced in `btest`'s torture suite; prevents cold `--release` OOM).
+- Keep new or edited functions `<= 450` lines (`<= 350` lines in `sitegen/`) with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files; prevents cold `--release` OOM).
 - Keep `provide { std.sys.Host }` strictly in `main.blood` and `test` blocks — never inside exported library functions.
 - Run `blood check && blood lint && blood test` (`0` lint findings) in every modified Blood package (`cli/` and `sitegen/`).
 
 ## Dogfood Local `bloodtools` (Already on `PATH`)
-- `bbrain index --db /tmp/bloodtools.bbrain.db --repo . --json` then `bbrain query --db /tmp/bloodtools.bbrain.db "<symbol or concept>" --json` for `< 5 ms` navigation
-- `bcomp run --boundary tool-result -- blood test` to compress verbose test/build logs without dropping failures
+- `bbrain index --db /tmp/bloodtools.bbrain.db --repo . --json` then `bbrain query --db /tmp/bloodtools.bbrain.db "<symbol or concept>" --json` for `< 5 ms` navigation (`bbrain` expands `~/` via `$HOME` and auto-creates parent dirs)
+- `bcomp run -- blood test` to compress verbose test/build logs without dropping failures (compresses by default even in non-TTY agent shells; `--raw`/`--verbatim` for raw; `--boundary tool-result` still supported)
+- `bcomp pack --repo . --task "<short task>" --json` (supports `.blood`, `.c`, `.h`, `.cpp`, `.vue`, `.bicep`, etc.)
 - `bsynth scan --repo . --json` for `< 100 ms` race/lock/crash hazard checks before commit
 - `bdiff-live claim-check --files <paths> --repo . --json` when checking parallel worktrees
 - `bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json` (and `/docs/`) for visual + WCAG 2.1 A11y audits

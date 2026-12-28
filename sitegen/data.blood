@@ -148,10 +148,10 @@ pub fn all_tools() -> Vec<ToolCard> {
         name: "btest",
         category: "testing",
         category_label: "Testing & QA",
-        summary: "Runs real Python and Postgres test suites without booting Python, shares a 2.9 KB instant cloud cache, and catches crash bugs automatically.",
+        summary: "Runs real Python & Postgres suites via persistent bpython + bpy_pg bridge without CPython, hashes functions for 0 ms skips, shrinks failures 89–97% with --compact, and flags flakes in < 50 ms.",
         stat_primary: "31.7× faster cold DB · 1,957× faster warm",
-        stat_secondary: "13.2 MB memory · 27/27 stress checks passed",
-        cli: "btest pytest tests/ --pg-pool",
+        stat_secondary: "13.2 MB memory · 30/30 stress checks passed",
+        cli: "btest pytest tests/ --pg-pool --jobs 8 --compact",
         repo_url: "https://github.com/vilmerfrost/btest",
     })
     out.push(ToolCard {
@@ -208,10 +208,10 @@ pub fn all_tools() -> Vec<ToolCard> {
         name: "bcomp",
         category: "context",
         category_label: "Code & Context",
-        summary: "Cuts AI coding context bloat in 57 microseconds across 5 AI providers, shrinking noisy build logs and huge file reads without losing a single error.",
+        summary: "Cuts AI coding context bloat in 57 microseconds across 5 AI providers — compressing by default even in non-TTY agent shells without losing a single error.",
         stat_primary: "1.28 GB/s · 99.87M tokens saved",
         stat_secondary: "57 µs per call · 12/12 stress checks passed",
-        cli: "bcomp run --boundary tool-result -- pytest -q",
+        cli: "bcomp run -- pytest -q",
         repo_url: "https://github.com/vilmerfrost/bcomp",
     })
     out.push(ToolCard {

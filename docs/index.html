@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>bloodtools — Developer &amp; Agent Tools at Native Speed</title>
-<meta name="description" content="Nine tiny native tools written in Blood 0.0.25. Zero runtime freezes, single-digit MB memory, instant startup — built for humans and AI coding agents.">
+<meta name="description" content="Nine tiny native tools written in Blood 0.0.25. Zero runtime freezes, 2–34 MB memory in published benchmarks, instant startup — built for humans and AI coding agents.">
 <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1019,7 +1019,7 @@ a:focus-visible, button:focus-visible {
 </div>
 <div class="hero-specs">
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Prebuilt &lt; 2 s install</span>
-<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Single-digit MB memory</span>
+<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>2–34 MB in benchmarks</span>
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>1-file BLDTLS01 bundle</span>
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Runs 100% offline</span>
 </div>
@@ -1097,7 +1097,7 @@ a:focus-visible, button:focus-visible {
 <aside class="bs-rail">
 <div class="rail-num">02 / THE SUITE</div>
 <h2 class="rail-title">Nine native <mark class="stamp">tools</mark></h2>
-<p class="rail-note">Standalone binaries that compile in 0.2 seconds, run offline in single-digit megabytes, and turn off cleanly with one env flag.</p>
+<p class="rail-note">Standalone binaries that compile in seconds, run offline in 2–34 MB in published benchmarks, and turn off cleanly with one env flag.</p>
 <div class="filter-stack" role="tablist" aria-label="Filter tools by category">
 <button class="filter-btn" type="button" role="tab" aria-selected="true" data-cat="all"><span>All tools</span><span class="num">09</span></button>
 <button class="filter-btn" type="button" role="tab" aria-selected="false" data-cat="testing"><span>Testing &amp; QA</span><span class="num">02</span></button>
@@ -1114,9 +1114,9 @@ a:focus-visible, button:focus-visible {
 </svg></div>
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">01</span><h3 class="tool-name">btest</h3><span class="tool-cat-tag">Testing &amp; QA</span></div><span class="tool-stat-hi num">31.7× faster cold DB · 1,957× faster warm</span></div>
-<p class="tool-desc">Runs real Python and Postgres test suites without booting Python, shares a 2.9 KB instant cloud cache, and catches crash bugs automatically.</p>
-<div class="tool-meta-line num">13.2 MB memory · 27/27 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">btest pytest tests/ --pg-pool</code><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --pg-pool" aria-label="Copy btest command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest on GitHub">github.com/vilmerfrost/btest →</a></div>
+<p class="tool-desc">Runs real Python &amp; Postgres suites via persistent bpython + bpy_pg bridge without CPython, hashes functions for 0 ms skips, shrinks failures 89–97% with --compact, and flags flakes in &lt; 50 ms.</p>
+<div class="tool-meta-line num">13.2 MB memory · 30/30 stress checks passed</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">btest pytest tests/ --pg-pool --jobs 8 --compact</code><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --pg-pool --jobs 8 --compact" aria-label="Copy btest command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest on GitHub">github.com/vilmerfrost/btest →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="testing">
@@ -1198,9 +1198,9 @@ a:focus-visible, button:focus-visible {
 </svg></div>
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">06</span><h3 class="tool-name">bcomp</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">1.28 GB/s · 99.87M tokens saved</span></div>
-<p class="tool-desc">Cuts AI coding context bloat in 57 microseconds across 5 AI providers, shrinking noisy build logs and huge file reads without losing a single error.</p>
+<p class="tool-desc">Cuts AI coding context bloat in 57 microseconds across 5 AI providers — compressing by default even in non-TTY agent shells without losing a single error.</p>
 <div class="tool-meta-line num">57 µs per call · 12/12 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bcomp run --boundary tool-result -- pytest -q</code><button class="btn-copy-inline" type="button" data-copy="bcomp run --boundary tool-result -- pytest -q" aria-label="Copy bcomp command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bcomp" target="_blank" rel="noopener noreferrer" aria-label="Open bcomp on GitHub">github.com/vilmerfrost/bcomp →</a></div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bcomp run -- pytest -q</code><button class="btn-copy-inline" type="button" data-copy="bcomp run -- pytest -q" aria-label="Copy bcomp command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bcomp" target="_blank" rel="noopener noreferrer" aria-label="Open bcomp on GitHub">github.com/vilmerfrost/bcomp →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="context">
@@ -1268,7 +1268,7 @@ a:focus-visible, button:focus-visible {
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>1.9 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>3.5 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="docs/">Docs</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>

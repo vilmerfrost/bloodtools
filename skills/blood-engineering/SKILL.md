@@ -1,6 +1,6 @@
 ---
 name: blood-engineering
-description: Build, optimize, test, and ship production Blood 0.0.25 systems tools and libraries using hard-won lessons from 204k+ tracked Blood LOC across the 9 suite tools + hub (436k+ including bpython). Always starts with `blood guide`.
+description: Build, optimize, test, and ship production Blood 0.0.25 systems tools and libraries using hard-won lessons from 435k+ tracked Blood LOC with bpython (204k+ without bpython) across the 10-tool suite + hub. Always starts with `blood guide`.
 ---
 
 # Blood Engineering Skill (Blood 0.0.25)
@@ -44,10 +44,10 @@ Quick reminders straight from `blood guide`:
 
 ---
 
-## Hard-Won Blood `0.0.25` Engineering Laws (204k+ Tracked Blood LOC Across the 9 Suite Tools + Hub; 436k+ Including `bpython`)
+## Hard-Won Blood `0.0.25` Engineering Laws (435k+ Tracked Blood LOC with `bpython`; 204k+ Without `bpython`)
 
 ### 1. Compiler OOM Guard (`<= 450` Lines & Minimal `needs`)
-- **Keep new or edited functions `<= 450` lines with minimal `needs`** (legacy functions and `src/gen/` exempt; mechanically enforced in `btest`'s torture suite) and **trim unused `needs { ... }` effect rows**.
+- **Keep new or edited functions `<= 450` lines with minimal `needs`** (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files) and **trim unused `needs { ... }` effect rows**.
 - Giant `800+` line dispatchers/handlers with wide effect sets cause Blood `0.0.25` cold `--release` builds to spike past **`40 GiB` RSS** (`41.7 GiB` observed in production).
 - Splitting monolithic dispatchers into focused sub-functions with narrow `needs` drops cold release builds to **`< 3 GiB` RSS (`2.90 GiB`) and `< 30 s`**.
 - Spot oversized/complex functions with `blood map --hotspots` and inspect signatures with `blood map --sig` (both run inside a Blood package).
@@ -65,34 +65,40 @@ Quick reminders straight from `blood guide`:
 
 ### 4. Agent-First Tool Design
 - **Machine-readable & low-token by default:** Support `--json` for structured consumers and `--compact` (or compact default receipts) for failure/summary output so AI agents do not drown in 40k-token dumps.
-- **Honest exit codes & per-tool kill switches:** `0` pass, `1` failure, `2` usage error. Kill switches vary by tool — do not assume a suite-wide exit `78`:
-  - Exit `78`: `bview` (`BVIEW_OFF=1`, except `--version`/`doctor`) and `bssh` (`BSSH_OFF=1` on `exec`/`up`).
-  - Other tools: `btest` (`BTEST_OFF=1` falls back to `python3` in `run`; `pytest`/`selftests` exit `0`), `bsynth` (`BSYNTH_OFF=1`), `bdiff-live` (`BDIFF_OFF=1`, NOT `BDIFF_LIVE_OFF`), and `bmerge` (`BMERGE_OFF=1`) exit `0`; `bcomp` (`BCOMP_OFF=1`) passes through the wrapped command exit code; `broute` (`BROUTE_OFF=1`) returns `disabled: true`; `bbrain` (`BBRAIN_OFF=1`) disables MCP only; `bpython` has no kill switch.
+- **Honest exit codes & exact per-tool kill switches:** `0` pass, `1` failure, `2` usage error (`bcomp`: `1`; `bbrain` DB errors exit `2`; `bmerge apply` exits `1` when refused on moved base, `2` on invalid/non-landable receipt). Kill switches vary by tool — do not assume a suite-wide exit `78`:
+  - `BVIEW_OFF=1`: exits `78` (`--version` and `doctor` still run)
+  - `BSSH_OFF=1`: `exec`, `up`, `run`, `ping` exit `78`; `status` and `doctor` still run
+  - `BTEST_OFF=1`: `run` falls back to `python3`; `pytest` and `selftests` exit `0`
+  - `BSYNTH_OFF=1`: `pr-check`, `nightwatch`, MCP only (does NOT stop `scan`)
+  - `BDIFF_OFF=1` (NOT `BDIFF_LIVE_OFF`): `claim-check` (empty stdout), MCP only (does NOT stop `scan`)
+  - `BMERGE_OFF=1`: `apply`, `rollback` only (does NOT stop `plan`/`bisect`)
+  - `BROUTE_OFF=1`: `pick`, MCP only (does NOT stop `spin-check`/`quota`)
+  - `BCOMP_OFF=1`: passes through wrapped command exit code; `BBRAIN_OFF=1`: MCP only; `bpython`: no kill switch.
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
 - **Self-contained HTML reports (`< 950 KB`):** Embed compressed WebP data URIs inline rather than relative local image paths (sandboxed viewers enforce a `1 MB` ceiling and block relative file paths), and set `flex-shrink: 0` on zoomed/lightbox images so high-DPI screenshots never squash.
 
 ### 5. Dogfooding Loop — All 10 `bloodtools` Binaries (On `PATH`)
 Actively use the installed native `bloodtools` binaries while developing Blood & polyglot repos:
-- **`bbrain`** — `< 5 ms` offline symbol & commit radar (use before grepping big repos):
+- **`bbrain`** — `< 5 ms` offline symbol & commit radar (use before grepping big repos; expands leading `~/` via `$HOME` natively and auto-creates parent directories):
   ```sh
   bbrain index --db /tmp/repo.bbrain.db --repo . --json
   bbrain query --db /tmp/repo.bbrain.db "<symbol or concept>" --json
   ```
-- **`bcomp`** — `57 µs` output compressor & minimal task context packer (zero dropped errors; auto mode only compresses when stdout is a TTY, so agents and pipes MUST pass `--boundary tool-result`):
+- **`bcomp`** — `57 µs` output compressor & minimal task context packer (zero dropped errors; `bcomp run -- <cmd>` compresses by default even in non-TTY agent shells — use `--raw` / `--verbatim` for raw output, `--boundary tool-result` still supported; `bcomp pack` supports `.c`/`.h`/`.cpp`/`.vue`/`.bicep` alongside Blood/Python/TS/Rust/Go):
   ```sh
-  bcomp run --boundary tool-result -- blood test
+  bcomp run -- blood test
   bcomp pack --repo . --task "<short task>" --json
   ```
-- **`btest`** — zero-subprocess Python, `pytest`, Postgres Wire v3 (`--pg-pool`), Blood package (`btest run --blood-pkg`), AOT, `--chaos`, and `--compact` runner:
+- **`btest`** — zero-subprocess Python, `pytest`, Stage 7B persistent `bpython` worker pool + pure-Blood `bpy_pg` bridge (`--pg-pool`, `--pg-tx-rollback`), Blood package (`btest run --blood-pkg`), function-level cache (`fn_hash`), AOT, `--chaos`, `--strict-blood` / `--no-fallback`, `--flake-check` / `--flake-strict` radar, and `--compact` (`-89%` to `-97%` tokens) runner (`30/30` torture):
   ```sh
   btest pytest tests/ --pg-pool --jobs 8 --compact
-  btest run --blood-pkg .
+  btest run --blood-pkg . --flake-check
   ```
-- **`bsynth`** — `< 100 ms` static + chaos prover for race, lock, TOCTOU, and crash hazards:
+- **`bsynth`** — `< 100 ms` static + chaos prover for race, lock, TOCTOU, and crash hazards (`bsynth scan` exits `1` on any hazard including `HIGH`):
   ```sh
   bsynth scan --repo . --json
   ```
-- **`bdiff-live`** — `0.12 ms` real-time collision check across parallel worktrees:
+- **`bdiff-live`** — real-time collision check across parallel worktrees (`~20 ms` live with `--repo`; `0.12 ms` cached `--alerts-dir` path):
   ```sh
   bdiff-live claim-check --files src/foo.blood --repo . --json
   ```
@@ -138,8 +144,8 @@ Every change to a Blood package must clear this full pipeline before commit/push
 
 1. **Typecheck:** `blood check`
 2. **Lint (zero findings):** `blood lint` (`0` warnings/errors)
-3. **Unit tests:** `blood test` (or `bcomp run --boundary tool-result -- blood test` — `--boundary tool-result` is required when stdout is not a TTY)
-4. **Adversarial torture suite:** run the repo's `<tool> torture-check --all` *(where available — `broute` and `bloodtools` use `blood test` + E2E checks)* (plus mechanical `max_fn <= 500` line check in `btest`'s torture suite)
+3. **Unit tests:** `blood test` (or `bcomp run -- blood test`; compresses by default even in non-TTY agent shells, `--raw`/`--verbatim` for raw output, `--boundary tool-result` still supported)
+4. **Adversarial torture suite:** run the repo's `<tool> torture-check --all` *(where available — `broute` and `bloodtools` use `blood test` + E2E checks)* (only `btest`'s torture suite checks function length mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files)
 5. **Real-repo / workload stress test:** verify latency, correctness, and zero leaked processes on real targets
 6. **Cold release build check:** time `blood build --release` and confirm peak RSS (`< 3 GiB`) and build wall time (`< 30 s`)
 7. **Public-repo zero-PII hygiene check:** confirm zero personal local paths (`/Users/...`, `/home/...`), zero private IPs, zero private client names, zero tokens/keys, and never modify `logo/` or `LICENSE`.

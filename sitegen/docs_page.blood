@@ -5,7 +5,7 @@ priv fn push_docs_head(mut h: std.bytes.Bytes) {
     h.push_str("<meta charset=\"utf-8\">\n")
     h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
     h.push_str("<title>bloodtools Docs — Install, AI Agent Recipes, Blood 0.0.25 Field Guide &amp; Tool Reference</title>\n")
-    h.push_str("<meta name=\"description\" content=\"Official documentation for bloodtools: 1-line install (9 prebuilt tools + optional bpython), AI coding agent setup, the 204k+ LOC Blood 0.0.25 Field Guide (436k+ with bpython), and reference directory.\">\n")
+    h.push_str("<meta name=\"description\" content=\"Official documentation for bloodtools: 1-line install (all 9 prebuilt tools + optional bpython), AI coding agent setup, the 435k+ LOC Blood 0.0.25 Field Guide (204k+ without bpython), and reference directory.\">\n")
     h.push_str("<link rel=\"icon\" type=\"image/svg+xml\" href=\"../assets/mark.svg\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n")
@@ -43,7 +43,7 @@ priv fn push_docs_hero(mut h: std.bytes.Bytes) {
     h.push_str("<p class=\"docs-rule1-text\">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>\n")
     h.push_str("</div>\n")
     h.push_str("<div class=\"hero-specs docs-hero-specs\">\n")
-    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 204k+ tracked Blood LOC (436k+ incl. bpython)</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 435k+ tracked Blood LOC with bpython (204k+ without)</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 9 prebuilt tools (v0.1.0) + optional bpython</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Prebuilt macOS arm64 + Linux x86_64</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Press <code>/</code> to filter docs</span>\n")
@@ -109,15 +109,15 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
 }
 
 priv fn push_docs_agents_section(mut h: std.bytes.Bytes) {
-    let snippet = "## Rule #1 — Always Run `blood guide` First\nRun `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`,\nand `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.\n\n## Blood 0.0.25 Hard Laws\n- Keep new or edited functions <= 450 lines with minimal `needs` (legacy functions and `src/gen/` exempt; mechanically enforced in `btest`'s torture suite).\n- Keep `provide { std.sys.Host }` in `main.blood` and tests only.\n- Run `blood check && blood lint && blood test` (0 lint findings) after edits.\n\n## Dogfood Local bloodtools\n- `bbrain query --db /tmp/repo.bbrain.db \"<concept>\" --json` (< 5 ms lookup)\n- `bcomp run --boundary tool-result -- blood test` (shrink verbose output, 0 dropped errors)\n- `bsynth scan --repo . --json` (< 100 ms race/lock/crash scan)\n- `bdiff-live claim-check --files <paths> --repo . --json` (worktree guard)\n- `bview check <url> --viewports desktop,iphone15 --a11y --json` (headless QA)"
-    let recipes = "# 1. Index & query repo symbols/history in < 5 ms (offline)\nbbrain index --db /tmp/repo.bbrain.db --repo . --json\nbbrain query --db /tmp/repo.bbrain.db \"dispatch handler\" --json\n\n# 2. Compress verbose test/build logs without dropping failures (pass --boundary tool-result for pipes/agents)\nbcomp run --boundary tool-result -- blood test\n\n# 3. Catch lock, race, and crash hazards before commit\nbsynth scan --repo . --json\n\n# 4. Run zero-subprocess Python/Postgres tests & parallel worktree guards\nbtest pytest tests/ --pg-pool --json\nbdiff-live claim-check --files src/main.blood --repo . --json\n\n# 5. Headless visual + WCAG 2.1 A11y QA + stdio MCP server config\nbview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json\nbloodtools mcp-config all"
+    let snippet = "## Rule #1 — Always Run `blood guide` First\nRun `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`,\nand `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.\n\n## Blood 0.0.25 Hard Laws\n- Keep new or edited functions <= 450 lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at <= 500 lines for `fn`/`pub fn` in its own top-level files).\n- Keep `provide { std.sys.Host }` in `main.blood` and tests only.\n- Run `blood check && blood lint && blood test` (0 lint findings) after edits.\n\n## Dogfood Local bloodtools\n- `bbrain index --db /tmp/repo.bbrain.db --repo . --json` (run first; expands ~/ via $$HOME & auto-creates parent dirs)\n- `bbrain query --db /tmp/repo.bbrain.db \"<concept>\" --json` (< 5 ms lookup)\n- `bcomp run -- blood test` (compresses by default even in non-TTY shells; `--raw`/`--verbatim` for raw; `--boundary tool-result` still supported)\n- `bsynth scan --repo . --json` (< 100 ms race/lock/crash scan)\n- `bdiff-live claim-check --files <paths> --repo . --json` (worktree guard)\n- `bview check <url> --viewports desktop,iphone15 --a11y --json` (headless QA)"
+    let recipes = "# 1. Index & query repo symbols/history in < 5 ms (offline; ~/ expands via $$HOME)\nbbrain index --db /tmp/repo.bbrain.db --repo . --json\nbbrain query --db /tmp/repo.bbrain.db \"dispatch handler\" --json\n\n# 2. Compress verbose test/build logs without dropping failures (compresses by default even in non-TTY shells; --raw/--verbatim for raw)\nbcomp run -- blood test\nbcomp pack --repo . --task \"fix parser\" --json\n\n# 3. Catch lock, race, and crash hazards before commit\nbsynth scan --repo . --json\n\n# 4. Run zero-subprocess Python/Postgres tests & parallel worktree guards\nbtest pytest tests/ --pg-pool --jobs 8 --compact\nbdiff-live claim-check --files src/main.blood --repo . --json\n\n# 5. Headless visual + WCAG 2.1 A11y QA + stdio MCP server config\nbview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json\nbloodtools mcp-config all"
     h.push_str("<section class=\"doc-section\" id=\"agents\">\n")
     h.push_str("<div class=\"rail-num\">02 / AI CODING AGENTS</div>\n")
     h.push_str("<h2 class=\"doc-h2\">Using bloodtools with <mark class=\"stamp\">AI agents</mark></h2>\n")
     h.push_str("<p class=\"doc-p\">Drop this starter block into your repository's <code>AGENTS.md</code> and <code>CLAUDE.md</code>. Keep <code>blood guide</code> as Rule #1 so agents always check exact Blood 0.0.25 signatures instead of guessing Rust or Zig syntax.</p>\n")
     push_code_box(mut h, "Drop-In AGENTS.md / CLAUDE.md Snippet", snippet, "AGENTS.md snippet")
     h.push_str("<h3 class=\"doc-h3\">Everyday Dogfooding &amp; MCP Recipes</h3>\n")
-    h.push_str("<p class=\"doc-p\">Seven tools ship native newline-delimited JSON-RPC stdio MCP servers (<code>bview mcp</code>, <code>bbrain mcp</code>, <code>bsynth mcp</code>, <code>bcomp mcp</code>, <code>bdiff-live mcp</code>, <code>bssh mcp</code>, and <code>broute mcp</code> exposing <code>broute_pick</code>, <code>broute_spin_check</code>, <code>broute_quota</code>). Run <code>bloodtools mcp-config all</code> to emit ready-to-paste client JSON — for browser QA, <code>bview mcp</code> replaces heavy Playwright stacks with a 2.91 MB invisible Chrome pool.</p>\n")
+    h.push_str("<p class=\"doc-p\">Seven tools ship native newline-delimited JSON-RPC stdio MCP servers (<code>bview mcp</code>, <code>bbrain mcp --db PATH</code>, <code>bsynth mcp</code>, <code>bcomp mcp</code>, <code>bdiff-live mcp</code>, <code>bssh mcp</code>, and <code>broute mcp</code> exposing <code>broute_pick</code>, <code>broute_spin_check</code>, <code>broute_quota</code>). Run <code>bloodtools mcp-config all</code> to emit ready-to-paste client JSON — for browser QA, <code>bview mcp</code> replaces heavy Playwright stacks with a 2.91 MB invisible Chrome pool.</p>\n")
     push_code_box(mut h, "Agent Dogfooding Workflow", recipes, "agent dogfooding workflow")
     h.push_str("</section>\n")
 }
@@ -125,9 +125,9 @@ priv fn push_docs_agents_section(mut h: std.bytes.Bytes) {
 priv fn push_docs_field_guide_section(mut h: std.bytes.Bytes) {
     let laws = all_field_laws()
     h.push_str("<section class=\"doc-section\" id=\"field-guide\">\n")
-    h.push_str("<div class=\"rail-num\">03 / 204K+ LOC BLOOD 0.0.25 FIELD GUIDE</div>\n")
+    h.push_str("<div class=\"rail-num\">03 / 435K+ LOC BLOOD 0.0.25 FIELD GUIDE</div>\n")
     h.push_str("<h2 class=\"doc-h2\">Six production <mark class=\"stamp\">laws</mark></h2>\n")
-    h.push_str("<p class=\"doc-p\">Distilled from 204k+ tracked Blood LOC across the 9 suite tools + hub (436k+ including <code>bpython</code>), benchmarked on <code>torvalds/linux</code>, <code>microsoft/vscode</code>, and <code>python/cpython</code> on macOS <code>arm64</code> and Linux <code>x86_64</code>.</p>\n")
+    h.push_str("<p class=\"doc-p\">Distilled from 435k+ tracked Blood LOC with <code>bpython</code> (204k+ without <code>bpython</code>), benchmarked on <code>torvalds/linux</code>, <code>microsoft/vscode</code>, and <code>python/cpython</code> on macOS <code>arm64</code> and Linux <code>x86_64</code>.</p>\n")
     h.push_str("<div class=\"laws-grid\">\n")
     for law in laws {
         h.push_str("<article class=\"law-card\">\n")
@@ -167,7 +167,7 @@ priv fn push_docs_tools_section(mut h: std.bytes.Bytes) {
     h.push_str("<section class=\"doc-section\" id=\"tools\">\n")
     h.push_str("<div class=\"rail-num\">05 / TOOL REFERENCE DIRECTORY</div>\n")
     h.push_str("<h2 class=\"doc-h2\">All <mark class=\"stamp\">10 tools</mark> at a glance</h2>\n")
-    h.push_str("<p class=\"doc-p\">Every tool compiles standalone in Blood 0.0.25, runs offline in single-digit megabytes, and exposes predictable exit codes plus structured <code>--json</code> output. Filter by category below or jump from the sidebar.</p>\n")
+    h.push_str("<p class=\"doc-p\">Every tool compiles standalone in Blood 0.0.25, runs offline in 2–34 MB in published benchmarks, and exposes predictable exit codes plus structured <code>--json</code> output. Filter by category below or jump from the sidebar.</p>\n")
     h.push_str("<div class=\"race-tabs docs-cat-tabs\" role=\"tablist\" aria-label=\"Filter tools by category\">\n")
     h.push_str("<button class=\"race-tab\" type=\"button\" data-cat=\"all\" aria-selected=\"true\">All (10)</button>\n")
     h.push_str("<button class=\"race-tab\" type=\"button\" data-cat=\"Testing &amp; QA\" aria-selected=\"false\">Testing &amp; QA</button>\n")

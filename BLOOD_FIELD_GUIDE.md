@@ -3,7 +3,7 @@
 > **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
 > Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>`, `blood map --sig` (signatures), and `blood map --hotspots` (oversized/complex functions) from inside a Blood package. Never guess Rust, Zig, or Go syntax.
 
-This field guide distills engineering lessons from building **204k+ tracked Blood LOC across the 9 suite tools + hub (436k+ including `bpython`)** across **10 standalone systems tools** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite (`btest`, `bview`, `bssh`, `bsynth`, `bbrain`, `bcomp`, `bdiff-live`, `bmerge`, `broute`, and `bpython`), benchmarked against public multi-million-line repositories including `torvalds/linux`, `microsoft/vscode`, and `python/cpython` on both macOS `arm64` and Linux `x86_64`.
+This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** across **10 standalone systems tools** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite (`btest`, `bview`, `bssh`, `bsynth`, `bbrain`, `bcomp`, `bdiff-live`, `bmerge`, `broute`, and `bpython`), benchmarked against public multi-million-line repositories including `torvalds/linux`, `microsoft/vscode`, and `python/cpython` on both macOS `arm64` and Linux `x86_64`.
 
 ---
 
@@ -30,8 +30,8 @@ Make `blood guide` the very first line of every `AGENTS.md`, `CLAUDE.md`, and sk
 The single highest-leverage compiler lesson from scaling Blood `0.0.25` past 200k LOC:
 
 - **Monolithic dispatchers blow up cold release RAM.** An `800+` line function carrying a wide `needs { ... }` effect row caused a cold `blood build --release` to spike to **`41.7 GiB` peak RSS** and risk OOM on laptops and CI runners.
-- **Splitting fixes it dramatically.** Keep new or edited functions `<= 450` lines with minimal `needs` (legacy functions and `src/gen/` exempt; mechanically enforced in `btest`'s torture suite). Breaking large command dispatchers, parsers, and HTML/protocol builders into focused sub-functions cut the exact same binary's cold release build down to **`2.90 GiB` peak RSS and `< 30 s`** — a **14.4x memory reduction** with zero behavioral change.
-- **Monitor & enforce it.** Spot oversized/complex functions with `blood map --hotspots` (inside a Blood package; use `blood map --sig` strictly for signatures), and enforce `max_fn_lines <= 500` mechanically in `btest`'s torture suite so regressions are caught immediately, never weeks later on a release runner.
+- **Splitting fixes it dramatically.** Keep new or edited functions `<= 450` lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files). Breaking large command dispatchers, parsers, and HTML/protocol builders into focused sub-functions cut the exact same binary's cold release build down to **`2.90 GiB` peak RSS and `< 30 s`** — a **14.4x memory reduction** with zero behavioral change.
+- **Monitor & enforce it.** Spot oversized/complex functions with `blood map --hotspots` (inside a Blood package; use `blood map --sig` strictly for signatures). In `btest`, torture check `#27` mechanically enforces `<= 500` lines for `fn`/`pub fn` in its own top-level files so regressions are caught immediately, never weeks later on a release runner.
 
 ---
 
@@ -98,7 +98,7 @@ Prebuilt distribution is what makes native Blood tools adoptable in `< 2 s` with
 
 - **Per-platform release binaries:** Build release binaries natively on macOS `arm64` and Linux `x86_64` (using `blood build --release -o <name>`), publish SHA-256 checksums, and let `install.sh` verify every download before placing it in `~/.local/bin`.
 - **Single-file multi-call bundle (`BLDTLS01`):** For ephemeral cloud sandboxes (E2B, containers, air-gapped VPS hosts), `bloodtools pack` bundles all suite binaries into one self-verifying executable. Symlinks dispatch each tool name, extracting on first use to `${XDG_CACHE_HOME:-$HOME/.cache}/bloodtools/<sha12>/<tool>` with SHA-256 verification.
-- **Zero-dependency runtime:** Static linking + thin OS shims keep idle RSS in single-digit megabytes (`2.9–13.2 MB`) and startup in microseconds.
+- **Minimal runtime footprint & dynamic linking:** On macOS, the **9 prebuilt tools link only `libSystem`** (truly zero-dependency), whereas optional **`bpython` links Homebrew `openssl` and `xz`**. Across published benchmarks, tools run offline in **`2–34 MB`** RAM with microsecond startup.
 
 ---
 
@@ -106,13 +106,19 @@ Prebuilt distribution is what makes native Blood tools adoptable in `< 2 s` with
 
 When 10+ AI coding agents run concurrently against a large repository, traditional developer tools fail in predictable ways: multi-second Python/Node cold starts, 40k-token stdout dumps, focus-stealing browser windows, and orphaned child processes. Every tool in `bloodtools` follows five agent-first rules:
 
-1. **Structured & compact outputs:** Always offer `--json` for programmatic callers and compact default/summary output (`--compact`) that preserves every failure line while stripping noise (e.g. `bcomp` cuts `99.87M` raw tokens at `56.9 µs` with `0` dropped errors; `bview` shrinks DOM/page maps by `98.8%–99.5%`).
-2. **Predictable exit codes & per-tool kill switches:** `0` = success, `1` = runtime/check failure, `2` = CLI usage error. Kill switches vary by tool (do not assume suite-wide exit `78`):
-   - Exit `78`: `bview` (`BVIEW_OFF=1`, except `--version`/`doctor`) and `bssh` (`BSSH_OFF=1` on `exec`/`up`).
-   - Other tools: `btest` (`BTEST_OFF=1` falls back to `python3` in `run`; `pytest`/`selftests` exit `0`), `bsynth` (`BSYNTH_OFF=1`), `bdiff-live` (`BDIFF_OFF=1`, NOT `BDIFF_LIVE_OFF`), and `bmerge` (`BMERGE_OFF=1`) exit `0`; `bcomp` (`BCOMP_OFF=1`) passes through the wrapped command exit code; `broute` (`BROUTE_OFF=1`) returns `disabled: true`; `bbrain` (`BBRAIN_OFF=1`) disables MCP only; `bpython` has no kill switch.
+1. **Structured & compact outputs:** Always offer `--json` for programmatic callers and compact default/summary output (`--compact`) that preserves every failure line while stripping noise (e.g. `bcomp run -- <cmd>` now compresses by default even in non-TTY agent shells with `--raw` / `--verbatim` for raw output and `--boundary tool-result` still supported, cutting `99.87M` raw tokens at `56.9 µs` with `0` dropped errors; `bcomp pack` supports `.c`/`.h`/`.cpp`/`.vue`/`.bicep`; `btest --compact` shrinks failures by `89%–97%`; `bview` shrinks DOM/page maps by `98.8%–99.5%`; `bbrain` natively expands leading `~/` via `$HOME` and auto-creates parent directories).
+2. **Predictable exit codes & exact per-tool kill switches:** `0` = success, `1` = runtime/check failure, `2` = CLI usage error (`bcomp`: `1`; `bbrain` DB errors exit `2`; `bmerge apply` exits `1` when refused on a moved base and `2` on an invalid/non-landable receipt). Kill switches vary by tool — do not assume suite-wide exit `78`:
+   - `BVIEW_OFF=1`: exits `78` (`--version` and `doctor` still run)
+   - `BSSH_OFF=1`: `exec`, `up`, `run`, `ping` exit `78`; `status` and `doctor` still run
+   - `BTEST_OFF=1`: `run` falls back to `python3`; `pytest` and `selftests` exit `0`
+   - `BSYNTH_OFF=1`: `pr-check`, `nightwatch`, MCP only (does NOT stop `scan`)
+   - `BDIFF_OFF=1` (NOT `BDIFF_LIVE_OFF`): `claim-check` (empty stdout), MCP only (does NOT stop `scan`)
+   - `BMERGE_OFF=1`: `apply`, `rollback` only (does NOT stop `plan`/`bisect`)
+   - `BROUTE_OFF=1`: `pick`, MCP only (does NOT stop `spin-check`/`quota`)
+   - `BCOMP_OFF=1`: passes through wrapped command exit code; `BBRAIN_OFF=1`: MCP only; `bpython`: no kill switch.
 3. **Zero leaked daemons or browsers:** Track spawned PIDs, tear down sessions deterministically, and expose `doctor --cleanup` / `down`.
 4. **Portable `< 950 KB` HTML reports:** Agent chat UIs and sandbox viewers often cap HTML previews at `1 MB` and block relative local file paths. Inline screenshots as compressed WebP data URIs, keep total HTML under `950 KB`, and apply `flex-shrink: 0` on zoomed images so lightbox previews remain crisp at 300% zoom.
-5. **Thin stdio MCP servers:** Seven tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp`, `bbrain mcp`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`).
+5. **Thin stdio MCP servers:** Seven tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp`, `bbrain mcp --db PATH`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`).
 
 ---
 
@@ -127,7 +133,7 @@ All measurements taken on Blood `0.0.25` release builds (`arm64` macOS & `x86_64
 | Multi-language crash/race static scan | `microsoft/vscode` (`3.15M` LOC, `10,086` files) | `bsynth` | **`566–624 ms`** · **`26.8–33.2 MB`** RAM · **`2.41M`** chaos timelines/s |
 | C/Python race & crash scan | `python/cpython` (`408k` LOC) | `bsynth` | **`202 ms`** · **`16.8 MB`** RAM |
 | Full CPython 3.12 stdlib execution | `python/cpython` (`313` unmodified `Lib/test/` suites) | `bpython` | **`22,670`** passing cases (**`311/313`** 100% OK) · **`1.31x`** faster startup |
-| Multi-worktree collision scan | `155` active worktrees (`272k` files) | `bdiff-live` | **`4.56 s`** full scan · **`0.12 ms`** `claim-check` · **`12.0 MB`** RAM |
+| Multi-worktree collision scan | `155` active worktrees (`272k` files) | `bdiff-live` | **`4.56 s`** full scan · **`0.12 ms`** cached `claim-check` (`~20 ms` live `--repo`) · **`12.0 MB`** RAM |
 | Multi-provider agent log compression | `8.46 GB` (`238,739` tool calls) | `bcomp` | **`1.28 GB/s`** · **`56.9 µs`**/call · **`99.87M`** tokens saved |
 | 50-VU live HTTP load + headless QA | Local web server + headless Chrome pool | `bview` | **`34,492 req/s`** (`1.03 ms` p50) · **`2.91 MB`** idle daemon RSS |
 | Encrypted remote shell + log filter | Mac `arm64` <-> Linux `x86_64` | `bssh` | **`39 µs`** RTT · **`3.91 MB`** idle RAM · **`99.92%`** remote log reduction |
@@ -143,9 +149,9 @@ Before committing or cutting a release of any Blood `0.0.25` tool:
 ```sh
 blood check                           # zero type/effect errors
 blood lint                            # 0 warnings/findings
-bcomp run --boundary tool-result -- blood test  # all unit tests passing (--boundary tool-result required when stdout is not a TTY)
-bsynth scan --repo . --json           # 0 critical race/lock/crash hazards
-./<tool> torture-check --all --json   # adversarial torture suite passing
+bcomp run -- blood test               # compresses by default even in non-TTY shells (--raw/--verbatim for raw; --boundary tool-result still supported)
+bsynth scan --repo . --json           # exits 1 on any hazard (including HIGH); triage findings cleanly (or use bsynth pr-check --fail-on critical)
+./<tool> torture-check --all --json   # adversarial torture suite passing (where available)
 blood build --release -o <tool>       # verify < 30 s & < 3 GiB cold RSS
 ```
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>bloodtools Docs — Install, AI Agent Recipes, Blood 0.0.25 Field Guide &amp; Tool Reference</title>
-<meta name="description" content="Official documentation for bloodtools: 1-line install (9 prebuilt tools + optional bpython), AI coding agent setup, the 204k+ LOC Blood 0.0.25 Field Guide (436k+ with bpython), and reference directory.">
+<meta name="description" content="Official documentation for bloodtools: 1-line install (all 9 prebuilt tools + optional bpython), AI coding agent setup, the 435k+ LOC Blood 0.0.25 Field Guide (204k+ without bpython), and reference directory.">
 <link rel="icon" type="image/svg+xml" href="../assets/mark.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1489,7 +1489,7 @@ a:focus-visible, button:focus-visible {
 <p class="docs-rule1-text">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>
 </div>
 <div class="hero-specs docs-hero-specs">
-<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 204k+ tracked Blood LOC (436k+ incl. bpython)</span>
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 435k+ tracked Blood LOC with bpython (204k+ without)</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> 9 prebuilt tools (v0.1.0) + optional bpython</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Prebuilt macOS arm64 + Linux x86_64</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Press <code>/</code> to filter docs</span>
@@ -1578,13 +1578,14 @@ Run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`,
 and `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.
 
 ## Blood 0.0.25 Hard Laws
-- Keep new or edited functions &lt;= 450 lines with minimal `needs` (legacy functions and `src/gen/` exempt; mechanically enforced in `btest`'s torture suite).
+- Keep new or edited functions &lt;= 450 lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at &lt;= 500 lines for `fn`/`pub fn` in its own top-level files).
 - Keep `provide { std.sys.Host }` in `main.blood` and tests only.
 - Run `blood check &amp;&amp; blood lint &amp;&amp; blood test` (0 lint findings) after edits.
 
 ## Dogfood Local bloodtools
+- `bbrain index --db /tmp/repo.bbrain.db --repo . --json` (run first; expands ~/ via $HOME &amp; auto-creates parent dirs)
 - `bbrain query --db /tmp/repo.bbrain.db &quot;&lt;concept&gt;&quot; --json` (&lt; 5 ms lookup)
-- `bcomp run --boundary tool-result -- blood test` (shrink verbose output, 0 dropped errors)
+- `bcomp run -- blood test` (compresses by default even in non-TTY shells; `--raw`/`--verbatim` for raw; `--boundary tool-result` still supported)
 - `bsynth scan --repo . --json` (&lt; 100 ms race/lock/crash scan)
 - `bdiff-live claim-check --files &lt;paths&gt; --repo . --json` (worktree guard)
 - `bview check &lt;url&gt; --viewports desktop,iphone15 --a11y --json` (headless QA)" aria-label="Copy AGENTS.md snippet">Copy</button></div>
@@ -1593,49 +1594,52 @@ Run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`,
 and `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.
 
 ## Blood 0.0.25 Hard Laws
-- Keep new or edited functions &lt;= 450 lines with minimal `needs` (legacy functions and `src/gen/` exempt; mechanically enforced in `btest`'s torture suite).
+- Keep new or edited functions &lt;= 450 lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at &lt;= 500 lines for `fn`/`pub fn` in its own top-level files).
 - Keep `provide { std.sys.Host }` in `main.blood` and tests only.
 - Run `blood check &amp;&amp; blood lint &amp;&amp; blood test` (0 lint findings) after edits.
 
 ## Dogfood Local bloodtools
+- `bbrain index --db /tmp/repo.bbrain.db --repo . --json` (run first; expands ~/ via $HOME &amp; auto-creates parent dirs)
 - `bbrain query --db /tmp/repo.bbrain.db &quot;&lt;concept&gt;&quot; --json` (&lt; 5 ms lookup)
-- `bcomp run --boundary tool-result -- blood test` (shrink verbose output, 0 dropped errors)
+- `bcomp run -- blood test` (compresses by default even in non-TTY shells; `--raw`/`--verbatim` for raw; `--boundary tool-result` still supported)
 - `bsynth scan --repo . --json` (&lt; 100 ms race/lock/crash scan)
 - `bdiff-live claim-check --files &lt;paths&gt; --repo . --json` (worktree guard)
 - `bview check &lt;url&gt; --viewports desktop,iphone15 --a11y --json` (headless QA)</code></pre>
 </div>
 <h3 class="doc-h3">Everyday Dogfooding &amp; MCP Recipes</h3>
-<p class="doc-p">Seven tools ship native newline-delimited JSON-RPC stdio MCP servers (<code>bview mcp</code>, <code>bbrain mcp</code>, <code>bsynth mcp</code>, <code>bcomp mcp</code>, <code>bdiff-live mcp</code>, <code>bssh mcp</code>, and <code>broute mcp</code> exposing <code>broute_pick</code>, <code>broute_spin_check</code>, <code>broute_quota</code>). Run <code>bloodtools mcp-config all</code> to emit ready-to-paste client JSON — for browser QA, <code>bview mcp</code> replaces heavy Playwright stacks with a 2.91 MB invisible Chrome pool.</p>
+<p class="doc-p">Seven tools ship native newline-delimited JSON-RPC stdio MCP servers (<code>bview mcp</code>, <code>bbrain mcp --db PATH</code>, <code>bsynth mcp</code>, <code>bcomp mcp</code>, <code>bdiff-live mcp</code>, <code>bssh mcp</code>, and <code>broute mcp</code> exposing <code>broute_pick</code>, <code>broute_spin_check</code>, <code>broute_quota</code>). Run <code>bloodtools mcp-config all</code> to emit ready-to-paste client JSON — for browser QA, <code>bview mcp</code> replaces heavy Playwright stacks with a 2.91 MB invisible Chrome pool.</p>
 <div class="doc-code-block">
-<div class="doc-code-head"><span class="doc-code-label">Agent Dogfooding Workflow</span><button class="btn-copy-inline" type="button" data-copy="# 1. Index &amp; query repo symbols/history in &lt; 5 ms (offline)
+<div class="doc-code-head"><span class="doc-code-label">Agent Dogfooding Workflow</span><button class="btn-copy-inline" type="button" data-copy="# 1. Index &amp; query repo symbols/history in &lt; 5 ms (offline; ~/ expands via $HOME)
 bbrain index --db /tmp/repo.bbrain.db --repo . --json
 bbrain query --db /tmp/repo.bbrain.db &quot;dispatch handler&quot; --json
 
-# 2. Compress verbose test/build logs without dropping failures (pass --boundary tool-result for pipes/agents)
-bcomp run --boundary tool-result -- blood test
+# 2. Compress verbose test/build logs without dropping failures (compresses by default even in non-TTY shells; --raw/--verbatim for raw)
+bcomp run -- blood test
+bcomp pack --repo . --task &quot;fix parser&quot; --json
 
 # 3. Catch lock, race, and crash hazards before commit
 bsynth scan --repo . --json
 
 # 4. Run zero-subprocess Python/Postgres tests &amp; parallel worktree guards
-btest pytest tests/ --pg-pool --json
+btest pytest tests/ --pg-pool --jobs 8 --compact
 bdiff-live claim-check --files src/main.blood --repo . --json
 
 # 5. Headless visual + WCAG 2.1 A11y QA + stdio MCP server config
 bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json
 bloodtools mcp-config all" aria-label="Copy agent dogfooding workflow">Copy</button></div>
-<pre class="doc-pre"><code># 1. Index &amp; query repo symbols/history in &lt; 5 ms (offline)
+<pre class="doc-pre"><code># 1. Index &amp; query repo symbols/history in &lt; 5 ms (offline; ~/ expands via $HOME)
 bbrain index --db /tmp/repo.bbrain.db --repo . --json
 bbrain query --db /tmp/repo.bbrain.db &quot;dispatch handler&quot; --json
 
-# 2. Compress verbose test/build logs without dropping failures (pass --boundary tool-result for pipes/agents)
-bcomp run --boundary tool-result -- blood test
+# 2. Compress verbose test/build logs without dropping failures (compresses by default even in non-TTY shells; --raw/--verbatim for raw)
+bcomp run -- blood test
+bcomp pack --repo . --task &quot;fix parser&quot; --json
 
 # 3. Catch lock, race, and crash hazards before commit
 bsynth scan --repo . --json
 
 # 4. Run zero-subprocess Python/Postgres tests &amp; parallel worktree guards
-btest pytest tests/ --pg-pool --json
+btest pytest tests/ --pg-pool --jobs 8 --compact
 bdiff-live claim-check --files src/main.blood --repo . --json
 
 # 5. Headless visual + WCAG 2.1 A11y QA + stdio MCP server config
@@ -1644,9 +1648,9 @@ bloodtools mcp-config all</code></pre>
 </div>
 </section>
 <section class="doc-section" id="field-guide">
-<div class="rail-num">03 / 204K+ LOC BLOOD 0.0.25 FIELD GUIDE</div>
+<div class="rail-num">03 / 435K+ LOC BLOOD 0.0.25 FIELD GUIDE</div>
 <h2 class="doc-h2">Six production <mark class="stamp">laws</mark></h2>
-<p class="doc-p">Distilled from 204k+ tracked Blood LOC across the 9 suite tools + hub (436k+ including <code>bpython</code>), benchmarked on <code>torvalds/linux</code>, <code>microsoft/vscode</code>, and <code>python/cpython</code> on macOS <code>arm64</code> and Linux <code>x86_64</code>.</p>
+<p class="doc-p">Distilled from 435k+ tracked Blood LOC with <code>bpython</code> (204k+ without <code>bpython</code>), benchmarked on <code>torvalds/linux</code>, <code>microsoft/vscode</code>, and <code>python/cpython</code> on macOS <code>arm64</code> and Linux <code>x86_64</code>.</p>
 <div class="laws-grid">
 <article class="law-card">
 <div class="law-top"><span class="law-num num">LAW 01 · ALWAYS FIRST</span><span class="law-metric num">16 live topics</span></div>
@@ -1657,7 +1661,7 @@ bloodtools mcp-config all</code></pre>
 <article class="law-card">
 <div class="law-top"><span class="law-num num">LAW 02 · COMPILER OOM GUARD</span><span class="law-metric num">41.7 GiB -&gt; 2.90 GiB</span></div>
 <h3 class="law-title">Keep new/edited functions &lt;= 450 lines &amp; trim needs</h3>
-<p class="law-body">Giant 800+ line dispatchers with broad needs { ... } effect rows spike Blood 0.0.25 cold --release RAM past 40 GiB. Keep new or edited functions &lt;= 450 lines with minimal needs (legacy functions and src/gen/ exempt; mechanically enforced in btest's torture suite) to drop cold builds to 2.90 GiB and &lt; 30 s. Spot hotspots with blood map --hotspots.</p>
+<p class="law-body">Giant 800+ line dispatchers with broad needs { ... } effect rows spike Blood 0.0.25 cold --release RAM past 40 GiB. Keep new or edited functions &lt;= 450 lines with minimal needs (convention; only btest's torture suite checks it mechanically, at &lt;= 500 lines for fn/pub fn in its own top-level files) to drop cold builds to 2.90 GiB and &lt; 30 s. Spot hotspots with blood map --hotspots.</p>
 <pre class="law-code"><code>blood map --hotspots &amp;&amp; blood build --release -o ./tool</code></pre>
 </article>
 <article class="law-card">
@@ -1681,7 +1685,7 @@ bloodtools mcp-config all</code></pre>
 <article class="law-card">
 <div class="law-top"><span class="law-num num">LAW 06 · AGENT-FIRST CLI</span><span class="law-metric num">-98.8% tokens</span></div>
 <h3 class="law-title">--json, --compact, honest exits &amp; &lt; 950 KB WebP reports</h3>
-<p class="law-body">Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Kill switches vary by tool: bview (except --version/doctor) and bssh (exec/up) exit 78; btest falls back or exits 0; bsynth/bdiff-live (BDIFF_OFF=1)/bmerge exit 0; bcomp passes through; broute returns disabled: true; bbrain disables MCP only; bpython has none. Keep HTML reports &lt; 950 KB with inline WebP and flex-shrink: 0.</p>
+<p class="law-body">Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back in run, exits 0 in pytest/selftests; BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 claim-check (empty stdout)/MCP only; BMERGE_OFF=1 apply/rollback only; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports &lt; 950 KB with inline WebP and flex-shrink: 0.</p>
 <pre class="law-code"><code>bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json</code></pre>
 </article>
 </div>
@@ -1789,7 +1793,7 @@ macos: Link { libs: [&quot;panel&quot;, &quot;ncurses&quot;] }</code></pre></div
 <section class="doc-section" id="tools">
 <div class="rail-num">05 / TOOL REFERENCE DIRECTORY</div>
 <h2 class="doc-h2">All <mark class="stamp">10 tools</mark> at a glance</h2>
-<p class="doc-p">Every tool compiles standalone in Blood 0.0.25, runs offline in single-digit megabytes, and exposes predictable exit codes plus structured <code>--json</code> output. Filter by category below or jump from the sidebar.</p>
+<p class="doc-p">Every tool compiles standalone in Blood 0.0.25, runs offline in 2–34 MB in published benchmarks, and exposes predictable exit codes plus structured <code>--json</code> output. Filter by category below or jump from the sidebar.</p>
 <div class="race-tabs docs-cat-tabs" role="tablist" aria-label="Filter tools by category">
 <button class="race-tab" type="button" data-cat="all" aria-selected="true">All (10)</button>
 <button class="race-tab" type="button" data-cat="Testing &amp; QA" aria-selected="false">Testing &amp; QA</button>
@@ -1804,18 +1808,18 @@ macos: Link { libs: [&quot;panel&quot;, &quot;ncurses&quot;] }</code></pre></div
 <div class="tool-title-group"><span class="tool-idx num">01</span><h3 class="tool-ref-name">btest</h3><span class="tool-cat-tag">Testing &amp; QA</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest repository on GitHub">github.com/vilmerfrost/btest →</a>
 </div>
-<p class="tool-ref-summary">Zero-subprocess Python, pytest, Postgres Wire v3, selftests, and E2B cloud test runner with portable 2.9 KB warm cache, AOT compilation, and deterministic --chaos replay.</p>
+<p class="tool-ref-summary">Zero-subprocess Python, pytest, Stage 7B persistent bpython worker + pure-Blood bpy_pg bridge, selftests, and E2B cloud runner (30/30 torture) with function-level fn_hash cache, --compact (-89% to -97% tokens), --flake-check radar, --strict-blood, AOT, and --chaos replay.</p>
 <div class="doc-code-block doc-code-compact">
-<div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --pg-pool --jobs 8
-btest watch --repo .
-btest run --repo . --chaos" aria-label="Copy btest commands">Copy</button></div>
-<pre class="doc-pre"><code>btest pytest tests/ --pg-pool --jobs 8
-btest watch --repo .
-btest run --repo . --chaos</code></pre>
+<div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --pg-pool --jobs 8 --compact
+btest run --repo . --flake-check --strict-blood
+btest watch --repo . --once --json" aria-label="Copy btest commands">Copy</button></div>
+<pre class="doc-pre"><code>btest pytest tests/ --pg-pool --jobs 8 --compact
+btest run --repo . --flake-check --strict-blood
+btest watch --repo . --once --json</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--pg-pool, --jobs N, --chaos, --cache-dir DIR, cache pack|unpack|merge, --compact, --json</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1 falls back to python3 in run (pytest/selftests exit 0) · --json receipts</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict, --pg-pool, --pg-tx-rollback, --pg-template-name, --pg-init-sql, --chaos, --json</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1: run falls back to python3; pytest and selftests exit 0 (never 78) · --json receipts</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bview" data-filterable="true" data-tool-cat="Testing &amp; QA">
@@ -1823,7 +1827,7 @@ btest run --repo . --chaos</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">02</span><h3 class="tool-ref-name">bview</h3><span class="tool-cat-tag">Testing &amp; QA</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bview" target="_blank" rel="noopener noreferrer" aria-label="Open bview repository on GitHub">github.com/vilmerfrost/bview →</a>
 </div>
-<p class="tool-ref-summary">Invisible 10-agent headless Chrome CDP pool, -98.8% compact DOM maps, geometry + WCAG 2.1 A11y bug hunter, 34k req/s safe load tester, blind 1Password login, and &lt; 950 KB WebP HTML reports.</p>
+<p class="tool-ref-summary">Invisible 10-agent headless Chrome CDP pool, -98.8% compact DOM maps, geometry + WCAG 2.1 A11y bug hunter, 34,492 req/s safe load tester, blind 1Password login, and &lt; 950 KB WebP HTML reports.</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json
 bview audit --from-repo . --base-url http://127.0.0.1:8787 --html-report out.html" aria-label="Copy bview commands">Copy</button></div>
@@ -1832,7 +1836,7 @@ bview audit --from-repo . --base-url http://127.0.0.1:8787 --html-report out.htm
 </div>
 <div class="tool-ref-meta">
 <div><span class="meta-key">FLAGS:</span> <span class="meta-val">--viewports, --a11y, --annotate, --html-report, --portable-html, doctor --cleanup, mcp</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 clean · 1 bugs/failure · 78 BVIEW_OFF=1 (except --version/doctor) · --json &amp; stdio MCP (bview mcp)</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 clean · 1 bugs/failure · 2 usage · BVIEW_OFF=1 exits 78 (--version and doctor still run) · --json &amp; stdio MCP (bview mcp)</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bssh" data-filterable="true" data-tool-cat="Remote &amp; Fleet">
@@ -1849,7 +1853,7 @@ bssh run --group @linux --auto-pick --filter --cwd &lt;repo&gt; -- sh -c 'export
 </div>
 <div class="tool-ref-meta">
 <div><span class="meta-key">FLAGS:</span> <span class="meta-val">--cwd PATH (before --), --group, --auto-pick, --filter, --sync LOCAL:REMOTE, --fallback-ssh, --json, mcp</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Mirrors remote exit code · 78 BSSH_OFF=1 (exec/up) · --json telemetry &amp; stdio MCP</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Mirrors remote exit code · 2 usage · BSSH_OFF=1: exec/up/run/ping exit 78 (status and doctor still run) · --json telemetry &amp; stdio MCP</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bsynth" data-filterable="true" data-tool-cat="Bug Hunting">
@@ -1866,7 +1870,7 @@ bsynth pr-check --repo . --prove --sarif</code></pre>
 </div>
 <div class="tool-ref-meta">
 <div><span class="meta-key">FLAGS:</span> <span class="meta-val">--prove, --sarif, --fail-on critical|high|none (pr-check), --include-dirty, --json, mcp</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">scan exits 1 on any hazard (pr-check supports --fail-on) · BSYNTH_OFF=1 exits 0 · --json / SARIF 2.1.0 · 40 µs MCP</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">scan exits 1 on any hazard including HIGH (pr-check supports --fail-on) · 2 usage · BSYNTH_OFF=1: pr-check/nightwatch/MCP only (does NOT stop scan) · --json / SARIF 2.1.0 · 40 µs MCP</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bbrain" data-filterable="true" data-tool-cat="Code &amp; Context">
@@ -1874,7 +1878,7 @@ bsynth pr-check --repo . --prove --sarif</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">05</span><h3 class="tool-ref-name">bbrain</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bbrain" target="_blank" rel="noopener noreferrer" aria-label="Open bbrain repository on GitHub">github.com/vilmerfrost/bbrain →</a>
 </div>
-<p class="tool-ref-summary">Offline &lt; 5 ms local agent memory and symbol/commit radar (1M+ Linux kernel items in 3.19 ms, 12.2 MB RAM) tracking shipped, reverted, and flag-gated history.</p>
+<p class="tool-ref-summary">Offline &lt; 5 ms local agent memory and symbol/commit radar (1M+ Linux kernel items in 3.19 ms, 12.2 MB RAM) tracking shipped, reverted, and flag-gated history; expands leading ~/ via $HOME and auto-creates parent dirs.</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bbrain index --db /tmp/repo.bbrain.db --repo . --json
 bbrain query --db /tmp/repo.bbrain.db &quot;auth middleware&quot; --json" aria-label="Copy bbrain commands">Copy</button></div>
@@ -1882,8 +1886,8 @@ bbrain query --db /tmp/repo.bbrain.db &quot;auth middleware&quot; --json" aria-l
 bbrain query --db /tmp/repo.bbrain.db &quot;auth middleware&quot; --json</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--db PATH, --repo PATH, --repo-filter, --max N, --budget-lines N, --json, mcp</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 ok · 1 error · BBRAIN_OFF=1 disables MCP only · --json hybrid lexical+semantic scores · 0.35 ms MCP</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--db PATH (supports ~/), --repo PATH, --repo-filter, --max N, --budget-lines N, --json, mcp --db PATH</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 ok · 1 error · 2 usage/DB error · BBRAIN_OFF=1 disables MCP only · --json hybrid lexical+semantic scores · 0.35 ms MCP (bbrain mcp --db PATH)</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bcomp" data-filterable="true" data-tool-cat="Code &amp; Context">
@@ -1891,16 +1895,16 @@ bbrain query --db /tmp/repo.bbrain.db &quot;auth middleware&quot; --json</code><
 <div class="tool-title-group"><span class="tool-idx num">06</span><h3 class="tool-ref-name">bcomp</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bcomp" target="_blank" rel="noopener noreferrer" aria-label="Open bcomp repository on GitHub">github.com/vilmerfrost/bcomp →</a>
 </div>
-<p class="tool-ref-summary">1.28 GB/s dynamic context-window compiler stripping noisy build/test/MCP dumps in 57 µs without dropping errors, plus -96.3% task capsules and 5-provider transcript auditing.</p>
+<p class="tool-ref-summary">1.28 GB/s dynamic context-window compiler stripping noisy build/test/MCP dumps in 57 µs without dropping errors — compresses by default even in non-TTY agent shells (--raw/--verbatim for raw), plus -96.3% task capsules supporting .c/.h/.cpp/.vue/.bicep.</p>
 <div class="doc-code-block doc-code-compact">
-<div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bcomp run --boundary tool-result -- blood test
+<div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bcomp run -- blood test
 bcomp pack --repo . --task &quot;fix parser&quot; --json" aria-label="Copy bcomp commands">Copy</button></div>
-<pre class="doc-pre"><code>bcomp run --boundary tool-result -- blood test
+<pre class="doc-pre"><code>bcomp run -- blood test
 bcomp pack --repo . --task &quot;fix parser&quot; --json</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--boundary auto|tool-result|pipeline (pass tool-result for pipes/agents), --kind auto|test|git|build|json, --max-lines N, --verbatim, --json, mcp</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Preserves wrapped command exit code (BCOMP_OFF=1 passes through) · --json stats &amp; saved-token receipts</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--raw/--verbatim, --boundary auto|tool-result|pipeline (still supported), --kind auto|test|git|build|json, --max-lines N, --json, mcp</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Preserves wrapped command exit code (usage errors exit 1; BCOMP_OFF=1 passes through) · --json stats &amp; saved-token receipts</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bdiff-live" data-filterable="true" data-tool-cat="Code &amp; Context">
@@ -1908,7 +1912,7 @@ bcomp pack --repo . --task &quot;fix parser&quot; --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">07</span><h3 class="tool-ref-name">bdiff-live</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bdiff-live" target="_blank" rel="noopener noreferrer" aria-label="Open bdiff-live repository on GitHub">github.com/vilmerfrost/bdiff-live →</a>
 </div>
-<p class="tool-ref-summary">Real-time multi-worktree collision radar (155 worktrees in 4.56 s) warning parallel agents in 0.12 ms when another lane mutates shared symbols, migrations, or lockfiles.</p>
+<p class="tool-ref-summary">Real-time multi-worktree collision radar (155 worktrees in 4.56 s) warning parallel agents (~20 ms live with --repo; 0.12 ms cached --alerts-dir path) when another lane mutates shared symbols, migrations, or lockfiles.</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bdiff-live scan --repo . --base main --json
 bdiff-live claim-check --files src/api.blood --repo . --json" aria-label="Copy bdiff-live commands">Copy</button></div>
@@ -1917,7 +1921,7 @@ bdiff-live claim-check --files src/api.blood --repo . --json</code></pre>
 </div>
 <div class="tool-ref-meta">
 <div><span class="meta-key">FLAGS:</span> <span class="meta-val">--repo PATH, --base REF, --files CSV, --alerts-dir PATH, --json, mcp</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">claim-check always exits 0; read matches[] in JSON · BDIFF_OFF=1 (not BDIFF_LIVE_OFF) exits 0 · 29 µs MCP</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">claim-check always exits 0; read matches[] in JSON · 2 usage · BDIFF_OFF=1 (not BDIFF_LIVE_OFF): claim-check (empty stdout) &amp; MCP only (does NOT stop scan) · 29 µs MCP</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bmerge" data-filterable="true" data-tool-cat="Remote &amp; Fleet">
@@ -1934,7 +1938,7 @@ bmerge apply --repo . --receipt plan.json --json</code></pre>
 </div>
 <div class="tool-ref-meta">
 <div><span class="meta-key">FLAGS:</span> <span class="meta-val">--branches CSV, --gate-cmd CMD, --jobs N, --receipt PATH, --dry-run, --json</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">plan/bisect exit 0; read decision in JSON (check/apply exit 1 on failure) · BMERGE_OFF=1 exits 0</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">plan/bisect exit 0 (read decision in JSON); apply exits 1 when refused (moved base) and 2 on invalid/non-landable receipt · BMERGE_OFF=1: apply/rollback only (does NOT stop plan/bisect)</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-broute" data-filterable="true" data-tool-cat="Remote &amp; Fleet">
@@ -1951,7 +1955,7 @@ broute spin-check --hours 2 --json</code></pre>
 </div>
 <div class="tool-ref-meta">
 <div><span class="meta-key">FLAGS:</span> <span class="meta-val">--live-quota, --task STR, --policy PATH, --window-hours N, --json, mcp (broute_pick, broute_spin_check, broute_quota)</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 route picked · 1 error · BROUTE_OFF=1 returns disabled: true · --json quota headroom &amp; stdio MCP (broute mcp)</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 route picked · 1 error · 2 usage · BROUTE_OFF=1: pick &amp; MCP only (does NOT stop spin-check/quota) · --json quota headroom &amp; stdio MCP (broute mcp)</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bpython" data-filterable="true" data-tool-cat="Runtime &amp; VM">
@@ -1980,7 +1984,7 @@ bpython --btest-worker</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>1.9 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>3.5 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
