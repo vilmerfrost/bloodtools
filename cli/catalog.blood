@@ -1,6 +1,6 @@
 namespace bloodtools
 
-pub const VERSION: str = "0.5.1"
+pub const VERSION: str = "0.5.2"
 pub const BUNDLE_MAGIC: str = "BLDTLS01"
 pub const TRAILER_LEN: u64 = 16u64
 
@@ -39,13 +39,13 @@ pub fn suite_tools() -> Vec<ToolSpec> {
     out.push(ToolSpec { name: "bcomp", summary: "Sub-millisecond agent log & context compressor", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bdiff-live", summary: "Real-time cross-worktree conflict & contract watch", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bmerge", summary: "Batch branch folder, parallel bisect & atomic CAS land", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "broute", summary: "Live-quota multi-account model router & spin watcher", optional: false, has_mcp: true })
+    out.push(ToolSpec { name: "broute", summary: "Live quota snapshots, compact routing & spin watch", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bssh", summary: "Encrypted remote exec, delta sync, PTY & federated hub", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bgit", summary: "Read Git history and merge trees without spawning Git", optional: false, has_mcp: false })
     out.push(ToolSpec { name: "bcode", summary: "Read, search, glob, outline and pack code over CLI or MCP", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bsap", summary: "Copy-on-write Git worktrees and warm pools", optional: false, has_mcp: false })
     out.push(ToolSpec { name: "blint", summary: "Review changes and emit multi-language SARIF reports", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "bguard", summary: "Check shell commands against PreToolUse policy", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "bguard", summary: "Run provider hooks directly and check PreToolUse policy", optional: false, has_mcp: false })
     out.push(ToolSpec { name: "bcloud", summary: "Inspect PostgreSQL, Docker, Bicep and environment files", optional: false, has_mcp: true })
     out
 }

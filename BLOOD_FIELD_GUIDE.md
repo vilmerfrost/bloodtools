@@ -3,7 +3,9 @@
 > **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
 > Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>`, `blood map --sig` (signatures), and `blood map --hotspots` (oversized/complex functions) from inside a Blood package. Never guess Rust, Zig, or Go syntax.
 
-This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. `v0.5.1` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit` and `bsap` use the `v2.0.1` tags and report `2.0.0`. `bcode`, `blint`, `bguard` and `bcloud` use `v2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `265/265` torture checks. `bpython` stays optional.
+This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. `v0.5.2` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit` and `bsap` use the `v2.0.1` tags and report `2.0.0`. `bcode`, `blint` and `bcloud` use `v2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `272/272` torture checks. `bpython` stays optional.
+
+Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 2.1.0` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.3.0` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
 
 ---
 
@@ -129,7 +131,7 @@ When 10+ AI coding agents run concurrently against a large repository, tradition
 3. **Zero leaked daemons or browsers:** Track spawned PIDs, tear down sessions deterministically, and expose `doctor --cleanup` / `down`.
 4. **Portable `< 950 KB` HTML reports:** Agent chat UIs and sandbox viewers often cap HTML previews at `1 MB` and block relative local file paths. Inline screenshots as compressed WebP data URIs, keep total HTML under `950 KB`, and apply `flex-shrink: 0` on zoomed images so lightbox previews remain crisp at 300% zoom.
 5. **Thin stdio MCP servers & single-spawn fleet checks:** Nine tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp` with slim `5.9 KB` `tools/list`, `bbrain mcp --db PATH`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, `bcode mcp`, `bcloud mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`). Use `bloodtools versions --json` for a `< 5 ms` warm single-spawn version & SHA-256 inventory of the entire installed fleet.
-6. **Adversarial torture gates (`265/265` in `v0.5.1`):** `bview` (`37/37`), `btest` (`32/32` + `50/50` mutate), `bssh 1.1` (`32/32`), `bbrain` (`19/19`), `bcomp` (`16/16`), `bsynth` (`13/13`), `bdiff-live` (`11/11`), `bmerge` (`9/9`), `bgit` (`14/14`), `bcode` (`20/20`), `bsap` (`15/15`), `blint` (`19/19`), `bguard` (`17/17`) and `bcloud` (`11/11`) — plus `broute 1.1` (`45/45` unit tests).
+6. **Adversarial torture gates (`272/272` in `v0.5.2`):** `bview` (`37/37`), `btest` (`33/33` + `50/50` mutate), `bssh 1.1` (`32/32`), `bbrain` (`19/19`), `bcomp` (`16/16`), `bsynth` (`13/13`), `bdiff-live` (`11/11`), `bmerge` (`9/9`), `bgit` (`14/14`), `bcode` (`20/20`), `bsap` (`15/15`), `blint` (`19/19`), `bguard` (`23/23`) and `bcloud` (`11/11`) — plus `broute 1.3.0` (`68/68` unit tests).
 
 ---
 
@@ -148,7 +150,7 @@ All measurements taken on Blood `0.0.25` release builds (`arm64` macOS & `x86_64
 | Multi-provider agent log compression | `8.46 GB` (`238,739` tool calls) | `bcomp` | **`1.28 GB/s`** · **`56.9 µs`**/call · **`99.87M`** tokens saved |
 | 50-VU live HTTP load + headless QA | Local web server + headless Chrome pool | `bview` | **`34,492 req/s`** (`1.03 ms` p50) · **`2.91 MB`** idle daemon RSS |
 | Encrypted remote shell + PTY resume | Mac `arm64` <-> Linux `x86_64` | `bssh 1.1` | **`39 µs`** RTT · **`0.49 ms`** PTY resume · **`3.91 MB`** idle RAM · **`99.92%`** log cut · `32/32` torture |
-| Pure-quality multi-account routing | Multi-provider fleet + T3 SQLite | `broute 1.1` | **`0.18 ms`** skill pick (**0% cost penalty**) · `quota --remote` + burn-rate ETA · `45/45` tests |
+| Pure-quality multi-account routing | Multi-provider fleet + T3 SQLite | `broute 1.3.0` | **`453 µs`** warm pick (**0% cost penalty**) · `quota --remote` + burn-rate ETA · `68/68` tests |
 | Speculative batch merge + split/CAS | `8–16` parallel branches | `bmerge` | **`47 ms`** 8-branch fold · `--overlap-strategy split` + `verify-remote` CAS · **`315 ms`** apply · `9/9` torture |
 | Cold `--release` compiler memory | Large multi-module Blood CLI | Blood `0.0.25` | **`41.7 GiB` -> `2.90 GiB`** (`< 30 s`) after `<= 450`-line split |
 
@@ -163,8 +165,8 @@ blood check                           # zero type/effect errors
 blood lint                            # 0 warnings/findings
 bcomp run -- blood test               # compresses by default even in non-TTY shells (--raw/--verbatim for raw; --boundary tool-result still supported)
 bsynth scan --repo . --json           # exits 1 on any hazard (including HIGH); triage findings cleanly (or use bsynth pr-check --fail-on critical)
-./<tool> torture-check --all --json   # adversarial torture suite passing (265/265 across v0.5.1 + 45/45 broute unit tests)
+./<tool> torture-check --all --json   # adversarial torture suite passing (272/272 across v0.5.2 + 68/68 broute unit tests)
 blood build --release -o <tool>       # verify < 30 s & < 4 GiB cold RSS
 ```
 
-And always verify public-repo hygiene: zero local `/Users/...` or `/home/...` paths, zero private IPs or hostnames, zero secrets, and untouched `logo/` and `LICENSE`.
+And always verify public-repo hygiene: zero personal home directory paths, zero private IPs or hostnames, zero secrets, and untouched `logo/` and `LICENSE`.

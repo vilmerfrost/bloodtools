@@ -242,7 +242,7 @@ test "versions JSON follows links and invalidates equal-length replacements imme
             let cold = fleet_versions(hub, tmp.path(), false)
             let warm = fleet_versions(hub, tmp.path(), false)
             let report = std.json.decode<FleetReport>(std.json.encode(warm))?
-            assert report.hub_version == "0.5.1" && report.hub_version == VERSION && !report.platform.is_empty()
+            assert report.hub_version == "0.5.2" && report.hub_version == VERSION && !report.platform.is_empty()
             assert report.install_dir == std.sys.Fs.resolve(tmp.path())?
             assert report.tools.len() == 17 && report.tools[0].name == "bloodtools"
             assert report.tools[4].path == std.sys.Fs.resolve(target)?
@@ -280,7 +280,8 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
         assert suite_tools().len() == 15 && !is_known_tool("bsafe") && !is_known_tool("bcow")
         for name in names {
             assert is_known_tool(name) && usage_text().contains(name)
-            write_fake_tool(tmp.join(name)?, "${name} 2.0.0\n")?
+            let version = if name == "bguard" { "2.1.0" } else { "2.0.0" }
+            write_fake_tool(tmp.join(name)?, "${name} ${version}\n")?
         }
         let mcp = render_mcp_config("all")?
         assert mcp.contains("\"bcode\"") && mcp.contains("\"bcloud\"")
@@ -293,7 +294,8 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
             let report = fleet_versions(bundle, tmp.path(), true)
             for i in 0..names.len() {
                 let t = report.tools[i + 10]
-                assert t.name == names[i] && t.version == "2.0.0" && t.ok
+                let version = if names[i] == "bguard" { "2.1.0" } else { "2.0.0" }
+                assert t.name == names[i] && t.version == version && t.ok
                 assert t.sha256 == packed.entries[i].sha256_hex && t.path.ends_with("#${t.name}")
             }
         }

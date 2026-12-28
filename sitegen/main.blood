@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.5.1"
+    "0.5.2"
 }
 
 @derive(Copy, Eq, Show)
@@ -46,7 +46,7 @@ priv fn write_stdout(text: str) needs { std.sys.Stdio } {
 }
 
 pub fn usage_text() -> str {
-    "sitegen 0.5.1 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
+    "sitegen 0.5.2 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
 }
 
 pub fn format_ms_tenths(elapsed_ns: u64) -> str {
@@ -308,6 +308,7 @@ test "build_site_end_to_end" {
         let html = std.sys.Fs.read_text(rep.index_path)?
         assert(html.contains("bloodtools"))
         assert html.contains("Math.max(1, r.sMs)") && html.contains("Math.max(1, r.bMs)")
+        assert !html.contains("Math.min(")
         assert html.contains("fmtClock(elapsed)") && html.contains("FINALLY DONE")
         assert(html.contains("btest"))
         assert(html.contains("bview"))
@@ -323,14 +324,14 @@ test "build_site_end_to_end" {
         assert(html.contains("--single-file"))
         assert(html.contains("--from-source"))
         assert(html.contains("href=\"docs/\""))
-        assert(!html.contains("/Users/"))
+        for dir in ["Users", "home"] { assert !html.contains("/${dir}/") }
         assert(rep.docs_html_bytes > 10000u64)
         let docs_html = std.sys.Fs.read_text(rep.docs_path)?
         assert all_tools().len() == 16 && all_tool_docs().len() == 17
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
         }
-        for label in ["v0.5.1", "265/265", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
+        for label in ["v0.5.2", "272/272", "33/33", "23/23", "68/68", "bguard hook", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert html.contains("bloodtools sync") && docs_html.contains("bloodtools sync --pin")
@@ -347,7 +348,7 @@ test "build_site_end_to_end" {
         assert(docs_html.contains("id=\"when-blood\""))
         assert(docs_html.contains("data-spy=\"when-blood\""))
         assert(docs_html.contains("blob/main/BLOOD_FIRST.md"))
-        assert(!docs_html.contains("/Users/"))
+        for dir in ["Users", "home"] { assert !docs_html.contains("/${dir}/") }
         let cname = std.sys.Fs.read_text(std.path.join(tmp_dir, "CNAME"))?
         assert(cname == "bloodtools.bloodpkgs.org\n")
         let bview_svg = std.sys.Fs.read_text(std.path.join(tmp_dir, "assets/bview.svg"))?

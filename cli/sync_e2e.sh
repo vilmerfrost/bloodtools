@@ -6,6 +6,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export SYNC_TEST_ROOT="$tmp"
 export COPYFILE_DISABLE=1
+./bloodtools sync --help > "$tmp/help"
+grep -q "bloodtools sync --pin FILE" "$tmp/help"
 names=$(sh ../install.sh --list-tools)
 case "$(uname -sm)" in
   'Darwin arm64') platform=darwin-arm64; key=darwin_arm64 ;;

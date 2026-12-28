@@ -101,13 +101,15 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
 - **Self-contained HTML reports (`< 950 KB`):** Embed compressed WebP data URIs inline rather than relative local image paths (sandboxed viewers enforce a `1 MB` ceiling and block relative file paths), and set `flex-shrink: 0` on zoomed/lightbox images so high-DPI screenshots never squash.
 
-### 5. Dogfooding Loop — `v0.5.1` · 16 CLIs + 2 shared libraries · `265/265` torture checks
+### 5. Dogfooding Loop — `v0.5.2` · 16 CLIs + 2 shared libraries · `272/272` torture checks
+
+Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 2.1.0` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.3.0` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
 Actively use the installed native `bloodtools` binaries while developing Blood & polyglot repos:
 - **`bgit` v2.0.1** (reports `2.0.0`) (48/48 tests · 14/14 torture) — Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. Try `bgit --json log -n 5`.
 - **`bcode` v2.0.0** (71/71 tests · 20/20 torture) — Read, search, glob, outline and pack source files. One native MCP server also exposes bgit operations. Try `bcode outline README.md --json`.
 - **`bsap` v2.0.1** (reports `2.0.0`) (14/14 tests · 15/15 torture) — Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. Try `bsap list . --json`.
 - **`blint` v2.0.0** (18/18 tests · 19/19 torture) — Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. Try `blint review --base main --format sarif`.
-- **`bguard` v2.0.0** (25/25 tests · 17/17 torture) — Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. Try `bguard explain --cmd 'git status' --json`.
+- **`bguard` v2.1.0** (34/34 tests · 23/23 torture) — Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. Try `bguard explain --cmd 'git status' --json`.
 - **`bcloud` v2.0.0** (63/63 tests · 11/11 torture) — Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. Try `bcloud bicep audit .`.
 - **Shared libraries** — `bsafe` v0.1.0 provides the `.Fs`-only secret fence, pinned reader and redactor. `bcow` v0.1.0 provides APFS and Linux copy-on-write cloning through a 38-line C11 shim. Both are source dependencies.
 - **`bbrain`** (`19/19` torture) — `< 5 ms` offline symbol & commit radar with `< 50 ms` git-watermark refresh (`--full`), capped top-level `"warnings"` (+ `warnings_omitted`), `--workspace-config`, `REMOVED` detection, and native `~/` expansion:
@@ -118,16 +120,16 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   ```
   `--jsonl` reads one JSON object per line and needs no `--repo`. `id` and `title` are required; the rest is optional:
   ```json
-  {"kind":"todo","id":"T-101","title":"Add HTTP retry","status":"open","body":"Back off on 429","tags":["http"],"path":"todo.md","repo":"my-repo","updated_at":"2026-12-28"}
+  {"kind":"task","id":"T-101","title":"Add HTTP retry","status":"open","body":"Back off on 429","tags":["http"],"path":"task.md","repo":"my-repo","updated_at":"2026-12-28"}
   ```
-  `kind` is `todo`, `spec`, `decision`, `trap` or your own word (default `note`). `tags` is an array or a comma-separated string. A record with the same `kind` and `id` replaces the old one. Bad lines are skipped and counted in `jsonl_lines_malformed`.
+  `kind` is `task`, `spec`, `decision`, `trap` or your own word (default `note`). `tags` is an array or a comma-separated string. A record with the same `kind` and `id` replaces the old one. Bad lines are skipped and counted in `jsonl_lines_malformed`.
 - **`bcomp`** (`16/16` torture) — `57 µs` output compressor with native domain compressors (`vitest`/`jest`, `tsc`/`vue-tsc`, `gh` CI job headers, `docker`/`psql`, `blood`), `--session <id>` delta (`-98.7%`), `pack --slices`, and NDJSON/NUL bypass (`bcomp run -- <cmd>` compresses by default even in non-TTY agent shells — use `--raw` / `--verbatim` for raw output):
   ```sh
   bcomp run --session s1 -- blood test
   bcomp pack --repo . --task "<short task>" --slices --json
   ```
   `bcomp run` passes output through verbatim when stdout is valid JSON, NDJSON, NUL-delimited, or uses `--json`/`--porcelain`; `--force-compress` turns that off. RAM is capped at 32 MiB per stream (`--max-capture-bytes N`). With a read-only `TMPDIR` it skips the raw log and keeps the exit code.
-- **`btest`** (`32/32` torture + `50/50` mutate) — zero-subprocess Python, `pytest`, Stage 7B persistent `bpython` worker pool + pure-Blood `bpy_pg` bridge (`--pg-pool`, `--pg-tx-rollback`), `--cache-shared` WAL (`5s` backoff + uncached fallback), `--changed-from <ref>`, `--progress-jsonl`, `cache merge`, Blood package (`btest run --blood-pkg`), AOT, `--chaos`, `--strict-blood` / `--no-fallback`, `--flake-check` / `--flake-strict` / `--flake-only`, and `--compact` (`-89%` to `-97%`):
+- **`btest`** (`33/33` torture + `50/50` mutate) — zero-subprocess Python, `pytest`, Stage 7B persistent `bpython` worker pool + pure-Blood `bpy_pg` bridge (`--pg-pool`, `--pg-tx-rollback`), `--cache-shared` WAL (`5s` backoff + uncached fallback), `--changed-from <ref>`, `--progress-jsonl`, `cache merge`, Blood package (`btest run --blood-pkg`), AOT, `--chaos`, `--strict-blood` / `--no-fallback`, `--flake-check` / `--flake-strict` / `--flake-only`, and `--compact` (`-89%` to `-97%`):
   ```sh
   btest pytest tests/ --cache-shared --changed-from main --progress-jsonl --compact
   btest cache merge --from shard1.db --from shard2.db --to shared.db
@@ -163,13 +165,15 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   bssh offload <host> --back --policy ./bssh.toml -- cargo test
   ```
   `--timeout` (`500ms`, `30s`, `5m`, `1h`) stops the remote process group and exits `124`; `--policy <toml>` denies disallowed commands with exit `77`.
-- **`broute 1.1`** (`45/45` unit tests) — `0.18 ms` pure-quality skill routing (0% cost penalty), multi-account failover, T3 SQLite + outcomes snapshot, per-account pooling, `claude-fable-*` exclusion, `quota --remote`, burn-rate ETA, and stuck-agent spin detection:
+- **`broute 1.3.0`** (`68/68` unit tests) — `453 µs` pure-quality skill routing (0% cost penalty), multi-account failover, T3 SQLite + outcomes snapshot, per-account pooling, `claude-fable-*` exclusion, `quota --remote`, burn-rate ETA, and stuck-agent spin detection:
   ```sh
   broute pick --live-quota --task "code" --json
   broute spin-check --hours 2 --json
+broute quota --live --json
+broute watch --live
   broute quota --remote <host> --json
   ```
-  Quota comes from local transcripts through an incremental cache (mode `0600`; move it with `--cache PATH`, skip it with `--no-cache`). `--pin-model ID` keeps a model that broute would drop as superseded.
+  For live usage, write a schema 1 snapshot with `quota --live --out PATH` and select it with `pick --usage-snapshot PATH`. Offline estimates use local transcripts through an incremental cache (mode `0600`; move it with `--cache PATH`, skip it with `--no-cache`). `--pin-model ID` keeps a model that broute would drop as superseded.
 - **`bpython`** — free-threaded (no-GIL) pure-Blood Python 3.12 interpreter & persistent `--btest-worker` (zero CPython):
   ```sh
   bpython script.py
@@ -183,7 +187,7 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   ```
   Pin a release download with `install.sh --sha256 HEX` (or `BLOODTOOLS_SHA256`). A pin disables source builds.
   Run `bloodtools update --check --json` before `bloodtools update`. The updater always checks `SHA256SUMS` and also requires a match for any `--sha256 HEX` pin.
-  The source-built hub adds `bloodtools sync --pin bloodtools-pin.json --check --json`. Add `--host NAME` or `--all` to check remotes, then omit `--check` to apply the verified pin. See the [pin format](../../README.md#sync-a-pinned-release-across-hosts).
+  The `v0.5.2` hub includes `bloodtools sync --pin bloodtools-pin.json --check --json`. Add `--host NAME` or `--all` to check remotes, then omit `--check` to apply the verified pin. See the [pin format](../../README.md#sync-a-pinned-release-across-hosts).
 
 ### 6. Extra Blood `0.0.25` Habits That Save Hours
 - **Linear resources (`linear struct`):** Always pass `move x` explicitly and consume/close on every branch (e.g. sockets, `PgConn`, file descriptors).
@@ -202,4 +206,4 @@ Every change to a Blood package must clear this full pipeline before commit/push
 4. **Adversarial torture suite:** run the repo's `<tool> torture-check --all` *(where available — `broute` and `bloodtools` use `blood test` + E2E checks)* (only `btest`'s torture suite checks function length mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files)
 5. **Real-repo / workload stress test:** verify latency, correctness, and zero leaked processes on real targets
 6. **Cold release build check:** time `blood build --release` and confirm peak RSS (`< 4 GiB`) and build wall time (`< 30 s`)
-7. **Public-repo zero-PII hygiene check:** confirm zero personal local paths (`/Users/...`, `/home/...`), zero private IPs, zero private client names, zero tokens/keys, and never modify `logo/` or `LICENSE`.
+7. **Public-repo zero-PII hygiene check:** confirm zero personal home directory paths, zero private IPs, zero private client names, zero tokens/keys, and never modify `logo/` or `LICENSE`.
