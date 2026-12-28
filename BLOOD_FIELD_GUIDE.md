@@ -110,7 +110,7 @@ When 10+ AI coding agents run concurrently against a large repository, tradition
 2. **Predictable exit codes & exact per-tool kill switches:** `0` = success, `1` = runtime/check failure, `2` = CLI usage error (`bcomp`: `1`; `bbrain` DB errors exit `2`; `bmerge apply` exits `1` when refused on a moved base and `2` on an invalid/non-landable receipt). Kill switches vary by tool — do not assume suite-wide exit `78`:
    - `BVIEW_OFF=1`: exits `78` (`--version` and `doctor` still run)
    - `BSSH_OFF=1`: `exec`, `up`, `run`, `ping` exit `78`; `status` and `doctor` still run
-   - `BTEST_OFF=1`: `run` falls back to `python3`; `pytest` and `selftests` exit `0`
+   - `BTEST_OFF=1`: `run` falls back to `python3`, `pytest` falls back to stock `pytest`, `selftests` falls back to stock `bash` (exits `78` if stock runner unavailable, never silent `0`)
    - `BSYNTH_OFF=1`: `pr-check`, `nightwatch`, MCP only (does NOT stop `scan`)
    - `BDIFF_OFF=1` (NOT `BDIFF_LIVE_OFF`): `claim-check` (empty stdout), MCP only (does NOT stop `scan`)
    - `BMERGE_OFF=1`: `apply`, `rollback` only (does NOT stop `plan`/`bisect`)

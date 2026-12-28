@@ -152,6 +152,32 @@ test "pack_verify_unpack_and_tamper_detection" {
         let doc_json = format_doctor_report(doc, true)
         assert(doc_json.contains("\"bundled\":true"))
 
+        // Verify doctor detects symlinked `bloodtools` on PATH even when install_dir itself is not on PATH
+        let real_cli_dir = std.path.join(root, "real_cli")
+        let path_bin_dir = std.path.join(root, "path_bin")
+        std.sys.Fs.make_dir_all(real_cli_dir)?
+        std.sys.Fs.make_dir_all(path_bin_dir)?
+        let real_bin = std.path.join(real_cli_dir, "bloodtools")
+        std.sys.Fs.write(real_bin, std.bytes.of_str("#!/bin/sh\necho ok\n"))?
+        let fd_bt = std.sys.Fs.open(real_bin, .ReadWrite)?
+        let bt_mode_res: Result<(), std.sys.IoError> = try { std.sys.set_file_mode(fd_bt, 0o755u32)? }
+        std.sys.Fs.close(move fd_bt)?
+        bt_mode_res?
+        std.sys.Fs.symlink(real_bin, std.path.join(path_bin_dir, "bloodtools"))?
+
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("PATH", path_bin_dir)
+            let sym_doc = run_doctor(real_bin, "")?
+            assert(sym_doc.on_path)
+            assert(sym_doc.install_dir == real_cli_dir)
+            assert(sym_doc.path_dir == path_bin_dir)
+            let sym_txt = format_doctor_report(sym_doc, false)
+            assert(sym_txt.contains("[PASS] yes (${path_bin_dir})"))
+            let sym_json = format_doctor_report(sym_doc, true)
+            assert(sym_json.contains("\"on_path\":true"))
+            assert(sym_json.contains("\"path_dir\":\"${json_escape(path_bin_dir)}\""))
+        }
+
         let _rm = try { std.sys.Fs.remove_tree(root)? }
     }
 }

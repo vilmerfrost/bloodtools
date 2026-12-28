@@ -78,7 +78,7 @@ pub fn all_field_laws() -> Vec<FieldLaw> {
         tag: "AGENT-FIRST CLI",
         title: "--json, --compact, honest exits & < 950 KB WebP reports",
         metric: "-98.8% tokens",
-        summary: "Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back in run, exits 0 in pytest/selftests; BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 claim-check (empty stdout)/MCP only; BMERGE_OFF=1 apply/rollback only; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports < 950 KB with inline WebP and flex-shrink: 0.",
+        summary: "Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back to stock python3/pytest/bash (78 if unavailable, never silent 0); BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 claim-check (empty stdout)/MCP only; BMERGE_OFF=1 apply/rollback only; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports < 950 KB with inline WebP and flex-shrink: 0.",
         code: "bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json",
     })
     out
@@ -162,8 +162,8 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         category: "Testing & QA",
         summary: "Zero-subprocess Python, pytest, Stage 7B persistent bpython worker + pure-Blood bpy_pg bridge, selftests, and E2B cloud runner (30/30 torture) with function-level fn_hash cache, --compact (-89% to -97% tokens), --flake-check radar, --strict-blood, AOT, and --chaos replay.",
         commands: "btest pytest tests/ --pg-pool --jobs 8 --compact\nbtest run --repo . --flake-check --strict-blood\nbtest watch --repo . --once --json",
-        flags_note: "--engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict, --pg-pool, --pg-tx-rollback, --pg-template-name, --pg-init-sql, --chaos, --json",
-        exit_json: "Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1: run falls back to python3; pytest and selftests exit 0 (never 78) · --json receipts",
+        flags_note: "--engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict/--flake-only, --pg-pool, --pg-tx-rollback, --pg-template-name, --pg-init-sql, --chaos, --json",
+        exit_json: "Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1: falls back to stock python3/pytest/bash (exits 78 if unavailable, never silent 0) · --json receipts",
         repo_url: "https://github.com/vilmerfrost/btest",
         attribution: "",
     })

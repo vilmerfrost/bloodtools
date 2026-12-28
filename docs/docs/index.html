@@ -1685,7 +1685,7 @@ bloodtools mcp-config all</code></pre>
 <article class="law-card">
 <div class="law-top"><span class="law-num num">LAW 06 · AGENT-FIRST CLI</span><span class="law-metric num">-98.8% tokens</span></div>
 <h3 class="law-title">--json, --compact, honest exits &amp; &lt; 950 KB WebP reports</h3>
-<p class="law-body">Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back in run, exits 0 in pytest/selftests; BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 claim-check (empty stdout)/MCP only; BMERGE_OFF=1 apply/rollback only; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports &lt; 950 KB with inline WebP and flex-shrink: 0.</p>
+<p class="law-body">Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back to stock python3/pytest/bash (78 if unavailable, never silent 0); BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 claim-check (empty stdout)/MCP only; BMERGE_OFF=1 apply/rollback only; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports &lt; 950 KB with inline WebP and flex-shrink: 0.</p>
 <pre class="law-code"><code>bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json</code></pre>
 </article>
 </div>
@@ -1818,8 +1818,8 @@ btest run --repo . --flake-check --strict-blood
 btest watch --repo . --once --json</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict, --pg-pool, --pg-tx-rollback, --pg-template-name, --pg-init-sql, --chaos, --json</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1: run falls back to python3; pytest and selftests exit 0 (never 78) · --json receipts</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict/--flake-only, --pg-pool, --pg-tx-rollback, --pg-template-name, --pg-init-sql, --chaos, --json</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Exit 0 pass · 1 failure · 2 usage · BTEST_OFF=1: falls back to stock python3/pytest/bash (exits 78 if unavailable, never silent 0) · --json receipts</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bview" data-filterable="true" data-tool-cat="Testing &amp; QA">
@@ -1984,7 +1984,7 @@ bpython --btest-worker</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>2.2 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>5.5 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>

@@ -15,6 +15,7 @@ pub struct DoctorDepCheck {
 
 pub struct DoctorReport {
     pub install_dir: str,
+    pub path_dir: str,
     pub on_path: bool,
     pub bundled: bool,
     pub tools: Vec<DoctorToolCheck>,
@@ -154,6 +155,37 @@ priv fn is_dir_on_path(dir: str) -> bool needs { std.sys.Env, std.sys.Fs } {
     false
 }
 
+priv fn find_bloodtools_path_dir(install_dir: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if is_dir_on_path(install_dir) {
+        return .Some(std.path.normalize(install_dir))
+    }
+    if std.sys.which("bloodtools", .BinaryOnly) is .Some(found) {
+        if (try { std.path.parent(found)? }) is .Ok(d) {
+            if !d.is_empty() {
+                return .Some(std.path.normalize(d))
+            }
+        }
+    }
+    if std.sys.Env.var_non_empty("PATH") is .Some(raw_path) {
+        let entries = std.path.split_paths(raw_path)
+        for e in entries {
+            if e.is_empty() {
+                continue
+            }
+            let cand = std.path.join(e, "bloodtools")
+            let st_res: Result<std.sys.Stat, std.sys.IoError> = try {
+                std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(cand))?
+            }
+            if st_res is .Ok(st) {
+                if st.kind == .File {
+                    return .Some(std.path.normalize(e))
+                }
+            }
+        }
+    }
+    .None
+}
+
 priv fn probe_chrome() -> DoctorDepCheck needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let candidates: Vec<str> = [
         "google-chrome",
@@ -207,7 +239,8 @@ pub fn run_doctor(
             .Err(_) => "",
         }
     }
-    let on_path = is_dir_on_path(install_dir)
+    let path_dir = find_bloodtools_path_dir(install_dir) ?? ""
+    let on_path = !path_dir.is_empty()
     let tools = all_known_tools()
     let tool_checks: Vec<DoctorToolCheck> = []
     let healthy: u64 = 0u64
@@ -260,6 +293,7 @@ pub fn run_doctor(
     deps.push(probe_dep_binary("docker (btest)", "docker", "--version"))
     DoctorReport {
         install_dir,
+        path_dir,
         on_path,
         bundled,
         tools: tool_checks,
@@ -272,7 +306,7 @@ pub fn run_doctor(
 pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
     let out = std.bytes.Bytes.with_capacity(2048u64)
     if json_mode {
-        out.push_str("{\"version\":\"${VERSION}\",\"install_dir\":\"${json_escape(rep.install_dir)}\",\"on_path\":")
+        out.push_str("{\"version\":\"${VERSION}\",\"install_dir\":\"${json_escape(rep.install_dir)}\",\"path_dir\":\"${json_escape(rep.path_dir)}\",\"on_path\":")
         out.push_str(if rep.on_path { "true" } else { "false" })
         out.push_str(",\"bundled\":")
         out.push_str(if rep.bundled { "true" } else { "false" })
@@ -303,7 +337,15 @@ pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
     out.push_str("bloodtools doctor (${VERSION})\n")
     out.push_str("  install dir : ${rep.install_dir}\n")
     out.push_str("  on PATH     : [${path_badge}] ")
-    out.push_str(if rep.on_path { "yes\n" } else { "no — add ${rep.install_dir} to PATH\n" })
+    if rep.on_path {
+        if !rep.path_dir.is_empty() && rep.path_dir != rep.install_dir {
+            out.push_str("yes (${rep.path_dir})\n")
+        } else {
+            out.push_str("yes\n")
+        }
+    } else {
+        out.push_str("no — add ${rep.install_dir} to PATH\n")
+    }
     out.push_str("\nTools (${rep.healthy_tools}/${rep.total_tools} healthy):\n")
     for tc in rep.tools {
         let badge = if tc.ok { "PASS" } else { "FAIL" }
