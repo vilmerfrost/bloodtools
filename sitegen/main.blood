@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.5.6"
+    "0.5.7"
 }
 
 @derive(Copy, Eq, Show)
@@ -46,7 +46,7 @@ priv fn write_stdout(text: str) needs { std.sys.Stdio } {
 }
 
 pub fn usage_text() -> str {
-    "sitegen 0.5.6 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
+    "sitegen 0.5.7 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
 }
 
 pub fn format_ms_tenths(elapsed_ns: u64) -> str {
@@ -331,7 +331,7 @@ test "build_site_end_to_end" {
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
         }
-        for label in ["v0.5.6", "v2.2.2", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "read-only gh api", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "291/291", "33/33", "42/42", "68/68", "bguard dispatch", "[[escalate]]", "60/60", "1.472 ms", "0.769 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
+        for label in ["v0.5.7", "v3.0.0", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "Zero-Friction Hard-Denylist", "Group A", "bsafe.fence", "gh pr merge", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "293/293", "33/33", "44/44", "68/68", "bguard dispatch", "[[escalate]]", "65/65", "1.591 ms", "0.786 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert all_races().len() == 8

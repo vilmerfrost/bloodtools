@@ -1,8 +1,12 @@
 # Blood 0.0.26 upgrade playbook
 
-The bloodtools v0.5.6 upgrade covered 16 CLIs and two shared libraries in 18 repositories. The suite passed 291/291 torture checks and btest caught 50/50 mutations. bguard v2.2.2 accounts for 42 of those checks and passed 60/60 unit tests.
+The bloodtools v0.5.7 upgrade covered 16 CLIs and two shared libraries in 18 repositories. The suite passed 293/293 torture checks and btest caught 50/50 mutations.
 
-Repeat `--policy-dir` to load trusted global rules first and repository rules second. An `action = "allow"` rule can pair `match_exec` with `allow_secret_globs` to pass a specific key path to one script. Readers, shells and catch-all patterns cannot get this exception. `bsafe.fence` still protects other uses. Dangling links, symlinks to unmatched targets and hardlinked files stay blocked.
+`bguard v3.0.0` passed `65/65` tests and `44/44` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.
+
+Group A blocks secrets through `bsafe.fence`, forced or deleting Git pushes, `gh pr merge --admin`, `gh auth`, `gh secret`, `gh ssh-key`, `gh gpg-key` and catastrophic filesystem operations. Explicit policy denials and deferrals still block calls.
+
+Repeat `--policy-dir` to load trusted global rules before project rules. Pair `match_exec` with `allow_secret_globs` in an allow rule to pass a specific key path to one trusted script. The exception excludes readers, shells, redirects, file events, symlinks and hardlinks.
 
 ## Start with the installed compiler
 

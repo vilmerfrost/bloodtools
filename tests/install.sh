@@ -23,7 +23,7 @@ cat > "$tmp/mock/curl" <<'EOF'
 #!/bin/sh
 set -eu
 # Pinned installs must not consult the release checksum file.
-case "$2" in */SHA256SUMS) exit 2 ;; */v0.5.6/bloodtools-v0.5.6-*) ;; *) exit 3 ;; esac
+case "$2" in */SHA256SUMS) exit 2 ;; */v0.5.7/bloodtools-v0.5.7-*) ;; *) exit 3 ;; esac
 cp "$ASSET" "$4"
 EOF
 chmod +x "$tmp/mock/curl"
@@ -61,9 +61,9 @@ mkdir -p "$tmp/tools/stdlib/json"
 touch "$tmp/tools/stdlib/os.py" "$tmp/tools/stdlib/json/__init__.py"
 printf '#!/bin/sh\necho hub\n' > "$tmp/tools/bloodtools"
 tar -czf "$ASSET" -C "$tmp/tools" bloodtools $tools bpython stdlib
-mkdir -p "$tmp/releases/download/v0.5.6"
+mkdir -p "$tmp/releases/download/v0.5.7"
 for platform in darwin-arm64 linux-x86_64; do
-  cp "$ASSET" "$tmp/releases/download/v0.5.6/bloodtools-v0.5.6-$platform.tar.gz"
+  cp "$ASSET" "$tmp/releases/download/v0.5.7/bloodtools-v0.5.7-$platform.tar.gz"
 done
 if sh install.sh --base-url "file://$tmp/releases" --prefix "$tmp/mirror" > "$tmp/log" 2>&1; then exit 1; fi
 grep -q 'requires --sha256' "$tmp/log"

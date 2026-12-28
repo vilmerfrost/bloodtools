@@ -1534,15 +1534,15 @@ a:focus-visible, button:focus-visible {
 <div class="wrap">
 <div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>bloodtools Documentation · Blood 0.0.26 · 16 CLIs + 2 Shared Libraries</span></div>
 <h1 class="docs-title">Operational <mark class="stamp">Docs</mark> &amp; Field Guide</h1>
-<p class="docs-lead">Install <code>v0.5.6</code>, configure your coding agent and look up the commands. The suite spans 18 public repositories, including <a href="#libraries">two shared libraries</a>.</p>
+<p class="docs-lead">Install <code>v0.5.7</code>, configure your coding agent and look up the commands. The suite spans 18 public repositories, including <a href="#libraries">two shared libraries</a>.</p>
 <div class="docs-rule1-banner">
 <span class="docs-rule1-badge">RULE #1</span>
 <p class="docs-rule1-text">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, <code>blood guide list</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>
 </div>
 <div class="hero-specs docs-hero-specs">
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> 435k+ tracked Blood LOC with bpython (204k+ without)</span>
-<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 16 CLIs (v0.5.6) + optional bpython</span>
-<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 291/291 torture PASS · 68/68 broute tests</span>
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 16 CLIs (v0.5.7) + optional bpython</span>
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 293/293 torture PASS · 68/68 broute tests</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Prebuilt macOS arm64 + Linux x86_64</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Press <code>/</code> to filter docs</span>
 </div>
@@ -1602,7 +1602,7 @@ a:focus-visible, button:focus-visible {
 <section class="doc-section" id="install">
 <div class="rail-num">01 / INSTALL &amp; QUICKSTART</div>
 <h2 class="doc-h2">Zero-dependency <mark class="stamp">prebuilt</mark> install</h2>
-<p class="doc-p">Prebuilt, SHA-256 verified release binaries for all 16 CLIs (<code>v0.5.6</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>
+<p class="doc-p">Prebuilt, SHA-256 verified release binaries for all 16 CLIs (<code>v0.5.7</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>
 <p class="doc-p">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds.</p>
 <p class="doc-p">Run <code>sh install.sh --uninstall --prefix DIR</code> to remove unchanged suite files recorded in that directory. The optional runtime and its standard library stay in place.</p>
 <p class="doc-p">Add <code>--with-bpython</code> for the optional Python runtime. It installs <code>bpython</code> with its <code>stdlib/</code> beside it and checks that <code>import json</code> works. If the release has no complete runtime, unpinned installs with Blood and Git build it from source. On macOS, run <code>brew install openssl xz</code> first.</p>
@@ -1633,10 +1633,10 @@ bloodtools update</code></pre>
 <p class="doc-p">Use <code>--version vX.Y.Z</code> to select a tag. The hub detects its own directory and layout. Override them with <code>--dir DIR</code> and <code>--single-file</code> or <code>--tarball</code>. Use <code>--base-url URL</code> for a trusted HTTPS releases mirror.</p>
 <p class="doc-p">System curl handles HTTPS. Blood checks the release SHA256SUMS and any additional <code>--sha256 HEX</code> pin before staging the tools. Each file swaps atomically, with rollback on a failed swap. The optional bpython and its standard library stay in place.</p>
 <h3 class="doc-h3">Sync a pinned release</h3>
-<p class="doc-p">Use the v0.5.6 hub to check all 16 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>
+<p class="doc-p">Use the v0.5.7 hub to check all 16 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>
 <div class="doc-code-block">
 <div class="doc-code-head"><span class="doc-code-label">bloodtools-pin.json</span><button class="btn-copy-inline" type="button" data-copy="{
-  &quot;version&quot;: &quot;v0.5.6&quot;,
+  &quot;version&quot;: &quot;v0.5.7&quot;,
   &quot;darwin_arm64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
   &quot;darwin_arm64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
   &quot;linux_x86_64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
@@ -1644,7 +1644,7 @@ bloodtools update</code></pre>
   &quot;hosts&quot;: [&quot;build-a&quot;, &quot;build-b&quot;]
 }" aria-label="Copy pin file template">Copy</button></div>
 <pre class="doc-pre"><code>{
-  &quot;version&quot;: &quot;v0.5.6&quot;,
+  &quot;version&quot;: &quot;v0.5.7&quot;,
   &quot;darwin_arm64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
   &quot;darwin_arm64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
   &quot;linux_x86_64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
@@ -2276,14 +2276,14 @@ broute spin-check --hours 2 --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">14</span><h3 class="tool-ref-name">bguard</h3><span class="tool-cat-tag">Bug Hunting</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bguard" target="_blank" rel="noopener noreferrer" aria-label="Open bguard repository on GitHub">github.com/vilmerfrost/bguard →</a>
 </div>
-<p class="tool-ref-summary">Repeat --policy-dir to layer global and project rules. Pair match_exec with allow_secret_globs for a trusted script. bguard dispatch supports read-only gh api calls. Only matching [[escalate]] rules start a fallback. See bguard hook --help. Cold median · 1.472 ms Mac · 0.769 ms Linux · v2.2.2 · 60/60 tests · 42/42 torture</p>
+<p class="tool-ref-summary">Zero-Friction Hard-Denylist on all seven providers. Everyday commands and non-admin gh pr merge pass by default. Keep merge approval in the host. Group A blocks secrets via bsafe.fence, forced or deleting pushes, GitHub credentials, admin merges and catastrophic destruction. Repeat --policy-dir for local denies. Pair match_exec with allow_secret_globs for a trusted script. Use [[escalate]] for approval hooks. See bguard hook --help. Cold median · 1.591 ms Mac · 0.786 ms Linux · v3.0.0 · 65/65 tests · 44/44 torture</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bguard dispatch --provider claude --policy-dir DIR --escalate-cmd PATH" aria-label="Copy bguard commands">Copy</button></div>
 <pre class="doc-pre"><code>bguard dispatch --provider claude --policy-dir DIR --escalate-cmd PATH</code></pre>
 </div>
 <div class="tool-ref-meta">
 <div><span class="meta-key">FLAGS:</span> <span class="meta-val">--policy FILE, --policy-dir DIR (repeatable), --escalate-cmd PATH, --escalate-arg ARG (repeatable)</span></div>
-<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Load trusted global rules before repository rules. On action = &quot;allow&quot;, pair match_exec with allow_secret_globs to pass a pinned path to one script. Readers, shells and catch-all patterns cannot claim exceptions. Unmatched symlink targets, dangling links and hardlinks stay blocked. Other uses still pass through bsafe.fence. Use explicit project paths, ~/.../bin/tool or local bash and sh scripts. The firewall checks paths and arguments, not script contents. Arguments can use TMPDIR, HOME, PWD and USER. Literal for loops and checked command substitutions in echo and printf are supported. gh api accepts GET and HEAD. Unauthorized secret reads, force pushes, admin merges and mutating requests stay blocked.</span></div>
+<div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Valid calls pass by default, including # comments, globs, if/for/while, inline environment variables, $(...), git, gh, npm, pnpm and POSIX tools. Review host permissions before upgrading. Group A covers secret paths, forced or deleting Git pushes, gh pr merge --admin, gh auth, gh secret, gh ssh-key, gh gpg-key and catastrophic operations such as removing root. Explicit denies and deferrals still block calls. Load trusted global rules before project rules. Scope a key argument to one executable with match_exec and allow_secret_globs. Readers, shells, redirects, file events and linked paths cannot use this exception. Invalid input or policy fails closed.</span></div>
 </div>
 </article>
 <article class="tool-ref-card" id="tool-bcloud" data-filterable="true" data-tool-cat="Remote &amp; Fleet">
@@ -2306,7 +2306,7 @@ broute spin-check --hours 2 --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">16</span><h3 class="tool-ref-name">bloodtools</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer" aria-label="Open bloodtools repository on GitHub">github.com/vilmerfrost/bloodtools →</a>
 </div>
-<p class="tool-ref-summary">Use bloodtools update locally or bloodtools sync --pin FILE across hosts. Blood 0.0.26 builds passed 291/291 torture checks and 50/50 btest mutation checks. &lt; 5 ms warm inventory · v0.5.6 · 16 CLIs · 2 shared libraries</p>
+<p class="tool-ref-summary">Use bloodtools update locally or bloodtools sync --pin FILE across hosts. Blood 0.0.26 builds passed 293/293 torture checks and 50/50 btest mutation checks. &lt; 5 ms warm inventory · v0.5.7 · 16 CLIs · 2 shared libraries</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bloodtools versions --json" aria-label="Copy bloodtools commands">Copy</button></div>
 <pre class="doc-pre"><code>bloodtools versions --json</code></pre>
@@ -2343,7 +2343,7 @@ bpython --btest-worker</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>3.7 ms</strong> by pure Blood 0.0.26 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>3.5 ms</strong> by pure Blood 0.0.26 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
