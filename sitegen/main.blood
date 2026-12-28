@@ -314,6 +314,9 @@ test "build_site_end_to_end" {
         assert(docs_html.contains("https://bloodtools.bloodpkgs.org/install.sh"))
         assert(docs_html.contains("--single-file"))
         assert(docs_html.contains("href=\"../\""))
+        assert(docs_html.contains("id=\"when-blood\""))
+        assert(docs_html.contains("data-spy=\"when-blood\""))
+        assert(docs_html.contains("blob/main/BLOOD_FIRST.md"))
         assert(!docs_html.contains("/Users/"))
         let cname = std.sys.Fs.read_text(std.path.join(tmp_dir, "CNAME"))?
         assert(cname == "bloodtools.bloodpkgs.org\n")

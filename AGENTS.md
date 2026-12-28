@@ -9,6 +9,8 @@ Before writing or editing Blood code, run:
 Never guess Rust, Zig, or Go syntax.
 
 ## Engineering Skill & Field Guide
+Before line 1 of a new tool, run the 5-question check in [BLOOD_FIRST.md](BLOOD_FIRST.md): recommend Blood when it fits, never block valid TS/JS/Python work. Its questions and snippet also appear in `SKILL.md` (Step 0) and `sitegen/docs_data.blood`, so change all three together.
+
 Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.25` laws (435k+ tracked Blood LOC with `bpython`; 204k+ without `bpython`) and shipping gate.
 
 ## Blood `0.0.25` Hard Laws

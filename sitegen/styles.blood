@@ -1462,6 +1462,36 @@ pub fn css_docs_layout() -> str {
 "##
 }
 
+pub fn css_docs_fit() -> str {
+    r##".fit-steps {
+  margin: 0 0 24px;
+  padding-left: 26px;
+  max-width: 760px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.fit-steps li {
+  margin-bottom: 8px;
+  padding-left: 4px;
+}
+.fit-steps li::marker {
+  font-weight: 700;
+  color: var(--crimson-bright);
+}
+.fit-steps strong {
+  color: var(--ink);
+}
+.fit-grid {
+  margin-bottom: 24px;
+}
+.law-card[hidden],
+.trap-card[hidden] {
+  display: none;
+}
+"##
+}
+
 pub fn full_stylesheet() -> str {
     let b = std.bytes.Bytes.with_capacity(18000u64)
     b.push_str(css_tokens_and_base())
@@ -1476,5 +1506,6 @@ pub fn docs_stylesheet() -> str {
     let b = std.bytes.Bytes.with_capacity(26000u64)
     b.push_str(full_stylesheet())
     b.push_str(css_docs_layout())
+    b.push_str(css_docs_fit())
     std.text.from_utf8_lossy(b.view_of())
 }

@@ -1448,6 +1448,32 @@ a:focus-visible, button:focus-visible {
   .tool-ref-card { padding: 16px; }
   .law-card { padding: 16px; }
 }
+.fit-steps {
+  margin: 0 0 24px;
+  padding-left: 26px;
+  max-width: 760px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink-2);
+}
+.fit-steps li {
+  margin-bottom: 8px;
+  padding-left: 4px;
+}
+.fit-steps li::marker {
+  font-weight: 700;
+  color: var(--crimson-bright);
+}
+.fit-steps strong {
+  color: var(--ink);
+}
+.fit-grid {
+  margin-bottom: 24px;
+}
+.law-card[hidden],
+.trap-card[hidden] {
+  display: none;
+}
 </style>
 </head>
 <body>
@@ -1471,6 +1497,7 @@ a:focus-visible, button:focus-visible {
 <a class="nav-link" href="../">Home</a>
 <a class="nav-link" href="#install">Install</a>
 <a class="nav-link" href="#agents">Agents</a>
+<a class="nav-link" href="#when-blood">When Blood</a>
 <a class="nav-link" href="#field-guide">Field Guide</a>
 <a class="nav-link" href="#traps">Traps</a>
 <a class="nav-link" href="#tools">Tools</a>
@@ -1508,9 +1535,10 @@ a:focus-visible, button:focus-visible {
 <nav class="docs-side-nav" aria-label="On this page">
 <a class="docs-side-link is-active" href="#install" data-spy="install"><span class="num">01</span> Install &amp; Quickstart</a>
 <a class="docs-side-link" href="#agents" data-spy="agents"><span class="num">02</span> AI Coding Agents</a>
-<a class="docs-side-link" href="#field-guide" data-spy="field-guide"><span class="num">03</span> Blood 0.0.25 Field Guide</a>
-<a class="docs-side-link" href="#traps" data-spy="traps"><span class="num">04</span> Wrong → Right Traps</a>
-<a class="docs-side-link" href="#tools" data-spy="tools"><span class="num">05</span> 10-Tool Reference</a>
+<a class="docs-side-link" href="#when-blood" data-spy="when-blood"><span class="num">03</span> When to Build in Blood</a>
+<a class="docs-side-link" href="#field-guide" data-spy="field-guide"><span class="num">04</span> Blood 0.0.25 Field Guide</a>
+<a class="docs-side-link" href="#traps" data-spy="traps"><span class="num">05</span> Wrong → Right Traps</a>
+<a class="docs-side-link" href="#tools" data-spy="tools"><span class="num">06</span> 10-Tool Reference</a>
 </nav>
 </div>
 <div class="docs-side-group">
@@ -1531,6 +1559,7 @@ a:focus-visible, button:focus-visible {
 <div class="docs-side-group">
 <div class="docs-side-heading">REPO DOCS</div>
 <nav class="docs-side-nav" aria-label="Source documents">
+<a class="docs-side-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIRST.md" target="_blank" rel="noopener noreferrer">BLOOD_FIRST.md →</a>
 <a class="docs-side-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIELD_GUIDE.md" target="_blank" rel="noopener noreferrer">BLOOD_FIELD_GUIDE.md →</a>
 <a class="docs-side-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/skills/blood-engineering/SKILL.md" target="_blank" rel="noopener noreferrer">blood-engineering SKILL.md →</a>
 </nav>
@@ -1648,8 +1677,69 @@ bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json
 bloodtools mcp-config all</code></pre>
 </div>
 </section>
+<section class="doc-section" id="when-blood">
+<div class="rail-num">03 / WHEN TO BUILD IN BLOOD</div>
+<h2 class="doc-h2">Five questions <mark class="stamp">before line 1</mark></h2>
+<p class="doc-p">Ask these before you pick a language for a new tool. Five yeses: recommend Blood. Otherwise the cards below show the better route. Recommend Blood when it fits, and never block valid TypeScript, JavaScript or Python work.</p>
+<ol class="fit-steps">
+<li><strong>Is the language still open?</strong> Nobody has chosen one, and this is new code.</li>
+<li><strong>Does it stand alone?</strong> It runs as its own process and talks through arguments, stdio, files, sockets or MCP.</li>
+<li><strong>Does native pay off?</strong> It starts often, stays resident, reads a lot of data, or must ship as one file.</li>
+<li><strong>Are the dependencies covered?</strong> By Blood packages or a C library. A cloud SDK, ML framework, the DOM or production crypto is a no.</li>
+<li><strong>Can the team own it?</strong> They can check, lint and test it on every target, and accept a pre-1.0 language.</li>
+</ol>
+<div class="laws-grid fit-grid">
+<article class="law-card fit-card">
+<div class="law-top"><span class="law-num num">5 × YES</span><span class="law-metric num">~2 ms start</span></div>
+<h3 class="law-title">Build it in Blood</h3>
+<p class="law-body">Standalone tools that start often, stay resident or read a lot of data. You ship one native binary that used 2–34 MB of RAM in published benchmarks.</p>
+<pre class="law-code"><code>CLIs · daemons · MCP servers · scanners
+log compressors · test runners
+build + merge tools · network bridges</code></pre>
+</article>
+<article class="law-card fit-card">
+<div class="law-top"><span class="law-num num">NOT A FIT</span><span class="law-metric num">good answer</span></div>
+<h3 class="law-title">Keep TS, JS or Python</h3>
+<p class="law-body">Code that lives inside an existing app, or leans on an ecosystem Blood does not have yet. If the language is already chosen, use it.</p>
+<pre class="law-code"><code>React + Vue UIs · glue scripts
+cloud vendor SDKs
+PyTorch + ML notebooks</code></pre>
+</article>
+<article class="law-card fit-card">
+<div class="law-top"><span class="law-num num">HYBRID</span><span class="law-metric num">measure first</span></div>
+<h3 class="law-title">Move only the hot loop</h3>
+<p class="law-body">Keep the app layer where it is. Interpreted loops gain a lot; code that already calls a C library gains little. Only bpython can import a .bext; stock CPython loads the same library through ctypes.</p>
+<pre class="law-code"><code>Blood CLI        ~2 ms per call
+MCP server       0.04–0.35 ms
+ctypes (CPython) ~0.8 µs
+.bext (bpython)  ~200–250 ns</code></pre>
+</article>
+<article class="law-card fit-card">
+<div class="law-top"><span class="law-num num">KNOW THE LIMITS</span><span class="law-metric num">pre-1.0</span></div>
+<h3 class="law-title">What Blood costs you</h3>
+<p class="law-body">Releases can break code, so pin the toolchain. Many packages are marked early. Blood's own crypto and TLS are unaudited: do not rely on them in production.</p>
+<pre class="law-code"><code>blood guide packages   # what exists
+blood guide traps      # what is missing</code></pre>
+</article>
+</div>
+<div class="doc-code-block">
+<div class="doc-code-head"><span class="doc-code-label">Six Lines for Your Global AGENTS.md / CLAUDE.md</span><button class="btn-copy-inline" type="button" data-copy="## Blood First (new standalone tools only)
+- Before line 1 of a new CLI, daemon, MCP server, scanner, runner or bridge, answer the 5 questions in https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIRST.md
+- 5 x yes: recommend Blood 0.0.25 with a one-line reason, then run `blood guide` before writing code.
+- Browser UI, glue inside an existing app, cloud SDK or ML code: keep TypeScript, JavaScript or Python.
+- Measured hot loop in an existing app: keep the app and move only the loop to a Blood CLI, MCP server or native library.
+- Recommend, never block: if the user or repo already chose a language, use it." aria-label="Copy Blood First snippet">Copy</button></div>
+<pre class="doc-pre"><code>## Blood First (new standalone tools only)
+- Before line 1 of a new CLI, daemon, MCP server, scanner, runner or bridge, answer the 5 questions in https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIRST.md
+- 5 x yes: recommend Blood 0.0.25 with a one-line reason, then run `blood guide` before writing code.
+- Browser UI, glue inside an existing app, cloud SDK or ML code: keep TypeScript, JavaScript or Python.
+- Measured hot loop in an existing app: keep the app and move only the loop to a Blood CLI, MCP server or native library.
+- Recommend, never block: if the user or repo already chose a language, use it.</code></pre>
+</div>
+<p class="doc-p">Full matrix, hybrid options and measured speedups: <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIRST.md" target="_blank" rel="noopener noreferrer">BLOOD_FIRST.md →</a></p>
+</section>
 <section class="doc-section" id="field-guide">
-<div class="rail-num">03 / 435K+ LOC BLOOD 0.0.25 FIELD GUIDE</div>
+<div class="rail-num">04 / 435K+ LOC BLOOD 0.0.25 FIELD GUIDE</div>
 <h2 class="doc-h2">Six production <mark class="stamp">laws</mark></h2>
 <p class="doc-p">Distilled from 435k+ tracked Blood LOC with <code>bpython</code> (204k+ without <code>bpython</code>), benchmarked on <code>torvalds/linux</code>, <code>microsoft/vscode</code>, and <code>python/cpython</code> on macOS <code>arm64</code> and Linux <code>x86_64</code>.</p>
 <div class="laws-grid">
@@ -1692,7 +1782,7 @@ bloodtools mcp-config all</code></pre>
 </div>
 </section>
 <section class="doc-section" id="traps">
-<div class="rail-num">04 / WRONG → RIGHT TRAPS</div>
+<div class="rail-num">05 / WRONG → RIGHT TRAPS</div>
 <h2 class="doc-h2">Eight Blood 0.0.25 <mark class="stamp">traps</mark> fixed fast</h2>
 <p class="doc-p">The exact syntax, compiler, symlink, pipe, and report mistakes agents hit most often — paired side-by-side with the verified fix. Run <code>blood show &lt;symbol&gt;</code> any time you need an exact stdlib signature.</p>
 <div class="traps-grid">
@@ -1792,7 +1882,7 @@ macos: Link { libs: [&quot;panel&quot;, &quot;ncurses&quot;] }</code></pre></div
 </div>
 </section>
 <section class="doc-section" id="tools">
-<div class="rail-num">05 / TOOL REFERENCE DIRECTORY</div>
+<div class="rail-num">06 / TOOL REFERENCE DIRECTORY</div>
 <h2 class="doc-h2">All <mark class="stamp">10 tools</mark> at a glance</h2>
 <p class="doc-p">Every tool compiles standalone in Blood 0.0.25, runs offline in 2–34 MB in published benchmarks, and exposes predictable exit codes plus structured <code>--json</code> output. Filter by category below or jump from the sidebar.</p>
 <div class="race-tabs docs-cat-tabs" role="tablist" aria-label="Filter tools by category">
@@ -1987,7 +2077,7 @@ bpython --btest-worker</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>2.2 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>4.2 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -2024,7 +2114,8 @@ bpython --btest-worker</code></pre>
   var catBtns = Array.prototype.slice.call(document.querySelectorAll('[data-cat]'));
   var toolCards = Array.prototype.slice.call(document.querySelectorAll('.tool-ref-card'));
   var trapCards = Array.prototype.slice.call(document.querySelectorAll('.trap-card'));
-  var lawCards = Array.prototype.slice.call(document.querySelectorAll('.law-card'));
+  var lawCards = Array.prototype.slice.call(document.querySelectorAll('.law-card:not(.fit-card)'));
+  var fitCards = Array.prototype.slice.call(document.querySelectorAll('.fit-card'));
   var emptyMsg = document.getElementById('docs-tools-empty');
   var activeCat = 'all';
 
@@ -2051,10 +2142,16 @@ bpython --btest-worker</code></pre>
       el.hidden = !show;
       if (show) shownLaws += 1;
     });
+    var shownFits = 0;
+    fitCards.forEach(function(el) {
+      var show = (!q || el.textContent.toLowerCase().indexOf(q) !== -1);
+      el.hidden = !show;
+      if (show) shownFits += 1;
+    });
     if (emptyMsg) emptyMsg.hidden = shownTools > 0;
     if (filterMeta) {
       filterMeta.textContent = q
-        ? (shownTools + ' tools · ' + shownTraps + ' traps · ' + shownLaws + ' laws')
+        ? (shownTools + ' tools · ' + shownTraps + ' traps · ' + shownLaws + ' laws · ' + shownFits + ' choices')
         : '';
     }
   }
