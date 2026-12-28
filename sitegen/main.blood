@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.5.2"
+    "0.5.3"
 }
 
 @derive(Copy, Eq, Show)
@@ -46,7 +46,7 @@ priv fn write_stdout(text: str) needs { std.sys.Stdio } {
 }
 
 pub fn usage_text() -> str {
-    "sitegen 0.5.2 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
+    "sitegen 0.5.3 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
 }
 
 pub fn format_ms_tenths(elapsed_ns: u64) -> str {
@@ -331,7 +331,7 @@ test "build_site_end_to_end" {
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
         }
-        for label in ["v0.5.2", "272/272", "33/33", "23/23", "68/68", "bguard hook", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
+        for label in ["v0.5.3", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "272/272", "33/33", "23/23", "68/68", "bguard hook", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert html.contains("bloodtools sync") && docs_html.contains("bloodtools sync --pin")

@@ -75,8 +75,8 @@ priv fn supports_update(tag: str) -> bool {
 }
 
 // Pin the installer independently of the release mirror and the artifact pin.
-priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.5.2/install.sh"
-priv const SYNC_INSTALLER_SHA: str = "dd25aa540366390275b52524851b106abce6b6c7c9295688d1366c60c9b8bf81"
+priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.5.3/install.sh"
+priv const SYNC_INSTALLER_SHA: str = "6112e521b1233122c16e7637e6f9e152876ae1755abf4c280c31aca4d8c0c433"
 
 priv fn remote_install(opts: SyncOptions, target: SyncTarget) -> str
     needs { std.sys.Process } fails { CliError, std.sys.IoError } {

@@ -1534,14 +1534,14 @@ a:focus-visible, button:focus-visible {
 <div class="wrap">
 <div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>bloodtools Documentation · Blood 0.0.25 · 16 CLIs + 2 Shared Libraries</span></div>
 <h1 class="docs-title">Operational <mark class="stamp">Docs</mark> &amp; Field Guide</h1>
-<p class="docs-lead">Install <code>v0.5.2</code>, configure your coding agent and look up the commands. The suite spans 18 public repositories, including <a href="#libraries">two shared libraries</a>.</p>
+<p class="docs-lead">Install <code>v0.5.3</code>, configure your coding agent and look up the commands. The suite spans 18 public repositories, including <a href="#libraries">two shared libraries</a>.</p>
 <div class="docs-rule1-banner">
 <span class="docs-rule1-badge">RULE #1</span>
 <p class="docs-rule1-text">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>
 </div>
 <div class="hero-specs docs-hero-specs">
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> 435k+ tracked Blood LOC with bpython (204k+ without)</span>
-<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 16 CLIs (v0.5.2) + optional bpython</span>
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 16 CLIs (v0.5.3) + optional bpython</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> 272/272 torture PASS · 68/68 broute tests</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Prebuilt macOS arm64 + Linux x86_64</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Press <code>/</code> to filter docs</span>
@@ -1602,7 +1602,7 @@ a:focus-visible, button:focus-visible {
 <section class="doc-section" id="install">
 <div class="rail-num">01 / INSTALL &amp; QUICKSTART</div>
 <h2 class="doc-h2">Zero-dependency <mark class="stamp">prebuilt</mark> install</h2>
-<p class="doc-p">Prebuilt, SHA-256 verified release binaries for all 16 CLIs (<code>v0.5.2</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>
+<p class="doc-p">Prebuilt, SHA-256 verified release binaries for all 16 CLIs (<code>v0.5.3</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>
 <p class="doc-p">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds.</p>
 <p class="doc-p">Run <code>sh install.sh --uninstall --prefix DIR</code> to remove unchanged suite files recorded in that directory. The optional runtime and its standard library stay in place.</p>
 <p class="doc-p">Add <code>--with-bpython</code> for the optional Python runtime. It installs <code>bpython</code> with its <code>stdlib/</code> beside it and checks that <code>import json</code> works. If the release has no complete runtime, unpinned installs with Blood and Git build it from source. On macOS, run <code>brew install openssl xz</code> first.</p>
@@ -1633,10 +1633,10 @@ bloodtools update</code></pre>
 <p class="doc-p">Use <code>--version vX.Y.Z</code> to select a tag. The hub detects its own directory and layout. Override them with <code>--dir DIR</code> and <code>--single-file</code> or <code>--tarball</code>. Use <code>--base-url URL</code> for a trusted HTTPS releases mirror.</p>
 <p class="doc-p">System curl handles HTTPS. Blood checks the release SHA256SUMS and any additional <code>--sha256 HEX</code> pin before staging the tools. Each file swaps atomically, with rollback on a failed swap. The optional bpython and its standard library stay in place.</p>
 <h3 class="doc-h3">Sync a pinned release</h3>
-<p class="doc-p">Use the v0.5.2 hub to check all 16 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>
+<p class="doc-p">Use the v0.5.3 hub to check all 16 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>
 <div class="doc-code-block">
 <div class="doc-code-head"><span class="doc-code-label">bloodtools-pin.json</span><button class="btn-copy-inline" type="button" data-copy="{
-  &quot;version&quot;: &quot;v0.5.2&quot;,
+  &quot;version&quot;: &quot;v0.5.3&quot;,
   &quot;darwin_arm64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
   &quot;darwin_arm64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
   &quot;linux_x86_64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
@@ -1644,7 +1644,7 @@ bloodtools update</code></pre>
   &quot;hosts&quot;: [&quot;build-a&quot;, &quot;build-b&quot;]
 }" aria-label="Copy pin file template">Copy</button></div>
 <pre class="doc-pre"><code>{
-  &quot;version&quot;: &quot;v0.5.2&quot;,
+  &quot;version&quot;: &quot;v0.5.3&quot;,
   &quot;darwin_arm64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
   &quot;darwin_arm64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
   &quot;linux_x86_64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
@@ -2038,12 +2038,16 @@ std.sys.Process.run_status(cmd)?</code></pre></div>
 <div class="tool-title-group"><span class="tool-idx num">01</span><h3 class="tool-ref-name">btest</h3><span class="tool-cat-tag">Testing &amp; QA</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest repository on GitHub">github.com/vilmerfrost/btest →</a>
 </div>
-<p class="tool-ref-summary">Detect .venv or choose --python PATH. In auto mode, stock pytest confirms failed files when available. Set attributes on config, session and request. Test pgvector, roles, settings and RLS in the simulator or use native psycopg over TCP. 84/84 unit tests, 33/33 torture and 50/50 mutations.</p>
+<p class="tool-ref-summary">Detect .venv or choose --python PATH. In auto mode, stock pytest confirms failed files when available. Set attributes on config, session and request. Test pgvector, roles, settings and RLS in the simulator or use native psycopg over TCP. 85/85 unit tests, 33/33 torture and 50/50 mutations.</p>
 <div class="doc-code-block doc-code-compact">
-<div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --cache-shared --changed-from main --progress-jsonl --compact
+<div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="btest --version
+btest pytest --help
+btest pytest tests/ --cache-shared --changed-from main --progress-jsonl --compact
 btest cache merge --from shard1.db --from shard2.db --to shared.db
 btest run --repo . --flake-check --strict-blood" aria-label="Copy btest commands">Copy</button></div>
-<pre class="doc-pre"><code>btest pytest tests/ --cache-shared --changed-from main --progress-jsonl --compact
+<pre class="doc-pre"><code>btest --version
+btest pytest --help
+btest pytest tests/ --cache-shared --changed-from main --progress-jsonl --compact
 btest cache merge --from shard1.db --from shard2.db --to shared.db
 btest run --repo . --flake-check --strict-blood</code></pre>
 </div>
@@ -2074,12 +2078,14 @@ bview audit --from-repo . --base-url http://127.0.0.1:8787 --html-report out.htm
 <div class="tool-title-group"><span class="tool-idx num">03</span><h3 class="tool-ref-name">bssh</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bssh" target="_blank" rel="noopener noreferrer" aria-label="Open bssh repository on GitHub">github.com/vilmerfrost/bssh →</a>
 </div>
-<p class="tool-ref-summary">bssh 1.1 (32/32 torture): 39 µs encrypted exec, 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, non-TTY stdin EOF, --policy &lt;toml&gt; (exit 77), outbound phone relay / Face ID Passkey, and zero-bloat Red &amp; Black Web/PWA UI.</p>
+<p class="tool-ref-summary">Tap Paste on the first mobile keybar. HTTPS uses the Clipboard API and HTTP opens a paste prompt. bssh 1.1 (32/32 torture) supports 39 µs encrypted exec, 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, non-TTY stdin EOF, --policy &lt;toml&gt; (exit 77), outbound phone relay / Face ID Passkey, and zero-bloat Red &amp; Black Web/PWA UI.</p>
 <div class="doc-code-block doc-code-compact">
-<div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bssh exec &lt;host&gt; --cwd &lt;repo&gt; --timeout 5m -- sh -c 'export PATH=&quot;$HOME/.local/bin:/opt/homebrew/bin:$PATH&quot;; blood test'
+<div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bssh service install --os macos --background --dry-run
+bssh exec &lt;host&gt; --cwd &lt;repo&gt; --timeout 5m -- sh -c 'export PATH=&quot;$HOME/.local/bin:/opt/homebrew/bin:$PATH&quot;; blood test'
 bssh offload &lt;host&gt; --back --policy ./bssh.toml -- cargo test
 bssh upgrade @all &amp;&amp; bssh mirror ./src &lt;host&gt;:/tmp/src" aria-label="Copy bssh commands">Copy</button></div>
-<pre class="doc-pre"><code>bssh exec &lt;host&gt; --cwd &lt;repo&gt; --timeout 5m -- sh -c 'export PATH=&quot;$HOME/.local/bin:/opt/homebrew/bin:$PATH&quot;; blood test'
+<pre class="doc-pre"><code>bssh service install --os macos --background --dry-run
+bssh exec &lt;host&gt; --cwd &lt;repo&gt; --timeout 5m -- sh -c 'export PATH=&quot;$HOME/.local/bin:/opt/homebrew/bin:$PATH&quot;; blood test'
 bssh offload &lt;host&gt; --back --policy ./bssh.toml -- cargo test
 bssh upgrade @all &amp;&amp; bssh mirror ./src &lt;host&gt;:/tmp/src</code></pre>
 </div>
@@ -2131,7 +2137,7 @@ bbrain index --db /tmp/repo.bbrain.db --jsonl notes.jsonl --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">06</span><h3 class="tool-ref-name">bcomp</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bcomp" target="_blank" rel="noopener noreferrer" aria-label="Open bcomp repository on GitHub">github.com/vilmerfrost/bcomp →</a>
 </div>
-<p class="tool-ref-summary">1.28 GB/s dynamic context-window compiler (16/16 torture) with native domain compressors (vitest/jest, tsc/vue-tsc, gh CI job headers, docker/psql, blood), --session &lt;id&gt; delta (-98.7%), pack --slices, and NDJSON/NUL bypass.</p>
+<p class="tool-ref-summary">Redacts tokens even in short, non-verbatim output. 1.28 GB/s dynamic context-window compiler (16/16 torture) with native domain compressors (vitest/jest, tsc/vue-tsc, gh CI job headers, docker/psql, blood), --session &lt;id&gt; delta (-98.7%), pack --slices, and NDJSON/NUL bypass.</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bcomp run --session s1 -- vitest run
 bcomp run -- blood test
@@ -2254,13 +2260,13 @@ broute spin-check --hours 2 --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">13</span><h3 class="tool-ref-name">blint</h3><span class="tool-cat-tag">Bug Hunting</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/blint" target="_blank" rel="noopener noreferrer" aria-label="Open blint repository on GitHub">github.com/vilmerfrost/blint →</a>
 </div>
-<p class="tool-ref-summary">Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. 3–8 ms review · v2.0.0 · 18/18 tests · 19/19 torture</p>
+<p class="tool-ref-summary">Pipe a patch to blint review --diff - or use blint review --help. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. 3–8 ms review · v2.0.0 · 18/18 tests · 19/19 torture</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="blint review --base main --format sarif" aria-label="Copy blint commands">Copy</button></div>
 <pre class="doc-pre"><code>blint review --base main --format sarif</code></pre>
 </div>
 <div class="tool-ref-meta">
-<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--base REF, --diff PATCH, --config FILE</span></div>
+<div><span class="meta-key">FLAGS:</span> <span class="meta-val">--base REF, --diff PATCH or - for stdin, --config FILE</span></div>
 <div><span class="meta-key">EXIT / JSON:</span> <span class="meta-val">Choose --format text, json or sarif.</span></div>
 </div>
 </article>
@@ -2269,7 +2275,7 @@ broute spin-check --hours 2 --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">14</span><h3 class="tool-ref-name">bguard</h3><span class="tool-cat-tag">Bug Hunting</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bguard" target="_blank" rel="noopener noreferrer" aria-label="Open bguard repository on GitHub">github.com/vilmerfrost/bguard →</a>
 </div>
-<p class="tool-ref-summary">Run hooks directly without Python. Match tools and paths, check file and environment rules without spawning processes and report structured deny_code values. 28 µs streaming · 1.45 ms cold on Mac · v2.1.0 · 34/34 tests · 23/23 torture</p>
+<p class="tool-ref-summary">Use bguard hook --help for policy options. The shell parser accepts $? and ${?} in arguments only. Ordinary variable expansion stays blocked. 28 µs streaming · 1.45 ms cold on Mac · v2.1.0 · 36/36 tests · 23/23 torture</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bguard hook --provider claude --policy-dir DIR" aria-label="Copy bguard commands">Copy</button></div>
 <pre class="doc-pre"><code>bguard hook --provider claude --policy-dir DIR</code></pre>
@@ -2299,7 +2305,7 @@ broute spin-check --hours 2 --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">16</span><h3 class="tool-ref-name">bloodtools</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer" aria-label="Open bloodtools repository on GitHub">github.com/vilmerfrost/bloodtools →</a>
 </div>
-<p class="tool-ref-summary">Use bloodtools update locally or bloodtools sync --pin FILE across hosts. Check SHA-256 pins, bootstrap missing hubs and upgrade bssh in place. &lt; 5 ms warm inventory · v0.5.2 · 16 CLIs · 2 shared libraries</p>
+<p class="tool-ref-summary">Use bloodtools update locally or bloodtools sync --pin FILE across hosts. Check SHA-256 pins, bootstrap missing hubs and upgrade bssh in place. &lt; 5 ms warm inventory · v0.5.3 · 16 CLIs · 2 shared libraries</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bloodtools versions --json" aria-label="Copy bloodtools commands">Copy</button></div>
 <pre class="doc-pre"><code>bloodtools versions --json</code></pre>
@@ -2336,7 +2342,7 @@ bpython --btest-worker</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>1.9 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>2.2 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>

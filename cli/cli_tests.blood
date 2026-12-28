@@ -242,7 +242,7 @@ test "versions JSON follows links and invalidates equal-length replacements imme
             let cold = fleet_versions(hub, tmp.path(), false)
             let warm = fleet_versions(hub, tmp.path(), false)
             let report = std.json.decode<FleetReport>(std.json.encode(warm))?
-            assert report.hub_version == "0.5.2" && report.hub_version == VERSION && !report.platform.is_empty()
+            assert report.hub_version == "0.5.3" && report.hub_version == VERSION && !report.platform.is_empty()
             assert report.install_dir == std.sys.Fs.resolve(tmp.path())?
             assert report.tools.len() == 17 && report.tools[0].name == "bloodtools"
             assert report.tools[4].path == std.sys.Fs.resolve(target)?
@@ -266,6 +266,7 @@ test "versions JSON follows links and invalidates equal-length replacements imme
 test "embedded banners outrank dependency literals" {
     assert embedded_version(std.bytes.of_str("3.55.0\nbbrain 1.2.4\n"), "bbrain") == "1.2.4"
     assert embedded_version(std.bytes.of_str("3.55.0"), "btest") == ""
+    assert embedded_version(std.bytes.of_str("btest 0.5.3 (Stage 7B)"), "btest") == "0.5.3"
     assert embedded_version(std.bytes.of_str("canary engine (Stage 7B)"), "btest") == "Stage 7B"
 }
 
