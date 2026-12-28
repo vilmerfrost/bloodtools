@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.5.4"
+    "0.5.5"
 }
 
 @derive(Copy, Eq, Show)
@@ -46,7 +46,7 @@ priv fn write_stdout(text: str) needs { std.sys.Stdio } {
 }
 
 pub fn usage_text() -> str {
-    "sitegen 0.5.4 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
+    "sitegen 0.5.5 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
 }
 
 pub fn format_ms_tenths(elapsed_ns: u64) -> str {
@@ -319,7 +319,7 @@ test "build_site_end_to_end" {
         assert(html.contains("bdiff-live"))
         assert(html.contains("bmerge"))
         assert(html.contains("broute"))
-        assert(html.contains("by pure Blood 0.0.25"))
+        assert(html.contains("by pure Blood 0.0.26"))
         assert(html.contains("https://bloodtools.bloodpkgs.org/install.sh"))
         assert(html.contains("--single-file"))
         assert(html.contains("--from-source"))
@@ -331,7 +331,7 @@ test "build_site_end_to_end" {
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
         }
-        for label in ["v0.5.4", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "277/277", "33/33", "28/28", "68/68", "bguard dispatch", "[[escalate]]", "41/41", "1.34 ms", "0.77 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
+        for label in ["v0.5.5", "v2.2.1", "50/50", "read-only gh api", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "285/285", "33/33", "36/36", "68/68", "bguard dispatch", "[[escalate]]", "49/49", "1.659 ms", "0.900 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert all_races().len() == 8
@@ -340,6 +340,7 @@ test "build_site_end_to_end" {
         assert html.contains("bloodtools sync") && docs_html.contains("bloodtools sync --pin")
         assert docs_html.contains("linux_x86_64_bin_sha256") && docs_html.contains("--remote-only")
         assert(docs_html.contains("blood guide"))
+        assert docs_html.contains("#8925") && docs_html.contains("#9371") && docs_html.contains("for item in move items")
         assert(docs_html.contains("41.7 GiB"))
         assert(docs_html.contains("2.90 GiB"))
         assert(docs_html.contains("bpython"))

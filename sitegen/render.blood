@@ -57,7 +57,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     let install_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
     let single_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     h.push_str("<main id=\"main\">\n<section class=\"hero-band\" id=\"top\">\n<div class=\"wrap hero-grid\">\n<div>\n")
-    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.25 · 16 CLIs · v0.5.4 · 277/277 torture checks</span></div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.26 · 16 CLIs · v0.5.5 · 285/285 torture checks</span></div>\n")
     h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
     h.push_str("<p class=\"hero-sub\">Search code, prepare worktrees, run tests and review changes with <span class=\"hi\">16 Pure-Blood CLIs</span>. One install for macOS arm64 or Linux x86_64.</p>\n")
     h.push_str("<div class=\"install-line\">\n")
@@ -83,7 +83,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     h.push_str("</div>\n</div>\n")
     h.push_str("<div class=\"hero-art\">\n")
     h.push_str(render_hero_sculpture_svg())
-    h.push_str("<div class=\"hero-art-caption num\">01 // BLOOD 0.0.25 · 0 DEPENDENCIES</div>\n")
+    h.push_str("<div class=\"hero-art-caption num\">01 // BLOOD 0.0.26 · 0 DEPENDENCIES</div>\n")
     h.push_str("</div>\n</div>\n</section>\n")
 }
 
@@ -111,7 +111,7 @@ priv fn push_speed_race_band(mut h: std.bytes.Bytes) {
     h.push_str("<p class=\"race-sub\" id=\"race-sub\">${html_escape(first.subtitle)}</p>")
     h.push_str("</div><button class=\"race-replay\" id=\"race-replay\" type=\"button\">Replay Race</button></div>\n")
     h.push_str("<div class=\"race-tracks\">\n<div>")
-    h.push_str("<div class=\"track-head\"><span class=\"track-name-blood\" id=\"race-blood-lbl\">${html_escape(first.tool)} (Blood 0.0.25)</span><span class=\"track-time-blood num\" id=\"race-blood-time\">${html_escape(first.blood_display)} · DONE</span></div>")
+    h.push_str("<div class=\"track-head\"><span class=\"track-name-blood\" id=\"race-blood-lbl\">${html_escape(first.tool)} (Blood 0.0.26)</span><span class=\"track-time-blood num\" id=\"race-blood-time\">${html_escape(first.blood_display)} · DONE</span></div>")
     h.push_str("<div class=\"track-rail\"><div class=\"track-fill-blood\" id=\"race-blood-bar\" style=\"width:100%\"></div></div>")
     h.push_str("</div>\n<div>")
     h.push_str("<div class=\"track-head\"><span class=\"track-name-stock\" id=\"race-stock-lbl\">${html_escape(first.stock_name)}</span><span class=\"track-time-stock num\" id=\"race-stock-time\">${html_escape(first.stock_display)}</span></div>")
@@ -248,7 +248,7 @@ priv fn push_race_json(mut h: std.bytes.Bytes) {
 
 priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
     h.push_str("<footer class=\"site-footer\">\n<div class=\"wrap footer-inner\">\n")
-    h.push_str("<div class=\"footer-stamp num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>\n")
+    h.push_str("<div class=\"footer-stamp num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.26 · Audited <strong>0 bugs</strong> by bview</div>\n")
     h.push_str("<div class=\"footer-links\">\n")
     h.push_str("<a class=\"footer-link\" href=\"docs/\">Docs</a>\n")
     h.push_str("<a class=\"footer-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")
@@ -295,7 +295,7 @@ priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
     ledgerItems.forEach(function(el, i) { el.classList.toggle('active', i === idx); });
     rTitle.textContent = r.title;
     rSub.textContent = r.sub;
-    rBloodLbl.textContent = r.tool + ' (Blood 0.0.25)';
+    rBloodLbl.textContent = r.tool + ' (Blood 0.0.26)';
     rStockLbl.textContent = r.sName;
     rBadge.textContent = r.badge;
     rMem.textContent = r.mem;

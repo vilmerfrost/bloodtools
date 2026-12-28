@@ -2,7 +2,7 @@
 set -eu
 
 REPO="vilmerfrost/bloodtools"
-DEFAULT_VERSION="v0.5.4"
+DEFAULT_VERSION="v0.5.5"
 ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud"
 
 PREFIX="${PREFIX:-$HOME/.local/bin}"
@@ -19,7 +19,7 @@ SELECTED_TOOLS=""
 
 usage() {
   cat <<'EOF'
-bloodtools installer — pure-Blood 0.0.25 suite (16 CLIs including bloodtools)
+bloodtools installer — pure-Blood 0.0.26 suite (16 CLIs including bloodtools)
 
 Usage:
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh
@@ -30,12 +30,12 @@ Options:
   --uninstall         Remove unchanged suite binaries and links recorded in the prefix
   --list-tools        Print the 16 release CLI names
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
-  --version TAG       Release tag to install (default: v0.5.4)
+  --version TAG       Release tag to install (default: v0.5.5)
   --base-url URL      HTTPS release mirror or file:/// fixture (requires a pin)
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
   --with-bpython      Include the optional Python runtime and its stdlib/ (build if missing with Blood + git, unless pinned)
   --tool NAME         Install only a specific tool (may be repeated)
-  --from-source       Build from source using the local Blood 0.0.25+ toolchain
+  --from-source       Build from source using the local Blood 0.0.26+ toolchain
   -h, --help          Show this help message
 
 Tools (the bloodtools hub is always installed):

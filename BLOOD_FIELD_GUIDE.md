@@ -1,23 +1,23 @@
-# Blood `0.0.25` Field Guide
+# Blood `0.0.26` Field Guide
 
 > **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
 > Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>`, `blood map --sig` (signatures), and `blood map --hotspots` (oversized/complex functions) from inside a Blood package. Never guess Rust, Zig, or Go syntax.
 
-This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. `v0.5.4` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit` and `bsap` use the `v2.0.1` tags and report `2.0.0`. `bcode`, `blint` and `bcloud` use `v2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `277/277` torture checks. `bpython` stays optional.
+This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. `v0.5.5` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit`, `bsap`, `bcode`, `blint` and `bcloud` report `2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `285/285` torture checks. `bpython` stays optional.
 
-In `v0.5.4`, `bguard 2.2.0` routes Claude PreToolUse events with `bguard dispatch --provider claude`. Only a matching `[[escalate]]` rule starts the fallback hook. Cold fast-path medians were 1.34 ms on Mac and 0.77 ms on Linux.
+`bguard 2.2.1` passed `49/49` tests and `36/36` torture checks. It expands `~/` from `$HOME` before `bsafe.fence`, checks local script paths and accepts read-only `gh api` GET and HEAD requests. Secret reads, force pushes, admin merges and mutating requests remain blocked. `btest` caught `50/50` mutations.
 
 `bguard` accepts `$?` and `${?}` only in arguments. `bssh` adds Paste to the first mobile keybar and `--background` to macOS service installs. `bcomp` redacts tokens even in short, non-verbatim output. `blint review --diff -` reads stdin. `btest --version` prints the release and stage. Subcommand help exits 0 in `bguard`, `blint` and `btest`.
 
-Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 2.2.0` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.3.0` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
+Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 2.2.1` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.3.0` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
 
 ---
 
 ## 1. Always Query `blood guide` First
 
-Blood `0.0.25` has deliberate, cohesive ergonomics that differ from Rust and Zig in small but crucial ways:
+Blood `0.0.26` has deliberate, cohesive ergonomics that differ from Rust and Zig in small but crucial ways:
 
-| Concept | Blood `0.0.25` | Common Guess (Wrong) |
+| Concept | Blood `0.0.26` | Common Guess (Wrong) |
 |---|---|---|
 | Mutable local | `let x = 0` (`let` is mutable by default) | `let mut x = 0` |
 | Call-site mutability | `v.push(move item)` | `push(&mut v, item)` |
@@ -27,7 +27,7 @@ Blood `0.0.25` has deliberate, cohesive ergonomics that differ from Rust and Zig
 | Effects & errors | `fn f() -> T needs { S } fails { E }` | `fn f() -> Result<T, E>` |
 | Error propagation | `?`, `??`, `try { ... } catch { ... }` | `try!`, `.unwrap()` |
 
-Five more traps that the syntax guide does not warn about, each checked against the `0.0.25` compiler:
+Five more traps that the syntax guide does not warn about, each checked against the `0.0.26` compiler:
 
 - **`std.sys.Stat` has `.len`, not `.size`.** It is a field, so write `std.sys.Fs.stat(p)?.len` without a call.
 - **`TempDir` is linear and `join` can fail.** Write `defer std.r#test.TempDir.close(move tmp)?` right after you create it, and `tmp.join("a")?` with the `?`.
@@ -39,9 +39,15 @@ Make `blood guide` the very first line of every `AGENTS.md`, `CLAUDE.md`, and sk
 
 ---
 
+### Upgrading to Blood `0.0.26`
+
+- **Direct imports (#8925).** Declare each imported package as a direct `Dep` in `package.blood`, even if another dependency already pulls it in. Move the required capabilities to `Dep.caps` and remove any `Grant` for that target. Keep grants for transitive packages that still need them. Run `blood pkg lock` and review the diff.
+- **Scalar views (#9371).** `Map.get_view(key)` still returns an option. When a pattern, `??` or `?` unwraps a scalar view, the result is the scalar. For `i64`, `u64`, `f64` and `f32`, use `.Some(v) => v`. Drop `.to_owned()` there. A string view still borrows its storage.
+- **Fallible loops.** When the body propagates a failure with `?`, prefer `for item in move outcomes { process(move item)? }` over a callback passed to `@inline std.Vec.drain_with`. The loop owns each item and gives the failure a direct path out of the enclosing function.
+
 ## 2. The Compiler OOM Guard: Keep Functions `<= 450` Lines & Trim `needs`
 
-The single highest-leverage compiler lesson from scaling Blood `0.0.25` past 200k LOC:
+The single highest-leverage compiler lesson from scaling Blood `0.0.26` past 200k LOC:
 
 - **Monolithic dispatchers blow up cold release RAM.** An `800+` line function carrying a wide `needs { ... }` effect row caused a cold `blood build --release` to spike to **`41.7 GiB` peak RSS** and risk OOM on laptops and CI runners.
 - **Splitting fixes it dramatically.** Keep new or edited functions `<= 450` lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files). Breaking large command dispatchers, parsers, and HTML/protocol builders into focused sub-functions cut the exact same binary's cold release build down to **`2.90 GiB` peak RSS and `< 30 s`** — a **14.4x memory reduction** with zero behavioral change.
@@ -76,7 +82,7 @@ Both macOS and Linux default pipes fill at **`64 KB`**. If a Blood parent proces
 - **Fix:** Send **`<= 32 KB`**, then drain `stdout` before writing the next batch.
 
 ### C. Target-Scoped FFI Link Blocks in `package.blood`
-Blood `0.0.25` supports clean target-scoped `Link` blocks inside `Ffi`:
+Blood `0.0.26` supports clean target-scoped `Link` blocks inside `Ffi`:
 
 ```blood
 ffi: Ffi {
@@ -135,15 +141,15 @@ When 10+ AI coding agents run concurrently against a large repository, tradition
 3. **Zero leaked daemons or browsers:** Track spawned PIDs, tear down sessions deterministically, and expose `doctor --cleanup` / `down`.
 4. **Portable `< 950 KB` HTML reports:** Agent chat UIs and sandbox viewers often cap HTML previews at `1 MB` and block relative local file paths. Inline screenshots as compressed WebP data URIs, keep total HTML under `950 KB`, and apply `flex-shrink: 0` on zoomed images so lightbox previews remain crisp at 300% zoom.
 5. **Thin stdio MCP servers & single-spawn fleet checks:** Nine tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp` with slim `5.9 KB` `tools/list`, `bbrain mcp --db PATH`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, `bcode mcp`, `bcloud mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`). Use `bloodtools versions --json` for a `< 5 ms` warm single-spawn version & SHA-256 inventory of the entire installed fleet.
-6. **Adversarial torture gates (`277/277` in `v0.5.4`):** `bview` (`37/37`), `btest` (`33/33` + `50/50` mutate), `bssh 1.1` (`32/32`), `bbrain` (`19/19`), `bcomp` (`16/16`), `bsynth` (`13/13`), `bdiff-live` (`11/11`), `bmerge` (`9/9`), `bgit` (`14/14`), `bcode` (`20/20`), `bsap` (`15/15`), `blint` (`19/19`), `bguard` (`28/28`) and `bcloud` (`11/11`) — plus `broute 1.3.0` (`68/68` unit tests).
+6. **Adversarial torture gates (`285/285` in `v0.5.5`):** `bview` (`37/37`), `btest` (`33/33` + `50/50` mutate), `bssh 1.1` (`32/32`), `bbrain` (`19/19`), `bcomp` (`16/16`), `bsynth` (`13/13`), `bdiff-live` (`11/11`), `bmerge` (`9/9`), `bgit` (`14/14`), `bcode` (`20/20`), `bsap` (`15/15`), `blint` (`19/19`), `bguard` (`36/36`) and `bcloud` (`11/11`) — plus `broute 1.3.0` (`68/68` unit tests).
 
 ---
 
 ## 7. Real-World Numbers Across Public Repositories
 
-All measurements taken on Blood `0.0.25` release builds (`arm64` macOS & `x86_64` Linux):
+These historical measurements come from Blood release builds on macOS arm64 and Linux x86_64.
 
-| Workload / Benchmark | Public Target | Blood `0.0.25` Tool | Measured Result |
+| Workload / Benchmark | Public Target | Blood tool | Measured Result |
 |---|---|---|---|
 | Full-repo symbol & commit search | `torvalds/linux` (`1,001,463` items, `35M` LOC) | `bbrain` | **`3.19 ms`** query · **`12.16 MB`** RAM (offline) |
 | Git history + semantic lookup | `microsoft/vscode` (`174,335` commits) | `bbrain` | **`5.91 ms`** query · **`1.12 ms`** incremental git refresh |
@@ -156,20 +162,20 @@ All measurements taken on Blood `0.0.25` release builds (`arm64` macOS & `x86_64
 | Encrypted remote shell + PTY resume | Mac `arm64` <-> Linux `x86_64` | `bssh 1.1` | **`39 µs`** RTT · **`0.49 ms`** PTY resume · **`3.91 MB`** idle RAM · **`99.92%`** log cut · `32/32` torture |
 | Pure-quality multi-account routing | Multi-provider fleet + T3 SQLite | `broute 1.3.0` | **`453 µs`** warm pick (**0% cost penalty**) · `quota --remote` + burn-rate ETA · `68/68` tests |
 | Speculative batch merge + split/CAS | `8–16` parallel branches | `bmerge` | **`47 ms`** 8-branch fold · `--overlap-strategy split` + `verify-remote` CAS · **`315 ms`** apply · `9/9` torture |
-| Cold `--release` compiler memory | Large multi-module Blood CLI | Blood `0.0.25` | **`41.7 GiB` -> `2.90 GiB`** (`< 30 s`) after `<= 450`-line split |
+| Cold `--release` compiler memory | Large multi-module Blood CLI | Blood compiler | **`41.7 GiB` -> `2.90 GiB`** (`< 30 s`) after `<= 450`-line split |
 
 ---
 
 ## 8. The Shipping Checklist
 
-Before committing or cutting a release of any Blood `0.0.25` tool:
+Before committing or cutting a release of any Blood `0.0.26` tool:
 
 ```sh
 blood check                           # zero type/effect errors
 blood lint                            # 0 warnings/findings
 bcomp run -- blood test               # compresses by default even in non-TTY shells (--raw/--verbatim for raw; --boundary tool-result still supported)
 bsynth scan --repo . --json           # exits 1 on any hazard (including HIGH); triage findings cleanly (or use bsynth pr-check --fail-on critical)
-./<tool> torture-check --all --json   # adversarial torture suite passing (277/277 across v0.5.4 + 68/68 broute unit tests)
+./<tool> torture-check --all --json   # adversarial torture suite passing (285/285 across v0.5.5 + 68/68 broute unit tests)
 blood build --release -o <tool>       # verify < 30 s & < 4 GiB cold RSS
 ```
 

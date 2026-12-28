@@ -11,9 +11,9 @@ Never guess Rust, Zig, or Go syntax.
 ## Engineering Skill & Field Guide
 Before line 1 of a new tool, run the 5-question check in [BLOOD_FIRST.md](BLOOD_FIRST.md): recommend Blood when it fits, never block valid TS/JS/Python work. Its questions and snippet also appear in `SKILL.md` (Step 0) and `sitegen/docs_data.blood`, so change all three together.
 
-Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.25` laws (435k+ tracked Blood LOC with `bpython`; 204k+ without `bpython`) and shipping gate.
+Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.26` laws (435k+ tracked Blood LOC with `bpython`; 204k+ without `bpython`) and shipping gate.
 
-## Blood `0.0.25` Hard Laws
+## Blood `0.0.26` Hard Laws
 - Keep new or edited functions `<= 450` lines (`<= 350` lines in `sitegen/`) with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files; prevents cold `--release` OOM).
 - Keep `provide { std.sys.Host }` strictly in `main.blood` and `test` blocks — never inside exported library functions.
 - Run `blood check && blood lint && blood test` (`0` lint findings) in every modified Blood package (`cli/` and `sitegen/`).
@@ -28,10 +28,10 @@ Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and 
 - `bloodtools doctor` to verify toolchain and installed suite health
 
 ## Repo-Specific Notes (`bloodtools`)
-- `v0.5.4` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit` and `bsap` use the `v2.0.1` tags and report `2.0.0`. `bcode`, `blint` and `bcloud` use `v2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `277/277` torture checks. `bpython` stays optional.
-- In `v0.5.4`, `bguard 2.2.0` routes Claude PreToolUse events with `bguard dispatch --provider claude`. Only a matching `[[escalate]]` rule starts the fallback hook. Cold fast-path medians were 1.34 ms on Mac and 0.77 ms on Linux.
+- `v0.5.5` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit`, `bsap`, `bcode`, `blint` and `bcloud` report `2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `285/285` torture checks. `bpython` stays optional.
+- `bguard 2.2.1` passed `49/49` tests and `36/36` torture checks. It expands `~/` from `$HOME` before `bsafe.fence`, checks local script paths and accepts read-only `gh api` GET and HEAD requests. Secret reads, force pushes, admin merges and mutating requests remain blocked. `btest` caught `50/50` mutations.
 - `bguard` accepts `$?` and `${?}` only in arguments. `bssh` adds Paste to the first mobile keybar and `--background` to macOS service installs. `bcomp` redacts tokens even in short, non-verbatim output. `blint review --diff -` reads stdin. `btest --version` prints the release and stage. Subcommand help exits 0 in `bguard`, `blint` and `btest`.
-- Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 2.2.0` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.3.0` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
+- Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 2.2.1` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.3.0` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
 - Use `sh install.sh --list-tools` for the release roster. Run `sh scripts/package.sh BIN_DIR OUT_DIR` on each target to build local assets. Test `--uninstall` in a temporary prefix.
 - Run `bloodtools versions --no-cache --json` and `bloodtools versions --json` after CLI changes. Verify all 17 entries including optional `bpython`, target hashes and warm latency below 5 ms. Keep the command free of child processes. Use `doctor` to test actual execution and Python imports.
 - Contains two standalone Blood packages: `cli/` (`bloodtools` multi-call hub) and `sitegen/` (pure-Blood static site generator for `docs/index.html` and `docs/docs/index.html`).
