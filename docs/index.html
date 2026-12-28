@@ -1014,7 +1014,7 @@ a:focus-visible, button:focus-visible {
 <section class="hero-band" id="top">
 <div class="wrap hero-grid">
 <div>
-<div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>Blood 0.0.25 · Nine Standalone Tools · v0.3.0 Prebuilt</span></div>
+<div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>Blood 0.0.25 · Nine Standalone Tools · v0.4.0 Prebuilt · 169/169 Torture PASS</span></div>
 <h1 class="hero-title">Developer tools at <mark class="stamp">native speed</mark></h1>
 <p class="hero-sub">Nine tiny standalone apps written in Blood. Prebuilt for macOS arm64 &amp; Linux x86_64 with zero compiler needed — built to replace sluggish scripts, heavy browsers, and bloated test runners for <span class="hi">humans and AI coding agents</span>.</p>
 <div class="install-line">
@@ -1027,7 +1027,7 @@ a:focus-visible, button:focus-visible {
 <div class="hero-specs">
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Prebuilt &lt; 2 s install</span>
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>2–34 MB in benchmarks</span>
-<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>1-file BLDTLS01 bundle</span>
+<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>169/169 torture + 45/45 broute</span>
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>Runs 100% offline</span>
 </div>
 </div>
@@ -1121,9 +1121,9 @@ a:focus-visible, button:focus-visible {
 </svg></div>
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">01</span><h3 class="tool-name">btest</h3><span class="tool-cat-tag">Testing &amp; QA</span></div><span class="tool-stat-hi num">31.7× faster cold DB · 1,957× faster warm</span></div>
-<p class="tool-desc">Runs real Python &amp; Postgres suites via persistent bpython + bpy_pg bridge without CPython, hashes functions for 0 ms skips, shrinks failures 89–97% with --compact, and flags flakes in &lt; 50 ms.</p>
-<div class="tool-meta-line num">13.2 MB memory · 31/31 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">btest pytest tests/ --pg-pool --jobs 8 --compact</code><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --pg-pool --jobs 8 --compact" aria-label="Copy btest command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest on GitHub">github.com/vilmerfrost/btest →</a></div>
+<p class="tool-desc">Runs Python &amp; Postgres suites via persistent bpython + bpy_pg bridge with --cache-shared WAL (5s backoff + uncached fallback), --changed-from &lt;ref&gt;, --progress-jsonl, cache merge, --compact (-89–97%), and flake radar.</p>
+<div class="tool-meta-line num">13.2 MB memory · 32/32 stress checks + 50/50 mutate</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">btest pytest tests/ --cache-shared --changed-from main --progress-jsonl</code><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --cache-shared --changed-from main --progress-jsonl" aria-label="Copy btest command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest on GitHub">github.com/vilmerfrost/btest →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="testing">
@@ -1139,10 +1139,10 @@ a:focus-visible, button:focus-visible {
   </g>
 </svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">02</span><h3 class="tool-name">bview</h3><span class="tool-cat-tag">Testing &amp; QA</span></div><span class="tool-stat-hi num">34,492 req/s · 98.8% smaller page maps</span></div>
-<p class="tool-desc">Runs 10 invisible Chrome tabs for AI agents, catches layout and contrast bugs automatically, load-tests at 34k req/s, and signs in blind via 1Password.</p>
-<div class="tool-meta-line num">12.9 MB memory · 36/36 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bview audit http://127.0.0.1:8787 --a11y</code><button class="btn-copy-inline" type="button" data-copy="bview audit http://127.0.0.1:8787 --a11y" aria-label="Copy bview command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bview" target="_blank" rel="noopener noreferrer" aria-label="Open bview on GitHub">github.com/vilmerfrost/bview →</a></div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">02</span><h3 class="tool-name">bview</h3><span class="tool-cat-tag">Testing &amp; QA</span></div><span class="tool-stat-hi num">34,492 req/s · 5.9 KB MCP · &lt;= 60 KB WebP diff</span></div>
+<p class="tool-desc">Runs 10 invisible Chrome tabs with self-healing suggested_refs + auth_redirected, zero-image clean --baseline --diff-only (&lt;= 60 KB cropped WebP diff), slim 5.9 KB MCP tools/list, and 34k req/s load tests.</p>
+<div class="tool-meta-line num">12.9 MB memory · 37/37 stress checks passed</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bview check http://127.0.0.1:8787 --baseline --diff-only --a11y</code><button class="btn-copy-inline" type="button" data-copy="bview check http://127.0.0.1:8787 --baseline --diff-only --a11y" aria-label="Copy bview command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bview" target="_blank" rel="noopener noreferrer" aria-label="Open bview on GitHub">github.com/vilmerfrost/bview →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="remote">
@@ -1163,10 +1163,10 @@ a:focus-visible, button:focus-visible {
   </g>
 </svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">03</span><h3 class="tool-name">bssh</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">39 µs response · 1.04 ms host switch</span></div>
-<p class="tool-desc">Encrypted remote shell that strips 99.9% of noisy logs before sending a byte, routes jobs to idle machines, and switches live terminals from your phone.</p>
-<div class="tool-meta-line num">3.9 MB idle memory · 23/23 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bssh run --group @linux --auto-pick -- cargo test</code><button class="btn-copy-inline" type="button" data-copy="bssh run --group @linux --auto-pick -- cargo test" aria-label="Copy bssh command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bssh" target="_blank" rel="noopener noreferrer" aria-label="Open bssh on GitHub">github.com/vilmerfrost/bssh →</a></div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">03</span><h3 class="tool-name">bssh</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">39 µs RTT · 0.49 ms PTY resume · 99.9% log cut</span></div>
+<p class="tool-desc">bssh 1.1: 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, non-TTY stdin EOF, --policy &lt;toml&gt; (exit 77), outbound phone relay / Face ID Passkey, and Red &amp; Black PWA.</p>
+<div class="tool-meta-line num">3.9 MB idle memory · 32/32 stress checks passed</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bssh offload &lt;host&gt; --back --policy ./bssh.toml -- cargo test</code><button class="btn-copy-inline" type="button" data-copy="bssh offload &lt;host&gt; --back --policy ./bssh.toml -- cargo test" aria-label="Copy bssh command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bssh" target="_blank" rel="noopener noreferrer" aria-label="Open bssh on GitHub">github.com/vilmerfrost/bssh →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="hunting">
@@ -1179,9 +1179,9 @@ a:focus-visible, button:focus-visible {
 </svg></div>
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">04</span><h3 class="tool-name">bsynth</h3><span class="tool-cat-tag">Bug Hunting</span></div><span class="tool-stat-hi num">2.41M timelines/sec · 566 ms full VS Code scan</span></div>
-<p class="tool-desc">Hunts hidden crash bugs and timing races across 8 languages at 2.41 million simulated futures per second — and proves every fix automatically.</p>
-<div class="tool-meta-line num">3.8 MB stress footprint · 11/11 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bsynth scan --repo . --prove</code><button class="btn-copy-inline" type="button" data-copy="bsynth scan --repo . --prove" aria-label="Copy bsynth command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bsynth" target="_blank" rel="noopener noreferrer" aria-label="Open bsynth on GitHub">github.com/vilmerfrost/bsynth →</a></div>
+<p class="tool-desc">Hunts crash bugs &amp; races across 8 languages at 2.41M timelines/sec — with whole-file default pr-check, opt-in --changed-lines-only, and audited non-CRITICAL # bsynth-ok: &lt;reason&gt; suppressions.</p>
+<div class="tool-meta-line num">3.8 MB stress footprint · 13/13 stress checks passed</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bsynth pr-check --repo . --prove --sarif</code><button class="btn-copy-inline" type="button" data-copy="bsynth pr-check --repo . --prove --sarif" aria-label="Copy bsynth command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bsynth" target="_blank" rel="noopener noreferrer" aria-label="Open bsynth on GitHub">github.com/vilmerfrost/bsynth →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="context">
@@ -1191,10 +1191,10 @@ a:focus-visible, button:focus-visible {
   <circle class="bbrain-lobe lobe-r" cx="40" cy="39" r="3.4" fill="#FF7589"/>
 </svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">05</span><h3 class="tool-name">bbrain</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">3.19 ms across 1M Linux kernel symbols</span></div>
-<p class="tool-desc">Instant offline memory for huge codebases — searches 1,000,000+ Linux symbols in 3.19 ms and knows if a feature was reverted or turned off.</p>
-<div class="tool-meta-line num">12.2 MB memory · 15/15 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bbrain query &quot;prevent double billing&quot;</code><button class="btn-copy-inline" type="button" data-copy="bbrain query &quot;prevent double billing&quot;" aria-label="Copy bbrain command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bbrain" target="_blank" rel="noopener noreferrer" aria-label="Open bbrain on GitHub">github.com/vilmerfrost/bbrain →</a></div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">05</span><h3 class="tool-name">bbrain</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">3.19 ms search · &lt; 50 ms watermark refresh</span></div>
+<p class="tool-desc">Instant offline memory across 1M+ Linux symbols in 3.19 ms with &lt; 50 ms git-watermark refresh (--full), capped top-level warnings (+ warnings_omitted), --workspace-config, and REMOVED detection.</p>
+<div class="tool-meta-line num">12.2 MB memory · 19/19 stress checks passed</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bbrain query --workspace-config ./ws.json &quot;prevent double billing&quot;</code><button class="btn-copy-inline" type="button" data-copy="bbrain query --workspace-config ./ws.json &quot;prevent double billing&quot;" aria-label="Copy bbrain command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bbrain" target="_blank" rel="noopener noreferrer" aria-label="Open bbrain on GitHub">github.com/vilmerfrost/bbrain →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="context">
@@ -1204,10 +1204,10 @@ a:focus-visible, button:focus-visible {
   <path class="bcomp-right" fill="#090909" d="M35,40.5L43.5,32L47,35.5L42,40.5L47,45.5L43.5,49z"/>
 </svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">06</span><h3 class="tool-name">bcomp</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">1.28 GB/s · 99.87M tokens saved</span></div>
-<p class="tool-desc">Cuts AI coding context bloat in 57 microseconds across 5 AI providers — compressing by default even in non-TTY agent shells without losing a single error.</p>
-<div class="tool-meta-line num">57 µs per call · 15/15 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bcomp run -- pytest -q</code><button class="btn-copy-inline" type="button" data-copy="bcomp run -- pytest -q" aria-label="Copy bcomp command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bcomp" target="_blank" rel="noopener noreferrer" aria-label="Open bcomp on GitHub">github.com/vilmerfrost/bcomp →</a></div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">06</span><h3 class="tool-name">bcomp</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">1.28 GB/s · -98.7% session delta</span></div>
+<p class="tool-desc">Native domain compressors (vitest/jest, tsc/vue-tsc, gh CI job headers, docker/psql, blood), --session &lt;id&gt; delta (-98.7%), pack --slices, and NDJSON/NUL bypass across 5 AI providers.</p>
+<div class="tool-meta-line num">57 µs per call · 16/16 stress checks passed</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bcomp run --session s1 -- vitest run</code><button class="btn-copy-inline" type="button" data-copy="bcomp run --session s1 -- vitest run" aria-label="Copy bcomp command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bcomp" target="_blank" rel="noopener noreferrer" aria-label="Open bcomp on GitHub">github.com/vilmerfrost/bcomp →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="context">
@@ -1217,9 +1217,9 @@ a:focus-visible, button:focus-visible {
 </svg></div>
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">07</span><h3 class="tool-name">bdiff-live</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">155 worktrees in 4.56 s · 0.12 ms file check</span></div>
-<p class="tool-desc">Watches parallel worktrees in real time and warns agents in 0.12 ms the instant another branch breaks a shared function, flag, or database column.</p>
-<div class="tool-meta-line num">12.0 MB idle memory · 9/9 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bdiff-live claim-check --file src/api.py</code><button class="btn-copy-inline" type="button" data-copy="bdiff-live claim-check --file src/api.py" aria-label="Copy bdiff-live command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bdiff-live" target="_blank" rel="noopener noreferrer" aria-label="Open bdiff-live on GitHub">github.com/vilmerfrost/bdiff-live →</a></div>
+<p class="tool-desc">Watches parallel worktrees in 0.12 ms with export-active --json, --merge-remote across hosts, MIGRATION_COLLISION detection, and extended MANIFEST_CONTENTION guards.</p>
+<div class="tool-meta-line num">12.0 MB idle memory · 11/11 stress checks passed</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bdiff-live export-active --repo . --json</code><button class="btn-copy-inline" type="button" data-copy="bdiff-live export-active --repo . --json" aria-label="Copy bdiff-live command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bdiff-live" target="_blank" rel="noopener noreferrer" aria-label="Open bdiff-live on GitHub">github.com/vilmerfrost/bdiff-live →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="remote">
@@ -1229,9 +1229,9 @@ a:focus-visible, button:focus-visible {
 </svg></div>
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">08</span><h3 class="tool-name">bmerge</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">47 ms 8-branch fold · 2.41× faster bisect</span></div>
-<p class="tool-desc">Tests 8 pull requests together in 47 ms, isolates any bad branch in parallel, and lands or rolls back the whole batch cleanly in one atomic step.</p>
-<div class="tool-meta-line num">315 ms atomic land · 8/8 stress checks passed</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bmerge plan --repo . --base main --jobs 4</code><button class="btn-copy-inline" type="button" data-copy="bmerge plan --repo . --base main --jobs 4" aria-label="Copy bmerge command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bmerge" target="_blank" rel="noopener noreferrer" aria-label="Open bmerge on GitHub">github.com/vilmerfrost/bmerge →</a></div>
+<p class="tool-desc">Folds branches in 47 ms with --overlap-strategy split (transitive --depends), --branch-meta trailers, verify-remote CAS, and rollback --sync-worktree + linked worktree check.</p>
+<div class="tool-meta-line num">315 ms atomic land · 9/9 stress checks passed</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bmerge plan --repo . --base main --overlap-strategy split --jobs 4</code><button class="btn-copy-inline" type="button" data-copy="bmerge plan --repo . --base main --overlap-strategy split --jobs 4" aria-label="Copy bmerge command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bmerge" target="_blank" rel="noopener noreferrer" aria-label="Open bmerge on GitHub">github.com/vilmerfrost/bmerge →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="remote">
@@ -1240,10 +1240,10 @@ a:focus-visible, button:focus-visible {
   <circle class="broute-ping" cx="44" cy="35" r="4.5" fill="none" stroke="#FF8293" stroke-width="1.8"/>
 </svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">09</span><h3 class="tool-name">broute</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">644 MB/s miner · 56 µs live route pick</span></div>
-<p class="tool-desc">Tracks live usage across all your AI accounts in 56 microseconds, shifts to fresh headroom before hitting rate limits, and spots stuck agents fast.</p>
-<div class="tool-meta-line num">13.1 MB memory · 0 outdated models picked</div>
-<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">broute pick --live-quota --task code</code><button class="btn-copy-inline" type="button" data-copy="broute pick --live-quota --task code" aria-label="Copy broute command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/broute" target="_blank" rel="noopener noreferrer" aria-label="Open broute on GitHub">github.com/vilmerfrost/broute →</a></div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">09</span><h3 class="tool-name">broute</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">0.18 ms skill pick · 644 MB/s miner · 0% cost penalty</span></div>
+<p class="tool-desc">broute 1.1: 0.18 ms pure-quality skill routing (0% cost penalty), multi-account failover, T3 SQLite + outcomes snapshot, per-account pooling, claude-fable-* exclusion, quota --remote, and burn-rate ETA.</p>
+<div class="tool-meta-line num">13.1 MB memory · 45/45 unit tests passed</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">broute pick --live-quota --task code --json</code><button class="btn-copy-inline" type="button" data-copy="broute pick --live-quota --task code --json" aria-label="Copy broute command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/broute" target="_blank" rel="noopener noreferrer" aria-label="Open broute on GitHub">github.com/vilmerfrost/broute →</a></div>
 </div>
 </article>
 </div>
@@ -1258,16 +1258,16 @@ a:focus-visible, button:focus-visible {
 </aside>
 <div class="manifesto-list">
 <article class="manifesto-item">
-<div><div class="mf-badge">A // INVISIBLE BROWSER &amp; QA</div><h3 class="mf-title">bview: Ten isolated browser sessions, zero stolen windows</h3><p class="mf-body">AI agents no longer need slow 40,000-token web page dumps or pop-up browser windows fighting for your mouse. One tiny daemon shares headless Chrome across 10 isolated sessions, compresses interactive page maps by 98.8%, flags overlaps and contrast bugs automatically, and signs in through 1Password without ever revealing your password to the AI.</p></div>
-<div class="mf-metrics"><div><div class="mf-m-val num">36 / 36</div><div class="mf-m-lbl">Real Chrome checks</div></div><div><div class="mf-m-val num">-98.8%</div><div class="mf-m-lbl">Smaller page maps</div></div></div>
+<div><div class="mf-badge">A // INVISIBLE BROWSER &amp; QA</div><h3 class="mf-title">bview: Ten isolated browser sessions, zero stolen windows</h3><p class="mf-body">AI agents no longer need slow 40,000-token web page dumps or pop-up browser windows fighting for your mouse. One tiny daemon shares headless Chrome across 10 isolated sessions with self-healing suggested_refs + auth_redirected, zero-image clean --baseline --diff-only (&lt;= 60 KB cropped WebP diffs), a slim 5.9 KB MCP tools/list, and blind 1Password login.</p></div>
+<div class="mf-metrics"><div><div class="mf-m-val num">37 / 37</div><div class="mf-m-lbl">Real Chrome checks</div></div><div><div class="mf-m-val num">5.9 KB</div><div class="mf-m-lbl">MCP tools/list</div></div></div>
 </article>
 <article class="manifesto-item">
 <div><div class="mf-badge">B // ZERO-WAIT TESTING</div><h3 class="mf-title">btest: Real Python &amp; Postgres suites without booting Python</h3><p class="mf-body">Stop paying seconds of cold startup on every edit or fresh cloud sandbox. btest runs Python and Postgres tests natively in Blood, compiles hot suites straight to machine code, packs an entire warm test cache into 2.9 KB so fresh cloud VMs start at 0 ms, and replays thousands of sudden power-loss timelines to expose hidden file corruption.</p></div>
 <div class="mf-metrics"><div><div class="mf-m-val num">2.9 KB</div><div class="mf-m-lbl">Portable cloud cache</div></div><div><div class="mf-m-val num">0 ms</div><div class="mf-m-lbl">Warm cache skip</div></div></div>
 </article>
 <article class="manifesto-item">
-<div><div class="mf-badge">C // REMOTE FLEET &amp; IPHONE</div><h3 class="mf-title">bssh: Encrypted multi-machine hub in under 4 MB of RAM</h3><p class="mf-body">Replace sluggish remote shells and fragile tunnels with a 3.9 MB encrypted daemon that answers in 39 microseconds. Noisy build logs shrink by 99.9% before leaving the remote host, jobs auto-route to whichever machine has spare cores, and a built-in zero-CDN web terminal lets you switch live machines from your iPhone in 1.04 ms.</p></div>
-<div class="mf-metrics"><div><div class="mf-m-val num">3.9 MB</div><div class="mf-m-lbl">Idle hub memory</div></div><div><div class="mf-m-val num">99.9%</div><div class="mf-m-lbl">Noise cut on host</div></div></div>
+<div><div class="mf-badge">C // REMOTE FLEET &amp; IPHONE</div><h3 class="mf-title">bssh: Encrypted multi-machine hub in under 4 MB of RAM</h3><p class="mf-body">Replace sluggish remote shells and fragile tunnels with a 3.9 MB encrypted daemon featuring 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, --policy &lt;toml&gt; (exit 77), outbound phone relay with Face ID Passkey, and a zero-bloat Red &amp; Black Web/PWA UI.</p></div>
+<div class="mf-metrics"><div><div class="mf-m-val num">0.49 ms</div><div class="mf-m-lbl">PTY resume</div></div><div><div class="mf-m-val num">32 / 32</div><div class="mf-m-lbl">Stress checks PASS</div></div></div>
 </article>
 </div>
 </div>
@@ -1275,7 +1275,7 @@ a:focus-visible, button:focus-visible {
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>3.1 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>2.1 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="docs/">Docs</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -1286,7 +1286,7 @@ a:focus-visible, button:focus-visible {
 </footer>
 <script>
 (function() {
-var RACES = [{"tool":"bbrain","title":"Search 1,000,000+ symbols across the entire Linux kernel","sub":"35 million lines of code indexed offline — answers in 3.19 milliseconds instead of stalling for minutes.","bDisp":"3.19 ms","sDisp":"> 224 s","sName":"Legacy full-repo search","badge":"12 MB memory","mem":"Down from 1.24 GB+ RAM · 100% offline","bMs":3,"sMs":224000},{"tool":"btest","title":"58 real Postgres test modules (761 tests) on warm cache","sub":"Verifies function-level hashes natively and skips unchanged suites in 41 ms without booting Python — plus 31.7× faster cold DB and 238/270 pure-Blood Postgres coverage.","bDisp":"41.0 ms","sDisp":"48.22 s","sName":"Stock pytest + Python","badge":"1,176× faster","mem":"13.3 MB peak memory · 0 false passes · 31/31 stress checks","bMs":41,"sMs":48220},{"tool":"bsynth","title":"Scan all 3.15 million lines of Microsoft VS Code for crash bugs","sub":"Checks 10,086 production files in 566 ms and proves fixes across 2.41 million simulated crash timelines per second.","bDisp":"566 ms","sDisp":"15.83 s","sName":"Single-threaded scan","badge":"28.0× faster","mem":"33.2 MB peak memory · 2.41M timelines/sec","bMs":566,"sMs":15830},{"tool":"btest","title":"Discover & parse 132 repo test scripts before running a line","sub":"Reads headers, platform rules, and run order natively in 7.46 ms while Bash takes over two full seconds.","bDisp":"7.46 ms","sDisp":"2.35 s","sName":"Bash 3.2 script runner","badge":"315× faster","mem":"4.1 MB peak memory · 0 child shells","bMs":7,"sMs":2353},{"tool":"bview","title":"50 simultaneous virtual users hammering a live web app","sub":"Sustains 34,492 requests per second at 1.03 ms median response inside 12.9 MB — with built-in circuit breaking.","bDisp":"1.03 ms","sDisp":"462 ms","sName":"Full browser-per-user swarm","badge":"34,492 req/s","mem":"12.9 MB peak memory · 0 leaked Chrome tabs","bMs":1,"sMs":462},{"tool":"bcomp","title":"Compress 14 days of AI coding logs (8.46 GB, 238,739 calls)","sub":"Streams at 1.28 GB/s, saving 99.87 million wasted tokens in 57 microseconds per command without dropping a single error.","bDisp":"57 µs","sDisp":"207.2M tok","sName":"Uncompressed raw agent logs","badge":"1.28 GB/s","mem":"99.87M tokens saved · 0 dropped errors","bMs":1,"sMs":6610}];
+var RACES = [{"tool":"bbrain","title":"Search 1,000,000+ symbols across the entire Linux kernel","sub":"35 million lines of code indexed offline — answers in 3.19 milliseconds instead of stalling for minutes.","bDisp":"3.19 ms","sDisp":"> 224 s","sName":"Legacy full-repo search","badge":"12 MB memory","mem":"Down from 1.24 GB+ RAM · 100% offline","bMs":3,"sMs":224000},{"tool":"btest","title":"58 real Postgres test modules (761 tests) on warm cache","sub":"Verifies function-level hashes natively and skips unchanged suites in 41 ms without booting Python — plus 31.7× faster cold DB and 238/270 pure-Blood Postgres coverage.","bDisp":"41.0 ms","sDisp":"48.22 s","sName":"Stock pytest + Python","badge":"1,176× faster","mem":"13.3 MB peak memory · 0 false passes · 32/32 stress checks","bMs":41,"sMs":48220},{"tool":"bsynth","title":"Scan all 3.15 million lines of Microsoft VS Code for crash bugs","sub":"Checks 10,086 production files in 566 ms and proves fixes across 2.41 million simulated crash timelines per second.","bDisp":"566 ms","sDisp":"15.83 s","sName":"Single-threaded scan","badge":"28.0× faster","mem":"33.2 MB peak memory · 2.41M timelines/sec","bMs":566,"sMs":15830},{"tool":"btest","title":"Discover & parse 132 repo test scripts before running a line","sub":"Reads headers, platform rules, and run order natively in 7.46 ms while Bash takes over two full seconds.","bDisp":"7.46 ms","sDisp":"2.35 s","sName":"Bash 3.2 script runner","badge":"315× faster","mem":"4.1 MB peak memory · 0 child shells","bMs":7,"sMs":2353},{"tool":"bview","title":"50 simultaneous virtual users hammering a live web app","sub":"Sustains 34,492 requests per second at 1.03 ms median response inside 12.9 MB — with built-in circuit breaking.","bDisp":"1.03 ms","sDisp":"462 ms","sName":"Full browser-per-user swarm","badge":"34,492 req/s","mem":"12.9 MB peak memory · 0 leaked Chrome tabs","bMs":1,"sMs":462},{"tool":"bcomp","title":"Compress 14 days of AI coding logs (8.46 GB, 238,739 calls)","sub":"Streams at 1.28 GB/s, saving 99.87 million wasted tokens in 57 microseconds per command without dropping a single error.","bDisp":"57 µs","sDisp":"207.2M tok","sName":"Uncompressed raw agent logs","badge":"1.28 GB/s","mem":"99.87M tokens saved · 0 dropped errors","bMs":1,"sMs":6610}];
   var raceTabs = Array.prototype.slice.call(document.querySelectorAll('.race-tab'));
   var ledgerItems = Array.prototype.slice.call(document.querySelectorAll('[data-ledger-idx]'));
   var rTitle = document.getElementById('race-title');

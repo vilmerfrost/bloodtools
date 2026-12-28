@@ -38,14 +38,15 @@ priv fn push_docs_hero(mut h: std.bytes.Bytes) {
     h.push_str("<section class=\"docs-hero\" id=\"top\">\n<div class=\"wrap\">\n")
     h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>bloodtools Documentation · Blood 0.0.25 · 9 Prebuilt Tools + Optional bpython</span></div>\n")
     h.push_str("<h1 class=\"docs-title\">Operational <mark class=\"stamp\">Docs</mark> &amp; Field Guide</h1>\n")
-    h.push_str("<p class=\"docs-lead\">Install the 9 prebuilt tools (<code>v0.3.0</code>) in under two seconds (+ optional <code>bpython</code> from source), wire <span class=\"hi\">blood guide</span> and native dogfooding into AI coding agents, fix common Blood 0.0.25 compiler traps fast, and look up every tool in the suite.</p>\n")
+    h.push_str("<p class=\"docs-lead\">Install the 9 prebuilt tools (<code>v0.4.0</code> · 169/169 torture PASS + 45/45 broute unit tests) in under two seconds (+ optional <code>bpython</code> from source), wire <span class=\"hi\">blood guide</span> and native dogfooding into AI coding agents, fix common Blood 0.0.25 compiler traps fast, and look up every tool in the suite.</p>\n")
     h.push_str("<div class=\"docs-rule1-banner\">\n")
     h.push_str("<span class=\"docs-rule1-badge\">RULE #1</span>\n")
     h.push_str("<p class=\"docs-rule1-text\">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>\n")
     h.push_str("</div>\n")
     h.push_str("<div class=\"hero-specs docs-hero-specs\">\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 435k+ tracked Blood LOC with bpython (204k+ without)</span>\n")
-    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 9 prebuilt tools (v0.3.0) + optional bpython</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 9 prebuilt tools (v0.4.0) + optional bpython</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 169/169 torture PASS · 45/45 broute tests</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Prebuilt macOS arm64 + Linux x86_64</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Press <code>/</code> to filter docs</span>\n")
     h.push_str("</div>\n</div>\n</section>\n")
@@ -98,19 +99,19 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
     let single_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     let src_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source"
     let py_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --with-bpython"
-    let cli_cmds = "bloodtools doctor            # verify PATH, binaries, blood, chrome, docker\nbloodtools list --json       # machine-readable status for all installed tools\nbloodtools pack --bin-dir ./dist --out ./bloodtools\nbloodtools verify --file ./bloodtools\nbloodtools unpack --prefix ~/.local/bin --symlinks"
+    let cli_cmds = "bloodtools versions --json   # < 1 ms single-spawn fleet versions & SHA-256\nbloodtools doctor            # verify PATH, binaries, blood, chrome, docker\nbloodtools list --json       # machine-readable status for all installed tools\nbloodtools pack --bin-dir ./dist --out ./bloodtools\nbloodtools verify --file ./bloodtools\nbloodtools unpack --prefix ~/.local/bin --symlinks"
     h.push_str("<section class=\"doc-section\" id=\"install\">\n")
     h.push_str("<div class=\"rail-num\">01 / INSTALL &amp; QUICKSTART</div>\n")
     h.push_str("<h2 class=\"doc-h2\">Zero-dependency <mark class=\"stamp\">prebuilt</mark> install</h2>\n")
-    h.push_str("<p class=\"doc-p\">Prebuilt, SHA-256 verified release binaries for all 9 prebuilt tools (<code>v0.3.0</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> in under two seconds with zero Blood compiler and zero <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>\n")
+    h.push_str("<p class=\"doc-p\">Prebuilt, SHA-256 verified release binaries for all 9 prebuilt tools (<code>v0.4.0</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> in under two seconds with zero Blood compiler and zero <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>\n")
     h.push_str("<p class=\"doc-p\">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds.</p>\n")
     h.push_str("<p class=\"doc-p\">Add <code>--with-bpython</code> for the optional Python runtime. It installs <code>bpython</code> with its <code>stdlib/</code> beside it and checks that <code>import json</code> works. If the release has no complete runtime, unpinned installs with Blood and Git build it from source. On macOS, run <code>brew install openssl xz</code> first.</p>\n")
     push_code_box(mut h, "Standard Install (macOS arm64 & Linux x86_64)", std_install, "standard install command")
     push_code_box(mut h, "Single-File BLDTLS01 Bundle (E2B Sandboxes, Containers & Air-Gapped VPS)", single_install, "single-file install command")
     push_code_box(mut h, "Build From Source (Requires Blood 0.0.25+ & git)", src_install, "source install command")
     push_code_box(mut h, "Add the Optional Python Runtime", py_install, "bpython install command")
-    h.push_str("<h3 class=\"doc-h3\">Unified Hub CLI (doctor, list, pack, unpack, verify)</h3>\n")
-    h.push_str("<p class=\"doc-p\">The pure-Blood <code>bloodtools</code> hub binary manages bundle verification, symlinks, environment health checks, and MCP configuration snippets.</p>\n")
+    h.push_str("<h3 class=\"doc-h3\">Unified Hub CLI (versions, doctor, list, pack, unpack, verify)</h3>\n")
+    h.push_str("<p class=\"doc-p\">The pure-Blood <code>bloodtools</code> hub binary provides single-spawn <code>&lt; 1 ms</code> fleet inventory (<code>bloodtools versions --json</code>), bundle verification, symlinks, environment health checks, and MCP configuration snippets.</p>\n")
     push_code_box(mut h, "bloodtools Hub Commands", cli_cmds, "bloodtools hub commands")
     h.push_str("</section>\n")
 }

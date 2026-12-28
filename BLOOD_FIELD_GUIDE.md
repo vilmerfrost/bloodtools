@@ -115,9 +115,9 @@ Prebuilt distribution is what makes native Blood tools adoptable in `< 2 s` with
 
 When 10+ AI coding agents run concurrently against a large repository, traditional developer tools fail in predictable ways: multi-second Python/Node cold starts, 40k-token stdout dumps, focus-stealing browser windows, and orphaned child processes. Every tool in `bloodtools` follows five agent-first rules:
 
-1. **Structured & compact outputs:** Always offer `--json` for programmatic callers and compact default/summary output (`--compact`) that preserves every failure line while stripping noise (e.g. `bcomp run -- <cmd>` now compresses by default even in non-TTY agent shells with `--raw` / `--verbatim` for raw output and `--boundary tool-result` still supported, cutting `99.87M` raw tokens at `56.9 µs` with `0` dropped errors; `bcomp pack` supports `.c`/`.h`/`.cpp`/`.vue`/`.bicep`; `btest --compact` shrinks failures by `89%–97%`; `bview` shrinks DOM/page maps by `98.8%–99.5%`; `bbrain` natively expands leading `~/` via `$HOME` and auto-creates parent directories).
-   Compression must also know when to stay away: `bcomp run` passes valid JSON and `--json`/`--porcelain` output through verbatim (`--force-compress` overrides), caps RAM at 32 MiB per stream (`--max-capture-bytes N`) and works with a read-only `TMPDIR`.
-2. **Predictable exit codes & exact per-tool kill switches:** `0` = success, `1` = runtime/check failure, `2` = CLI usage error (`bcomp`: `1`; `bbrain` DB errors exit `2`; `bmerge apply` exits `1` when refused on a moved base and `2` on an invalid/non-landable receipt; `bssh --timeout` exits `124`). "Could not check" is never "all clear": `bdiff-live claim-check` exits `2` when `--repo` cannot be scanned. Kill switches vary by tool — do not assume suite-wide exit `78`:
+1. **Structured & compact outputs:** Always offer `--json` for programmatic callers and compact default/summary output (`--compact`) that preserves every failure line while stripping noise (e.g. `bcomp run -- <cmd>` compresses by default even in non-TTY agent shells with native domain compressors for `vitest`/`jest`, `tsc`/`vue-tsc`, `gh` CI job headers, `docker`/`psql`, and `blood`, `--session <id>` delta (`-98.7%`), and `pack --slices`; `btest --compact` shrinks failures by `89%–97%` and supports `--cache-shared` WAL, `--changed-from <ref>`, `--progress-jsonl`, and `cache merge`; `bview` offers self-healing `suggested_refs` + `auth_redirected`, zero-image clean `--baseline --diff-only` + `<= 60 KB` cropped WebP diffs, and a slim `5.9 KB` MCP `tools/list`; `bbrain` runs `< 50 ms` git-watermark refreshes (`--full`), capped top-level `"warnings"` (+ `warnings_omitted`), `--workspace-config`, `REMOVED` detection, and `~/` expansion).
+   Compression must also know when to stay away: `bcomp run` passes valid JSON, NDJSON, NUL-delimited streams, and `--json`/`--porcelain` output through verbatim (`--force-compress` overrides), caps RAM at 32 MiB per stream (`--max-capture-bytes N`) and works with a read-only `TMPDIR`.
+2. **Predictable exit codes & exact per-tool kill switches:** `0` = success, `1` = runtime/check failure, `2` = CLI usage error (`bcomp`: `1`; `bbrain` DB errors exit `2`; `bmerge apply` exits `1` when refused on a moved base or dirty/linked checkout and `2` on an invalid/non-landable receipt; `bssh --timeout` exits `124`; `bssh --policy <toml>` deny exits `77`). "Could not check" is never "all clear": `bdiff-live claim-check` exits `2` when `--repo` cannot be scanned. Kill switches vary by tool — do not assume suite-wide exit `78`:
    - `BVIEW_OFF=1`: exits `78` (`--version` and `doctor` still run)
    - `BSSH_OFF=1`: `exec`, `up`, `run`, `ping` exit `78`; `status` and `doctor` still run
    - `BTEST_OFF=1`: `run` falls back to `python3`, `pytest` to stock `pytest`, `selftests` to stock `bash`, with inherited output and the real exit code; `shard`, `canary` and a missing stock runner exit `78`, never silent `0`
@@ -128,7 +128,8 @@ When 10+ AI coding agents run concurrently against a large repository, tradition
    - `BCOMP_OFF=1`: passes through wrapped command exit code; `BBRAIN_OFF=1`: MCP only; `bpython`: no kill switch.
 3. **Zero leaked daemons or browsers:** Track spawned PIDs, tear down sessions deterministically, and expose `doctor --cleanup` / `down`.
 4. **Portable `< 950 KB` HTML reports:** Agent chat UIs and sandbox viewers often cap HTML previews at `1 MB` and block relative local file paths. Inline screenshots as compressed WebP data URIs, keep total HTML under `950 KB`, and apply `flex-shrink: 0` on zoomed images so lightbox previews remain crisp at 300% zoom.
-5. **Thin stdio MCP servers:** Seven tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp`, `bbrain mcp --db PATH`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`).
+5. **Thin stdio MCP servers & single-spawn fleet checks:** Seven tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp` with slim `5.9 KB` `tools/list`, `bbrain mcp --db PATH`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`). Use `bloodtools versions --json` for a `< 1 ms` single-spawn version & SHA-256 inventory of the entire installed fleet.
+6. **Adversarial torture gates (`169/169` in `v0.4.0`):** `bview` (`37/37`), `btest` (`32/32` + `50/50` mutate), `bssh 1.1` (`32/32`), `bbrain` (`19/19`), `bcomp` (`16/16`), `bsynth` (`13/13`), `bdiff-live` (`11/11`), and `bmerge` (`9/9`) — plus `broute 1.1` (`45/45` unit tests).
 
 ---
 
@@ -146,8 +147,9 @@ All measurements taken on Blood `0.0.25` release builds (`arm64` macOS & `x86_64
 | Multi-worktree collision scan | `155` active worktrees (`272k` files) | `bdiff-live` | **`4.56 s`** full scan · **`0.12 ms`** cached `claim-check` (`~20 ms` live `--repo`) · **`12.0 MB`** RAM |
 | Multi-provider agent log compression | `8.46 GB` (`238,739` tool calls) | `bcomp` | **`1.28 GB/s`** · **`56.9 µs`**/call · **`99.87M`** tokens saved |
 | 50-VU live HTTP load + headless QA | Local web server + headless Chrome pool | `bview` | **`34,492 req/s`** (`1.03 ms` p50) · **`2.91 MB`** idle daemon RSS |
-| Encrypted remote shell + log filter | Mac `arm64` <-> Linux `x86_64` | `bssh` | **`39 µs`** RTT · **`3.91 MB`** idle RAM · **`99.92%`** remote log reduction |
-| Speculative batch merge + bisect | `8–16` parallel branches | `bmerge` | **`47 ms`** 8-branch fold · **`2.41x`** parallel bisect · **`315 ms`** CAS apply |
+| Encrypted remote shell + PTY resume | Mac `arm64` <-> Linux `x86_64` | `bssh 1.1` | **`39 µs`** RTT · **`0.49 ms`** PTY resume · **`3.91 MB`** idle RAM · **`99.92%`** log cut · `32/32` torture |
+| Pure-quality multi-account routing | Multi-provider fleet + T3 SQLite | `broute 1.1` | **`0.18 ms`** skill pick (**0% cost penalty**) · `quota --remote` + burn-rate ETA · `45/45` tests |
+| Speculative batch merge + split/CAS | `8–16` parallel branches | `bmerge` | **`47 ms`** 8-branch fold · `--overlap-strategy split` + `verify-remote` CAS · **`315 ms`** apply · `9/9` torture |
 | Cold `--release` compiler memory | Large multi-module Blood CLI | Blood `0.0.25` | **`41.7 GiB` -> `2.90 GiB`** (`< 30 s`) after `<= 450`-line split |
 
 ---
@@ -161,7 +163,7 @@ blood check                           # zero type/effect errors
 blood lint                            # 0 warnings/findings
 bcomp run -- blood test               # compresses by default even in non-TTY shells (--raw/--verbatim for raw; --boundary tool-result still supported)
 bsynth scan --repo . --json           # exits 1 on any hazard (including HIGH); triage findings cleanly (or use bsynth pr-check --fail-on critical)
-./<tool> torture-check --all --json   # adversarial torture suite passing (where available)
+./<tool> torture-check --all --json   # adversarial torture suite passing (169/169 across v0.4.0 + 45/45 broute unit tests)
 blood build --release -o <tool>       # verify < 30 s & < 4 GiB cold RSS
 ```
 

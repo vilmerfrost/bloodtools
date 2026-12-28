@@ -101,12 +101,12 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
 - **Self-contained HTML reports (`< 950 KB`):** Embed compressed WebP data URIs inline rather than relative local image paths (sandboxed viewers enforce a `1 MB` ceiling and block relative file paths), and set `flex-shrink: 0` on zoomed/lightbox images so high-DPI screenshots never squash.
 
-### 5. Dogfooding Loop — All 10 `bloodtools` Binaries (On `PATH`)
+### 5. Dogfooding Loop — All 10 `bloodtools` Binaries (`v0.4.0` · `169/169` Torture + `45/45` `broute` Unit Tests)
 Actively use the installed native `bloodtools` binaries while developing Blood & polyglot repos:
-- **`bbrain`** — `< 5 ms` offline symbol & commit radar (use before grepping big repos; expands leading `~/` via `$HOME` natively and auto-creates parent directories):
+- **`bbrain`** (`19/19` torture) — `< 5 ms` offline symbol & commit radar with `< 50 ms` git-watermark refresh (`--full`), capped top-level `"warnings"` (+ `warnings_omitted`), `--workspace-config`, `REMOVED` detection, and native `~/` expansion:
   ```sh
   bbrain index --db /tmp/repo.bbrain.db --repo . --json
-  bbrain query --db /tmp/repo.bbrain.db "<symbol or concept>" --json
+  bbrain query --db /tmp/repo.bbrain.db --workspace-config ./ws.json "<symbol or concept>" --json
   bbrain index --db /tmp/repo.bbrain.db --jsonl notes.jsonl --json   # or `--jsonl -` for stdin
   ```
   `--jsonl` reads one JSON object per line and needs no `--repo`. `id` and `title` are required; the rest is optional:
@@ -114,49 +114,53 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   {"kind":"todo","id":"T-101","title":"Add HTTP retry","status":"open","body":"Back off on 429","tags":["http"],"path":"todo.md","repo":"my-repo","updated_at":"2026-12-28"}
   ```
   `kind` is `todo`, `spec`, `decision`, `trap` or your own word (default `note`). `tags` is an array or a comma-separated string. A record with the same `kind` and `id` replaces the old one. Bad lines are skipped and counted in `jsonl_lines_malformed`.
-- **`bcomp`** — `57 µs` output compressor & minimal task context packer (zero dropped errors; `bcomp run -- <cmd>` compresses by default even in non-TTY agent shells — use `--raw` / `--verbatim` for raw output, `--boundary tool-result` still supported; `bcomp pack` supports `.c`/`.h`/`.cpp`/`.vue`/`.bicep` alongside Blood/Python/TS/Rust/Go):
+- **`bcomp`** (`16/16` torture) — `57 µs` output compressor with native domain compressors (`vitest`/`jest`, `tsc`/`vue-tsc`, `gh` CI job headers, `docker`/`psql`, `blood`), `--session <id>` delta (`-98.7%`), `pack --slices`, and NDJSON/NUL bypass (`bcomp run -- <cmd>` compresses by default even in non-TTY agent shells — use `--raw` / `--verbatim` for raw output):
   ```sh
-  bcomp run -- blood test
-  bcomp pack --repo . --task "<short task>" --json
+  bcomp run --session s1 -- blood test
+  bcomp pack --repo . --task "<short task>" --slices --json
   ```
-  `bcomp run` passes output through verbatim when stdout is valid JSON or the command has `--json`/`--porcelain`; `--force-compress` turns that off. RAM is capped at 32 MiB per stream (`--max-capture-bytes N`). With a read-only `TMPDIR` it skips the raw log and keeps the exit code.
-- **`btest`** — zero-subprocess Python, `pytest`, Stage 7B persistent `bpython` worker pool + pure-Blood `bpy_pg` bridge (`--pg-pool`, `--pg-tx-rollback`), Blood package (`btest run --blood-pkg`), function-level cache (`fn_hash`), AOT, `--chaos`, `--strict-blood` / `--no-fallback`, `--flake-check` / `--flake-strict` / `--flake-only` (scan without running tests) radar, and `--compact` (`-89%` to `-97%` tokens) runner (`31/31` torture):
+  `bcomp run` passes output through verbatim when stdout is valid JSON, NDJSON, NUL-delimited, or uses `--json`/`--porcelain`; `--force-compress` turns that off. RAM is capped at 32 MiB per stream (`--max-capture-bytes N`). With a read-only `TMPDIR` it skips the raw log and keeps the exit code.
+- **`btest`** (`32/32` torture + `50/50` mutate) — zero-subprocess Python, `pytest`, Stage 7B persistent `bpython` worker pool + pure-Blood `bpy_pg` bridge (`--pg-pool`, `--pg-tx-rollback`), `--cache-shared` WAL (`5s` backoff + uncached fallback), `--changed-from <ref>`, `--progress-jsonl`, `cache merge`, Blood package (`btest run --blood-pkg`), AOT, `--chaos`, `--strict-blood` / `--no-fallback`, `--flake-check` / `--flake-strict` / `--flake-only`, and `--compact` (`-89%` to `-97%`):
   ```sh
-  btest pytest tests/ --pg-pool --jobs 8 --compact
+  btest pytest tests/ --cache-shared --changed-from main --progress-jsonl --compact
+  btest cache merge --from shard1.db --from shard2.db --to shared.db
   btest run --blood-pkg . --flake-check
   ```
-- **`bsynth`** — `< 100 ms` static + chaos prover for race, lock, TOCTOU, and crash hazards (`bsynth scan` exits `1` on any hazard including `HIGH`):
+- **`bsynth`** (`13/13` torture) — `< 100 ms` static + chaos prover for race, lock, TOCTOU, and crash hazards, with whole-file default `pr-check`, opt-in `--changed-lines-only`, and audited non-CRITICAL `# bsynth-ok: <reason>` suppressions (`bsynth scan` exits `1` on any hazard including `HIGH`):
   ```sh
   bsynth scan --repo . --json
+  bsynth pr-check --repo . --prove --sarif
   ```
-- **`bdiff-live`** — real-time collision check across parallel worktrees (`~20 ms` live with `--repo`; `0.12 ms` cached `--alerts-dir` path):
+- **`bdiff-live`** (`11/11` torture) — real-time collision check across parallel worktrees (`~20 ms` live with `--repo`; `0.12 ms` cached `--alerts-dir` path) with `export-active --json`, `--merge-remote`, `MIGRATION_COLLISION`, and extended `MANIFEST_CONTENTION`:
   ```sh
-  bdiff-live claim-check --files src/foo.blood --repo . --json
+  bdiff-live export-active --repo . --json > host-a.json
+  bdiff-live claim-check --files src/foo.blood --repo . --merge-remote host-a.json --json
   bdiff-live scan --repo . --active-only --json   # the default: skip worktrees idle for 7 days (--include-stale for all)
   ```
   `claim-check` exits `0` even with conflicts, so read `matches[]`. It exits `2` when `--repo` is missing or git cannot scan it.
-- **`bmerge`** — `47 ms` speculative batch merge-train & parallel `O(log N)` poison-branch bisect (keep the receipt outside the checkout and pass `--sync-worktree` for a clean checked-out base):
+- **`bmerge`** (`9/9` torture) — `47 ms` speculative batch merge-train & parallel `O(log N)` bisect with `--overlap-strategy split` (transitive `--depends`), `--branch-meta` trailers, `verify-remote` CAS, and `rollback --sync-worktree` + linked worktree check:
   ```sh
   receipt=$(mktemp)
-  bmerge plan --repo . --base main --branches b1,b2 --gate-cmd "blood test" --jobs 4 --receipt "$receipt" --json
-  bmerge apply --repo . --receipt "$receipt" --sync-worktree --json
+  bmerge plan --repo . --base main --branches b1,b2 --overlap-strategy split --depends b2:b1 --branch-meta --gate-cmd "blood test" --jobs 4 --receipt "$receipt" --json
+  bmerge verify-remote --repo . --receipt "$receipt" --json && bmerge apply --repo . --receipt "$receipt" --sync-worktree --json
   ```
-  Without `--sync-worktree`, `apply` refuses a checked-out base (`REFUSED_WORKTREE`, exit `1`). `plan` and `bisect` retry a failing gate once; `--retry-failed N` changes that, `0` disables it. `--rollback-ref` must be under `refs/bmerge/rollback/`.
-- **`bview`** — invisible headless Chrome visual + WCAG 2.1 A11y + slow-API + load-test QA:
+  Without `--sync-worktree`, `apply` and `rollback` refuse a checked-out base (`REFUSED_WORKTREE`, exit `1`) and check linked worktrees. `plan` and `bisect` retry a failing gate once; `--retry-failed N` changes that, `0` disables it. `--rollback-ref` must be under `refs/bmerge/rollback/`.
+- **`bview`** (`37/37` torture) — invisible headless Chrome visual + WCAG 2.1 A11y + slow-API + load-test QA with self-healing `suggested_refs` + `auth_redirected`, zero-image clean `--baseline --diff-only` + `<= 60 KB` cropped WebP diff, and slim `5.9 KB` MCP `tools/list`:
   ```sh
-  bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json
+  bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --baseline --diff-only --a11y --json
   bview doctor --cleanup --json
   ```
-- **`bssh`** — `39 µs` encrypted remote exec & cross-platform Linux `x86_64` verification (put `--cwd <repo>` before `--` and wrap non-login `PATH`):
+- **`bssh 1.1`** (`32/32` torture) — `39 µs` encrypted remote exec, `0.49 ms` PTY resume, `known_hosts` TOFU, `offload --back` (`O_NOFOLLOW`), `cp`, `mirror`, `upgrade @all`, non-TTY `stdin` EOF, `--policy <toml>` (`exit 77`), outbound phone relay / Face ID Passkey, and zero-bloat Red & Black Web/PWA UI:
   ```sh
   bssh exec <host> --cwd <repo> --timeout 5m -- sh -c 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"; blood check && blood test'
+  bssh offload <host> --back --policy ./bssh.toml -- cargo test
   ```
-  `--timeout` (`500ms`, `30s`, `5m`, `1h`) stops the remote process group and exits `124`.
-- **`broute`** — `56 µs` multi-provider live-quota routing & stuck-agent spin detector:
+  `--timeout` (`500ms`, `30s`, `5m`, `1h`) stops the remote process group and exits `124`; `--policy <toml>` denies disallowed commands with exit `77`.
+- **`broute 1.1`** (`45/45` unit tests) — `0.18 ms` pure-quality skill routing (0% cost penalty), multi-account failover, T3 SQLite + outcomes snapshot, per-account pooling, `claude-fable-*` exclusion, `quota --remote`, burn-rate ETA, and stuck-agent spin detection:
   ```sh
   broute pick --live-quota --task "code" --json
   broute spin-check --hours 2 --json
-  broute quota --out laptop.json && broute quota --merge-quota laptop.json,server.json --json
+  broute quota --remote <host> --json
   ```
   Quota comes from local transcripts through an incremental cache (mode `0600`; move it with `--cache PATH`, skip it with `--no-cache`). `--pin-model ID` keeps a model that broute would drop as superseded.
 - **`bpython`** — free-threaded (no-GIL) pure-Blood Python 3.12 interpreter & persistent `--btest-worker` (zero CPython):
@@ -165,8 +169,9 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   bpython --btest-worker
   ```
   Install it with `install.sh --with-bpython`. It needs its `stdlib/` directory beside the binary: `bpython --version` works without it, `import json` does not. `bloodtools doctor` checks the import.
-- **`bloodtools`** — unified hub CLI (`doctor`, `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`):
+- **`bloodtools`** — unified hub CLI with single-spawn `< 1 ms` `bloodtools versions --json` (`doctor`, `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`):
   ```sh
+  bloodtools versions --json
   bloodtools doctor
   ```
   Pin a release download with `install.sh --sha256 HEX` (or `BLOODTOOLS_SHA256`). A pin disables source builds.
