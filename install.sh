@@ -10,6 +10,9 @@ SRC_DIR="${SRC_DIR:-$HOME/.local/share/bloodtools}"
 VERSION="${BLOODTOOLS_VERSION:-$DEFAULT_VERSION}"
 SINGLE_FILE=0
 FROM_SOURCE=0
+WITH_BPYTHON=0
+PIN="${BLOODTOOLS_SHA256-}"
+PIN_SET="${BLOODTOOLS_SHA256+x}"
 SELECTED_TOOLS=""
 
 usage() {
@@ -24,6 +27,8 @@ Options:
   --single-file       Install the 1-file BLDTLS01 bundle + symlinks for all 9 tools
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
   --version TAG       Release tag to install (default: v0.2.0)
+  --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
+  --with-bpython      Include the optional Python runtime (build if missing with Blood + git, unless pinned)
   --tool NAME         Install only a specific tool (may be repeated)
   --from-source       Build from source using the local Blood 0.0.25+ toolchain
   -h, --help          Show this help message
@@ -66,6 +71,21 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --single-file)
       SINGLE_FILE=1
+      shift
+      ;;
+    --with-bpython)
+      WITH_BPYTHON=1
+      shift
+      ;;
+    --sha256)
+      [ "$#" -ge 2 ] || die "--sha256 requires 64 hex digits"
+      PIN="$2"
+      PIN_SET=x
+      shift 2
+      ;;
+    --sha256=*)
+      PIN="${1#--sha256=}"
+      PIN_SET=x
       shift
       ;;
     --from-source)
@@ -112,6 +132,20 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+if [ "$PIN_SET" = x ]; then
+  case "$PIN" in
+    *[!0123456789abcdefABCDEF]*) die "--sha256 or BLOODTOOLS_SHA256 must contain exactly 64 hex digits" ;;
+  esac
+  [ "${#PIN}" -eq 64 ] || die "--sha256 or BLOODTOOLS_SHA256 must contain exactly 64 hex digits"
+  PIN="$(printf '%s' "$PIN" | tr 'ABCDEF' 'abcdef')"
+  [ "$FROM_SOURCE" -eq 0 ] || die "--sha256 only verifies prebuilt releases, remove --from-source"
+fi
+
+case "$PREFIX" in
+  /*) ;;
+  *) PREFIX="$PWD/$PREFIX" ;;
+esac
 
 case "$VERSION" in
   v*) ;;
@@ -174,16 +208,55 @@ verify_checksum() {
   _file="$1"
   _asset="$2"
   _sums="$3"
-  _expected="$(awk -v name="$_asset" '$2 == name { print $1; exit }' "$_sums")"
-  [ -n "$_expected" ] || die "asset '$_asset' not found in SHA256SUMS"
+  _expected="$PIN"
+  if [ -z "$_expected" ]; then
+    _expected="$(awk -v name="$_asset" '$2 == name { print $1; exit }' "$_sums")"
+    [ -n "$_expected" ] || die "asset '$_asset' not found in SHA256SUMS"
+  fi
   _actual="$(sha256_file "$_file")"
+  _actual="$(printf '%s' "$_actual" | tr 'ABCDEF' 'abcdef')"
   if [ "$_actual" != "$_expected" ]; then
     die "SHA-256 mismatch for $_asset (expected $_expected, got $_actual)"
   fi
   say "  [OK] SHA-256 verified (${_asset})"
 }
 
+check_bpython_headers() {
+  if [ "$OS_NAME" = darwin ]; then
+    if [ ! -r /opt/homebrew/include/openssl/ssl.h ] || [ ! -r /opt/homebrew/include/lzma.h ]; then
+      say "Note: bpython needs OpenSSL and xz headers on macOS. Run 'brew install openssl xz' if missing." >&2
+    fi
+  fi
+}
+
+build_tool() (
+  _tool="$1"
+  _repo_dir="$2/$_tool"
+  if [ -d "$_repo_dir/.git" ]; then
+    say "==> Updating $_tool"
+    git -C "$_repo_dir" pull --ff-only
+  else
+    say "==> Cloning vilmerfrost/$_tool"
+    git clone --depth 1 "https://github.com/vilmerfrost/$_tool.git" "$_repo_dir"
+  fi
+  say "==> Building $_tool (release)"
+  (
+    cd "$_repo_dir"
+    if [ -f "package.lock" ]; then
+      blood pkg fetch
+    fi
+    blood build --release -o "$PREFIX/$_tool.tmp.$$"
+  )
+  chmod 0755 "$PREFIX/$_tool.tmp.$$"
+  mv -f "$PREFIX/$_tool.tmp.$$" "$PREFIX/$_tool"
+  say "    installed $PREFIX/$_tool"
+)
+
 install_from_source() {
+  if [ "$WITH_BPYTHON" -eq 1 ]; then
+    check_bpython_headers
+    TOOLS="$TOOLS bpython"
+  fi
   command -v blood >/dev/null 2>&1 || die "blood toolchain not found on PATH (see https://blood-lang.org)"
   command -v git >/dev/null 2>&1 || die "git not found on PATH"
 
@@ -205,24 +278,7 @@ install_from_source() {
 
   _count=0
   for _tool in $TOOLS; do
-    _repo_dir="$SRC_DIR/$_tool"
-    if [ -d "$_repo_dir/.git" ]; then
-      say "==> Updating $_tool"
-      git -C "$_repo_dir" pull --ff-only
-    else
-      say "==> Cloning vilmerfrost/$_tool"
-      git clone --depth 1 "https://github.com/vilmerfrost/$_tool.git" "$_repo_dir"
-    fi
-    say "==> Building $_tool (release)"
-    (
-      cd "$_repo_dir"
-      if [ -f "package.lock" ]; then
-        blood pkg fetch
-      fi
-      blood build --release -o "$PREFIX/$_tool"
-    )
-    chmod 0755 "$PREFIX/$_tool"
-    say "    installed $PREFIX/$_tool"
+    build_tool "$_tool" "$SRC_DIR"
     _count=$((_count + 1))
   done
 
@@ -237,14 +293,29 @@ install_from_source() {
   INSTALLED_COUNT="$_count"
 }
 
+optional_bpython_missing() {
+  # A release pin must never trigger a build from an unpinned checkout.
+  if [ -z "$PIN" ] && command -v blood >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
+    say "==> $VERSION has no bundled bpython. Building the optional runtime from source."
+    check_bpython_headers
+    mkdir -p "$PREFIX"
+    build_tool bpython "$_tmp"
+    BUILT_BPYTHON=1
+    return
+  fi
+  say "Note: $VERSION for $PLATFORM has no bundled bpython. The optional Python runtime was not installed." >&2
+  say "To build it with Blood, run install.sh --from-source --with-bpython without a release pin or clone https://github.com/vilmerfrost/bpython." >&2
+}
+
 install_prebuilt() {
   _base_url="https://github.com/$REPO/releases/download/$VERSION"
   _tmp="$(mktemp -d "${TMPDIR:-/tmp}/bloodtools-install.XXXXXX")"
   trap 'rm -rf "$_tmp"' EXIT INT TERM
 
-  mkdir -p "$PREFIX"
-  say "==> Downloading SHA256SUMS ($VERSION)"
-  download_file "$_base_url/SHA256SUMS" "$_tmp/SHA256SUMS"
+  if [ -z "$PIN" ]; then
+    say "==> Downloading SHA256SUMS ($VERSION)"
+    download_file "$_base_url/SHA256SUMS" "$_tmp/SHA256SUMS"
+  fi
 
   if [ "$SINGLE_FILE" -eq 1 ]; then
     _asset="bloodtools-${VERSION}-${PLATFORM}.bin"
@@ -252,10 +323,19 @@ install_prebuilt() {
     download_file "$_base_url/$_asset" "$_tmp/$_asset"
     verify_checksum "$_tmp/$_asset" "$_asset" "$_tmp/SHA256SUMS"
 
+    mkdir -p "$PREFIX"
     cp "$_tmp/$_asset" "$PREFIX/bloodtools.tmp.$$"
     chmod 0755 "$PREFIX/bloodtools.tmp.$$"
     mv -f "$PREFIX/bloodtools.tmp.$$" "$PREFIX/bloodtools"
 
+    if [ "$WITH_BPYTHON" -eq 1 ]; then
+      "$PREFIX/bloodtools" verify > "$_tmp/verified" || die "bundle verification failed"
+      if awk '$1 == "[PASS]" && $2 == "bpython" { found=1 } END { exit !found }' "$_tmp/verified"; then
+        TOOLS="$TOOLS bpython"
+      else
+        optional_bpython_missing
+      fi
+    fi
     _count=0
     for _tool in $TOOLS; do
       ln -sf bloodtools "$PREFIX/$_tool"
@@ -272,13 +352,21 @@ install_prebuilt() {
     mkdir -p "$_tmp/extract"
     tar -xzf "$_tmp/$_asset" -C "$_tmp/extract"
 
+    if [ "$WITH_BPYTHON" -eq 1 ]; then
+      if [ -f "$_tmp/extract/bpython" ]; then
+        TOOLS="$TOOLS bpython"
+      else
+        optional_bpython_missing
+      fi
+    fi
+    mkdir -p "$PREFIX"
     if [ -f "$_tmp/extract/bloodtools" ]; then
       cp "$_tmp/extract/bloodtools" "$PREFIX/bloodtools.tmp.$$"
       chmod 0755 "$PREFIX/bloodtools.tmp.$$"
       mv -f "$PREFIX/bloodtools.tmp.$$" "$PREFIX/bloodtools"
     fi
 
-    _count=0
+    _count="$BUILT_BPYTHON"
     for _tool in $TOOLS; do
       if [ -f "$_tmp/extract/$_tool" ]; then
         cp "$_tmp/extract/$_tool" "$PREFIX/$_tool.tmp.$$"
@@ -307,11 +395,13 @@ detect_platform
 say "bloodtools installer ($VERSION · $PLATFORM · prefix: $PREFIX)"
 
 INSTALLED_COUNT=0
+BUILT_BPYTHON=0
 if [ "$FROM_SOURCE" -eq 1 ]; then
   install_from_source
 elif has_prebuilt; then
   install_prebuilt
 else
+  [ -z "$PIN" ] || die "cannot verify --sha256 without a prebuilt archive for $PLATFORM"
   say "No prebuilt archive for $PLATFORM; falling back to --from-source..."
   install_from_source
 fi
@@ -319,6 +409,9 @@ fi
 say ""
 if [ "$SINGLE_FILE" -eq 1 ]; then
   say "Done! Installed bloodtools ($VERSION single-file bundle) + $INSTALLED_COUNT tool symlink(s) in $PREFIX."
+  if [ "$BUILT_BPYTHON" -eq 1 ]; then
+    say "Installed bpython separately at $PREFIX/bpython."
+  fi
 else
   say "Done! Installed bloodtools ($VERSION) + $INSTALLED_COUNT tool(s) in $PREFIX."
 fi

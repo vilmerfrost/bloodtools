@@ -245,9 +245,9 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         name: "bmerge",
         category: "Remote & Fleet",
         summary: "Speculative batch merge-train folding 8 branches in 47 ms into 1 gate run, isolating poison or pairwise conflicts via parallel O(log N) bisect, with atomic CAS apply & rollback.",
-        commands: "bmerge plan --repo . --base main --branches b1,b2 --gate-cmd \"blood test\" --jobs 4 --receipt plan.json --json\nbmerge apply --repo . --receipt plan.json --json",
-        flags_note: "--branches CSV, --gate-cmd CMD, --jobs N, --receipt PATH, --dry-run, --json",
-        exit_json: "plan/bisect exit 0 (read decision in JSON); apply exits 1 when refused (moved base) and 2 on invalid/non-landable receipt · BMERGE_OFF=1: apply/rollback only (does NOT stop plan/bisect)",
+        commands: "receipt=$$(mktemp)\nbmerge plan --repo . --base main --branches b1,b2 --gate-cmd \"blood test\" --jobs 4 --receipt \"$$receipt\" --json\nbmerge apply --repo . --receipt \"$$receipt\" --sync-worktree --json",
+        flags_note: "--branches CSV, --gate-cmd CMD, --jobs N, --retry-failed N (default 1), --receipt PATH, --sync-worktree, --author-name NAME, --author-email EMAIL, --dry-run, --json",
+        exit_json: "plan/bisect exit 0 (read decision in JSON); apply exits 1 on a moved base, dirty checkout or missing sync consent and 2 on invalid/non-landable receipt · BMERGE_OFF=1: apply/rollback only (does NOT stop plan/bisect)",
         repo_url: "https://github.com/vilmerfrost/bmerge",
         attribution: "",
     })

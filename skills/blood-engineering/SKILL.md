@@ -102,10 +102,11 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   ```sh
   bdiff-live claim-check --files src/foo.blood --repo . --json
   ```
-- **`bmerge`** — `47 ms` speculative batch merge-train & parallel `O(log N)` poison-branch bisect (write `--receipt plan.json` so `apply` can consume it):
+- **`bmerge`** — `47 ms` speculative batch merge-train & parallel `O(log N)` poison-branch bisect (keep the receipt outside the checkout and pass `--sync-worktree` for a clean checked-out base):
   ```sh
-  bmerge plan --repo . --base main --branches b1,b2 --gate-cmd "blood test" --jobs 4 --receipt plan.json --json
-  bmerge apply --repo . --receipt plan.json --json
+  receipt=$(mktemp)
+  bmerge plan --repo . --base main --branches b1,b2 --gate-cmd "blood test" --jobs 4 --receipt "$receipt" --json
+  bmerge apply --repo . --receipt "$receipt" --sync-worktree --json
   ```
 - **`bview`** — invisible headless Chrome visual + WCAG 2.1 A11y + slow-API + load-test QA:
   ```sh

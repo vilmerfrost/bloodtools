@@ -5,7 +5,7 @@
 
 **Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood `0.0.25`)* · **Docs & Tool Directory:** **[bloodtools.bloodpkgs.org/docs/](https://bloodtools.bloodpkgs.org/docs/)** · **Field Guide:** [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) · **Agent Skill:** [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md)
 
-A zero-UI suite of **all 9 prebuilt tools + optional `bpython`** (`v0.2.0` prebuilt; `bpython` build from source, bundled in next release) — **10** native [Blood](https://blood-lang.org) (`0.0.25+`) systems tools built for high-parallelism AI coding agents, replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, heavy Playwright browser dumps, and cold SSH shells with sub-millisecond native binaries.
+A zero-UI suite of **all 9 prebuilt tools + optional `bpython`** (`v0.2.0` prebuilt, `bpython` available from source) — **10** native [Blood](https://blood-lang.org) (`0.0.25+`) systems tools built for high-parallelism AI coding agents, replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, heavy Playwright browser dumps, and cold SSH shells with sub-millisecond native binaries.
 
 Every tool lives in its own standalone repository, compiles in seconds, runs offline with tiny RAM (`2–34 MB` in published benchmarks), ships with adversarial torture suites (`140/140` checks passing across the suite), exposes a thin stdio MCP server across 7 tools (`bview`, `bbrain`, `bsynth`, `bcomp`, `bdiff-live`, `bssh`, `broute`), and includes per-tool kill switches (`BVIEW_OFF=1` exits `78` except `--version`/`doctor`; `BSSH_OFF=1` exits `78` on `exec`/`up`/`run`/`ping` while `status`/`doctor` still run; `BTEST_OFF=1` falls back to stock `python3`/`pytest`/`bash` (`78` if unavailable, never silent `0`); `BSYNTH_OFF=1` disables `pr-check`/`nightwatch`/MCP only, not `scan`; `BDIFF_OFF=1` disables `claim-check` with empty stdout & MCP only, not `scan`; `BMERGE_OFF=1` disables `apply`/`rollback` only, not `plan`/`bisect`; `BROUTE_OFF=1` disables `pick`/MCP only, not `spin-check`/`quota`; `BCOMP_OFF=1` passes through the wrapped exit code; `BBRAIN_OFF=1` disables MCP only; `bpython` has no kill switch).
 
@@ -23,7 +23,7 @@ Every tool lives in its own standalone repository, compiles in seconds, runs off
 | **`bssh`** | [vilmerfrost/bssh](https://github.com/vilmerfrost/bssh) | Cold `ssh`, slow `rsync`, fragile tunnels & heavy brokers | **`39 µs`** Ed25519 + ChaCha20-Poly1305 tunnel in **`3.91 MB` idle RAM** · **`99.92%`** daemon-side remote log compression · **`3.1x–4.4x`** faster delta `sync` · survivable PTYs (`6.37 ms` re-attach) · **Federated Hub** + 1-click mobile PWA switcher (`1.04 ms` switch, `0` CDNs, terminal QR pairing) · `@groups`, `auto_pick` job broker, CoW workspaces, port tunnels & MCP · `22/22` torture PASS |
 | **`bview`** | [vilmerfrost/bview](https://github.com/vilmerfrost/bview) | Heavy Playwright/Node runtimes, 40k-token DOM dumps & focus-stealing browser windows | **`4.5 MB`** binary · **`2.91 MB`** idle daemon RSS · invisible `--headless=new` 10-agent isolated `BrowserContext` pool (`0` leaks, `0` windows) · **`-98.8%`–`-99.5%`** compact map/check receipts (`1 ms` warm) · `< 5 ms` multi-framework UI/API route discovery · pure-Blood geometry + WCAG 2.1 A11y hunter · **`34,492 req/s`** safe 50-VU Keep-Alive load tester + circuit breaker · Zero-Knowledge 1Password blind login + **`2 ms`** RAM `auth-clone` · `< 950 KB` sharp WebP human HTML report + 300% lightbox zoom · `36/36` torture PASS |
 
-> **Optional 10th tool — [`bpython`](https://github.com/vilmerfrost/bpython)** *(fork of `jgarzik/bpython`, MIT)*: Free-threaded pure-Blood Python 3.12 runtime (`22,670` passing CPython `Lib/test/` cases, `311/313` suites 100% OK) + persistent `--btest-worker`. Build from source today; bundled in the next release (all **9 prebuilt tools + optional `bpython`** = `10` tools in the suite).
+> **Optional 10th tool — [`bpython`](https://github.com/vilmerfrost/bpython)** *(fork of `jgarzik/bpython`, MIT)*: Free-threaded pure-Blood Python 3.12 runtime (`22,670` passing CPython `Lib/test/` cases, `311/313` suites 100% OK) + persistent `--btest-worker`. Use `--with-bpython` to include it (all **9 prebuilt tools + optional `bpython`** = `10` tools in the suite).
 
 ## Live Benchmarks
 
@@ -52,7 +52,7 @@ Measured on Apple Silicon macOS `arm64` and Linux `x86_64` with Blood `0.0.25` r
 
 ## 1-Line Install (macOS `arm64` & Linux `x86_64`)
 
-Prebuilt, SHA-256 verified release binaries for **all 9 prebuilt tools + optional `bpython`** (`v0.2.0` prebuilt; `bpython` build from source, bundled in next release) — installs in `< 2 s` into `~/.local/bin` with **zero Blood compiler** and **zero `sudo`**:
+Prebuilt, SHA-256 verified release binaries for **all 9 prebuilt tools + optional `bpython`** (`v0.2.0` prebuilt, `bpython` available from source) — installs in `< 2 s` into `~/.local/bin` with **zero Blood compiler** and **zero `sudo`**:
 
 ```sh
 curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh
@@ -75,6 +75,22 @@ curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --prefix /usr/
 # Build from source (automatic fallback on unsupported architectures; requires Blood 0.0.25+ & git)
 curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source
 ```
+
+### Pin a release or include Python
+
+`--sha256 HEX` overrides `BLOODTOOLS_SHA256`. Supply exactly 64 hexadecimal digits from a trusted source for the selected version, platform and asset. The tar archive and single-file bundle have different digests. The installer compares the pin directly before extraction or installation. Without a pin it verifies against the release's `SHA256SUMS`. Pinned installs reject `--from-source` and disable source fallback.
+
+```sh
+# v0.2.0 tar archive for Apple Silicon only
+sh install.sh --version v0.2.0 --sha256 c439dc41ae5c9dc9ecf0cd9a4a1d77e0908770fc23463647204661fb1b8b2640
+
+# Build the optional runtime alongside the selected tools
+sh install.sh --from-source --with-bpython --prefix "$HOME/.local/bin"
+```
+
+`--prefix` names the binary directory. `--with-bpython` installs the optional runtime there if the archive or bundle includes it. If missing, an unpinned install with Blood and Git builds it from [bpython](https://github.com/vilmerfrost/bpython). Otherwise the installer reports the omission and prints source instructions. On macOS, install the headers with `brew install openssl xz`.
+
+Run `sh tests/install.sh` for offline pin and optional runtime checks.
 
 ### Unified `bloodtools` CLI (`cli/`)
 
