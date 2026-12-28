@@ -1,6 +1,6 @@
 ---
 name: blood-engineering
-description: Build, optimize, test, and ship production Blood 0.0.25 systems tools and libraries using hard-won lessons from 435k+ tracked Blood LOC with bpython (204k+ without bpython) across the 10-tool suite + hub. Always starts with `blood guide`.
+description: Build, optimize, test, and ship production Blood 0.0.25 systems tools and libraries using hard-won lessons from 435k+ tracked Blood LOC with bpython (204k+ without bpython) across the 16 CLIs and 2 shared libraries. Always starts with `blood guide`.
 ---
 
 # Blood Engineering Skill (Blood 0.0.25)
@@ -101,8 +101,15 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
 - **Self-contained HTML reports (`< 950 KB`):** Embed compressed WebP data URIs inline rather than relative local image paths (sandboxed viewers enforce a `1 MB` ceiling and block relative file paths), and set `flex-shrink: 0` on zoomed/lightbox images so high-DPI screenshots never squash.
 
-### 5. Dogfooding Loop — All 10 `bloodtools` Binaries (`v0.4.0` · `169/169` Torture + `45/45` `broute` Unit Tests)
+### 5. Dogfooding Loop — `v0.5.0` · 16 CLIs + 2 shared libraries · `265/265` torture checks
 Actively use the installed native `bloodtools` binaries while developing Blood & polyglot repos:
+- **`bgit` v2.0.0** (48/48 tests · 14/14 torture) — Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. Try `bgit --json log -n 5`.
+- **`bcode` v2.0.0** (71/71 tests · 20/20 torture) — Read, search, glob, outline and pack source files. One native MCP server also exposes bgit operations. Try `bcode outline README.md --json`.
+- **`bsap` v2.0.0** (14/14 tests · 15/15 torture) — Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. Try `bsap list . --json`.
+- **`blint` v2.0.0** (18/18 tests · 19/19 torture) — Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. Try `blint review --base main --format sarif`.
+- **`bguard` v2.0.0** (25/25 tests · 17/17 torture) — Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. Try `bguard explain --cmd 'git status' --json`.
+- **`bcloud` v2.0.0** (63/63 tests · 11/11 torture) — Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. Try `bcloud bicep audit .`.
+- **Shared libraries** — `bsafe` v0.1.0 provides the `.Fs`-only secret fence, pinned reader and redactor. `bcow` v0.1.0 provides APFS and Linux copy-on-write cloning through a 38-line C11 shim. Both are source dependencies.
 - **`bbrain`** (`19/19` torture) — `< 5 ms` offline symbol & commit radar with `< 50 ms` git-watermark refresh (`--full`), capped top-level `"warnings"` (+ `warnings_omitted`), `--workspace-config`, `REMOVED` detection, and native `~/` expansion:
   ```sh
   bbrain index --db /tmp/repo.bbrain.db --repo . --json
@@ -169,7 +176,7 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   bpython --btest-worker
   ```
   Install it with `install.sh --with-bpython`. It needs its `stdlib/` directory beside the binary: `bpython --version` works without it, `import json` does not. `bloodtools doctor` checks the import.
-- **`bloodtools`** — unified hub CLI with single-spawn `< 1 ms` `bloodtools versions --json` (`doctor`, `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`):
+- **`bloodtools`** — unified hub CLI with warm `< 5 ms` `bloodtools versions --json` (`doctor`, `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`):
   ```sh
   bloodtools versions --json
   bloodtools doctor

@@ -28,7 +28,9 @@ Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and 
 - `bloodtools doctor` to verify toolchain and installed suite health
 
 ## Repo-Specific Notes (`bloodtools`)
-- Run `bloodtools versions --no-cache --json` and `bloodtools versions --json` after CLI changes. Verify all 11 entries, target hashes and warm latency. Keep the command free of child processes. Use `doctor` to test actual execution and Python imports.
+- `v0.5.0` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit`, `bcode`, `bsap`, `blint`, `bguard` and `bcloud` are `v2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `265/265` torture checks. `bpython` stays optional.
+- Use `sh install.sh --list-tools` for the release roster. Run `sh scripts/package.sh BIN_DIR OUT_DIR` on each target to build local assets. Test `--uninstall` in a temporary prefix.
+- Run `bloodtools versions --no-cache --json` and `bloodtools versions --json` after CLI changes. Verify all 17 entries including optional `bpython`, target hashes and warm latency below 5 ms. Keep the command free of child processes. Use `doctor` to test actual execution and Python imports.
 - Contains two standalone Blood packages: `cli/` (`bloodtools` multi-call hub) and `sitegen/` (pure-Blood static site generator for `docs/index.html` and `docs/docs/index.html`).
 - After editing `sitegen/`, rebuild both pages (`cd sitegen && blood build --release -o sitegen && ./sitegen build --out ../docs`) and verify `/` and `/docs/` pass `bview check --viewports desktop,iphone15 --a11y --json` with `0` bugs.
 - `install.sh` and `docs/install.sh` must stay identical. Run `sh tests/install.sh` (offline) after editing them. `bpython` needs `stdlib/` beside its binary: keep the `import json` check in the installer and in `bloodtools doctor`, and keep `bpython` out of `bloodtools pack`.

@@ -244,17 +244,17 @@ test "versions JSON follows links and invalidates equal-length replacements imme
             let report = std.json.decode<FleetReport>(std.json.encode(warm))?
             assert report.hub_version == VERSION && !report.platform.is_empty()
             assert report.install_dir == std.sys.Fs.resolve(tmp.path())?
-            assert report.tools.len() == 11 && report.tools[0].name == "bloodtools"
+            assert report.tools.len() == 17 && report.tools[0].name == "bloodtools"
             assert report.tools[4].path == std.sys.Fs.resolve(target)?
             assert report.tools[4].version == "1.2.3" && report.tools[4].ok
             assert report.tools[4].sha256 == hex_encode(std.crypto.sha256(std.bytes.of_str("bsynth 1.2.3")))
             assert cold.tools[4].sha256 == warm.tools[4].sha256
-            assert !report.tools[10].ok && !report.tools[1].ok
+            assert !report.tools[16].ok && !report.tools[1].ok
             assert std.sys.Fs.exists(fleet_cache_path())?
             std.sys.Fs.make_dir_all(tmp.join("stdlib")?)?
             write_fake_tool(target, "bsynth 1.2.4")?
             let changed = fleet_versions(hub, tmp.path(), false)
-            assert changed.tools[4].version == "1.2.4" && changed.tools[10].ok
+            assert changed.tools[4].version == "1.2.4" && changed.tools[16].ok
             assert changed.tools[4].sha256 != report.tools[4].sha256
             assert changed.tools[4].sha256 == fleet_versions(hub, tmp.path(), true).tools[4].sha256
             // Latency is measured in live runs. Only hang protection belongs in CI.
@@ -267,4 +267,35 @@ test "embedded banners outrank dependency literals" {
     assert embedded_version(std.bytes.of_str("3.55.0\nbbrain 1.2.4\n"), "bbrain") == "1.2.4"
     assert embedded_version(std.bytes.of_str("3.55.0"), "btest") == ""
     assert embedded_version(std.bytes.of_str("canary engine (Stage 7B)"), "btest") == "Stage 7B"
+}
+
+test "release roster covers dispatch, help, MCP and packed inventory" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bloodtools-fleet-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let hub = tmp.join("hub")?
+        let bundle = tmp.join("bloodtools")?
+        write_fake_tool(hub, "hub")?
+        let names = ["bgit", "bcode", "bsap", "blint", "bguard", "bcloud"]
+        assert suite_tools().len() == 15 && !is_known_tool("bsafe") && !is_known_tool("bcow")
+        for name in names {
+            assert is_known_tool(name) && usage_text().contains(name)
+            write_fake_tool(tmp.join(name)?, "${name} 2.0.0\n")?
+        }
+        let mcp = render_mcp_config("all")?
+        assert mcp.contains("\"bcode\"") && mcp.contains("\"bcloud\"")
+        assert !mcp.contains("\"bguard\"")
+        let packed = pack_bundle(hub, tmp.path(), bundle)?
+        assert packed.entries.len() == 6
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("PATH", tmp.path())
+            std.sys.Env.Test.set("XDG_CACHE_HOME", tmp.path())
+            let report = fleet_versions(bundle, tmp.path(), true)
+            for i in 0..names.len() {
+                let t = report.tools[i + 10]
+                assert t.name == names[i] && t.version == "2.0.0" && t.ok
+                assert t.sha256 == packed.entries[i].sha256_hex && t.path.ends_with("#${t.name}")
+            }
+        }
+    }
 }

@@ -141,7 +141,7 @@ pub fn all_races() -> Vec<RaceScenario> {
 }
 
 pub fn all_tools() -> Vec<ToolCard> {
-    let out: Vec<ToolCard> = Vec.with_capacity(9u64)
+    let out: Vec<ToolCard> = Vec.with_capacity(16u64)
     out.push(ToolCard {
         index: "01",
         slug: "btest",
@@ -250,7 +250,75 @@ pub fn all_tools() -> Vec<ToolCard> {
         cli: "broute pick --live-quota --task code --json",
         repo_url: "https://github.com/vilmerfrost/broute",
     })
+    push_release_tools(mut out)
     out
+}
+
+// Both directories use the same release metadata and command examples.
+fn push_release_tools(mut out: Vec<ToolCard>) {
+    out.push(ToolCard {
+        index: "10", slug: "bgit", name: "bgit",
+        category: "context", category_label: "Code & Context",
+        summary: "Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension.",
+        stat_primary: "0.1 ms log · 0.2 ms merge-tree",
+        stat_secondary: "v2.0.0 · 48/48 tests · 14/14 torture",
+        cli: "bgit --json log -n 5",
+        repo_url: "https://github.com/vilmerfrost/bgit",
+    })
+    out.push(ToolCard {
+        index: "11", slug: "bcode", name: "bcode",
+        category: "context", category_label: "Code & Context",
+        summary: "Read, search, glob, outline and pack source files. One native MCP server also exposes bgit operations.",
+        stat_primary: "1.88 ms read · 1,938 B tools/list",
+        stat_secondary: "v2.0.0 · 71/71 tests · 20/20 torture",
+        cli: "bcode read README.md --start 1 --end 10 --json",
+        repo_url: "https://github.com/vilmerfrost/bcode",
+    })
+    out.push(ToolCard {
+        index: "12", slug: "bsap", name: "bsap",
+        category: "remote", category_label: "Remote & Fleet",
+        summary: "Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap.",
+        stat_primary: "6.2–14 ms warm claim · 99.5% disk saved",
+        stat_secondary: "v2.0.0 · 14/14 tests · 15/15 torture",
+        cli: "bsap list . --json",
+        repo_url: "https://github.com/vilmerfrost/bsap",
+    })
+    out.push(ToolCard {
+        index: "13", slug: "blint", name: "blint",
+        category: "hunting", category_label: "Bug Hunting",
+        summary: "Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0.",
+        stat_primary: "3–8 ms review",
+        stat_secondary: "v2.0.0 · 18/18 tests · 19/19 torture",
+        cli: "blint review --base main --format sarif",
+        repo_url: "https://github.com/vilmerfrost/blint",
+    })
+    out.push(ToolCard {
+        index: "14", slug: "bguard", name: "bguard",
+        category: "hunting", category_label: "Bug Hunting",
+        summary: "Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands.",
+        stat_primary: "47 µs streaming · 210k events/s on Linux",
+        stat_secondary: "v2.0.0 · 25/25 tests · 17/17 torture",
+        cli: "bguard explain --cmd 'git status' --json",
+        repo_url: "https://github.com/vilmerfrost/bguard",
+    })
+    out.push(ToolCard {
+        index: "15", slug: "bcloud", name: "bcloud",
+        category: "remote", category_label: "Remote & Fleet",
+        summary: "Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction.",
+        stat_primary: "520 probes · 0 bytes leaked",
+        stat_secondary: "v2.0.0 · 63/63 tests · 11/11 torture",
+        cli: "bcloud bicep audit .",
+        repo_url: "https://github.com/vilmerfrost/bcloud",
+    })
+    out.push(ToolCard {
+        index: "16", slug: "bloodtools", name: "bloodtools",
+        category: "context", category_label: "Code & Context",
+        summary: "List installed tools, check their health and dispatch commands. Pack the 15 companion binaries into a single executable.",
+        stat_primary: "< 5 ms warm inventory",
+        stat_secondary: "v0.5.0 · 16 CLIs · 2 shared libraries",
+        cli: "bloodtools versions --json",
+        repo_url: "https://github.com/vilmerfrost/bloodtools",
+    })
 }
 
 pub fn all_spotlights() -> Vec<SpotlightItem> {

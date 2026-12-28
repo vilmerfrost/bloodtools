@@ -1,6 +1,6 @@
 namespace bloodtools
 
-pub const VERSION: str = "0.4.0"
+pub const VERSION: str = "0.5.0"
 pub const BUNDLE_MAGIC: str = "BLDTLS01"
 pub const TRAILER_LEN: u64 = 16u64
 
@@ -31,7 +31,7 @@ pub fn CliError.describe(err: CliError) -> str {
 }
 
 pub fn suite_tools() -> Vec<ToolSpec> {
-    let out: Vec<ToolSpec> = Vec.with_capacity(9u64)
+    let out: Vec<ToolSpec> = Vec.with_capacity(15u64)
     out.push(ToolSpec { name: "btest", summary: "Native Python/Postgres test & chaos runner", optional: false, has_mcp: false })
     out.push(ToolSpec { name: "bview", summary: "Headless Chrome pool, A11y/visual QA & load tester", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bbrain", summary: "Offline million-symbol codebase memory & search", optional: false, has_mcp: true })
@@ -41,6 +41,12 @@ pub fn suite_tools() -> Vec<ToolSpec> {
     out.push(ToolSpec { name: "bmerge", summary: "Batch branch folder, parallel bisect & atomic CAS land", optional: false, has_mcp: false })
     out.push(ToolSpec { name: "broute", summary: "Live-quota multi-account model router & spin watcher", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bssh", summary: "Encrypted remote exec, delta sync, PTY & federated hub", optional: false, has_mcp: true })
+    out.push(ToolSpec { name: "bgit", summary: "Read Git history and merge trees without spawning Git", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "bcode", summary: "Read, search, glob, outline and pack code over CLI or MCP", optional: false, has_mcp: true })
+    out.push(ToolSpec { name: "bsap", summary: "Copy-on-write Git worktrees and warm pools", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "blint", summary: "Review changes and emit multi-language SARIF reports", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "bguard", summary: "Check shell commands against PreToolUse policy", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "bcloud", summary: "Inspect PostgreSQL, Docker, Bicep and environment files", optional: false, has_mcp: true })
     out
 }
 

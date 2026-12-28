@@ -269,7 +269,7 @@ pub fn all_traps() -> Vec<TrapEntry> {
 }
 
 pub fn all_tool_docs() -> Vec<ToolDocEntry> {
-    let out: Vec<ToolDocEntry> = Vec.with_capacity(10u64)
+    let out: Vec<ToolDocEntry> = Vec.with_capacity(17u64)
     out.push(ToolDocEntry {
         index: "01",
         slug: "btest",
@@ -378,10 +378,29 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         repo_url: "https://github.com/vilmerfrost/broute",
         attribution: "",
     })
+    let cards: Vec<ToolCard> = []
+    push_release_tools(mut cards)
+    for t in cards {
+        let (flags_note, exit_json) = match t.slug {
+            "bgit" => ("-C DIR, --json, log, diff and merge-tree", "Prints commit records as JSON with --json."),
+            "bcode" => ("--repo DIR, --ref REV, --max-tokens N, mcp", "Use --json for structured results or bcode mcp for stdio."),
+            "bsap" => ("pool warm, pool claim, --branch NAME, --allow-fallback", "Use --json to inspect worktrees and pool status."),
+            "blint" => ("--base REF, --diff PATCH, --config FILE", "Choose --format text, json or sarif."),
+            "bguard" => ("check --stream, --provider NAME, --policy FILE", "Safe events pass through as {}. Use explain --json to inspect a decision."),
+            "bcloud" => ("pg schema, docker ps, env-audit FILE, bicep audit, mcp", "Exit 0 on success, 1 for findings or errors, 2 for usage."),
+            _ => ("--no-cache, doctor, list, pack, verify, unpack, mcp-config all", "Versions returns 17 rows including optional bpython. Use doctor to test execution."),
+        }
+        out.push(ToolDocEntry {
+            index: t.index.clone(), slug: t.slug.clone(), name: t.name.clone(),
+            category: t.category_label.clone(), repo_url: t.repo_url.clone(),
+            summary: "${t.summary} ${t.stat_primary} · ${t.stat_secondary}",
+            commands: t.cli.clone(), flags_note, exit_json, attribution: "",
+        })
+    }
     out.push(ToolDocEntry {
-        index: "10",
+        index: "17",
         slug: "bpython",
-        name: "bpython",
+        name: "bpython (optional)",
         category: "Runtime & VM",
         summary: "Free-threaded (no-GIL) Python 3.12 interpreter in safe Blood passing 22,670 CPython Lib/test cases (311/313 suites 100% OK), extended with macOS arm64 support and persistent --btest-worker mode. Repo generator script: python3.12 tools/gen.py --check.",
         commands: "bpython script.py\nbpython --btest-worker",

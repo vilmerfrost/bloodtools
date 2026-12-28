@@ -8,13 +8,22 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/mock" "$tmp/tools"
 export ASSET="$tmp/asset"
 export PATH="$tmp/mock:$PATH"
-unset BLOODTOOLS_SHA256
+unset BLOODTOOLS_SHA256 BLOODTOOLS_VERSION
+tools="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud"
+test "$(sh install.sh --list-tools)" = "bloodtools $tools"
+for name in $tools; do
+  printf '#!/bin/sh\necho %s\n' "$name" > "$tmp/tools/$name"
+done
+mock_bundle() {
+  printf '#!/bin/sh\n'
+  for name in $tools; do printf 'echo "[PASS] %s 1 B"\n' "$name"; done
+}
 
 cat > "$tmp/mock/curl" <<'EOF'
 #!/bin/sh
 set -eu
 # Pinned installs must not consult the release checksum file.
-case "$2" in */SHA256SUMS) exit 2 ;; esac
+case "$2" in */SHA256SUMS) exit 2 ;; */v0.5.0/bloodtools-v0.5.0-*) ;; *) exit 3 ;; esac
 cp "$ASSET" "$4"
 EOF
 chmod +x "$tmp/mock/curl"
@@ -51,11 +60,23 @@ chmod +x "$tmp/tools/bpython"
 mkdir -p "$tmp/tools/stdlib/json"
 touch "$tmp/tools/stdlib/os.py" "$tmp/tools/stdlib/json/__init__.py"
 printf '#!/bin/sh\necho hub\n' > "$tmp/tools/bloodtools"
-tar -czf "$ASSET" -C "$tmp/tools" bloodtools bpython stdlib
+tar -czf "$ASSET" -C "$tmp/tools" bloodtools $tools bpython stdlib
 BLOODTOOLS_SHA256=$(digest) sh install.sh --prefix "$tmp/archive" --with-bpython > "$tmp/log"
 test "$("$tmp/archive/bpython")" = runtime
 test -f "$tmp/archive/stdlib/json/__init__.py"
 grep -q 'import check passed' "$tmp/log"
+
+for name in bloodtools $tools; do
+  test -x "$tmp/archive/$name" && test ! -L "$tmp/archive/$name" || exit 1
+done
+sh install.sh --sha256 "$(digest)" --prefix "$tmp/subset" --tool bgit --tool bcloud > /dev/null
+test -x "$tmp/subset/bgit"
+test -x "$tmp/subset/bcloud"
+test ! -e "$tmp/subset/bsap"
+printf 'changed' > "$tmp/subset/bgit"
+sh install.sh --uninstall --prefix "$tmp/subset" > /dev/null
+test -f "$tmp/subset/bgit"
+test ! -e "$tmp/subset/bcloud"
 
 # Reinstalling replaces its own stdlib/ and leaves no staging directories.
 touch "$tmp/archive/stdlib/stale.py"
@@ -73,7 +94,7 @@ grep -q 'not a Python standard library' "$tmp/log"
 test -f "$tmp/foreign/stdlib/mine"
 
 # An archive without stdlib/ counts as having no runtime.
-tar -czf "$ASSET" -C "$tmp/tools" bloodtools bpython
+tar -czf "$ASSET" -C "$tmp/tools" bloodtools $tools bpython
 sh install.sh --sha256 "$(digest)" --prefix "$tmp/no-stdlib" --with-bpython 2> "$tmp/log" > /dev/null
 test ! -e "$tmp/no-stdlib/bpython"
 grep -q -- '--from-source --with-bpython' "$tmp/log"
@@ -82,25 +103,54 @@ grep -q -- '--from-source --with-bpython' "$tmp/log"
 mkdir "$tmp/unusable-tools"
 cp -R "$tmp/tools/." "$tmp/unusable-tools"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/unusable-tools/bpython"
-tar -czf "$ASSET" -C "$tmp/unusable-tools" bloodtools bpython stdlib
+tar -czf "$ASSET" -C "$tmp/unusable-tools" bloodtools $tools bpython stdlib
 if sh install.sh --sha256 "$(digest)" --prefix "$tmp/unusable" --with-bpython > "$tmp/log" 2>&1; then
   exit 1
 fi
 grep -q "cannot run 'import json'" "$tmp/log"
 
-printf '#!/bin/sh\necho "[PASS] bpython 1 B"\n' > "$ASSET"
+mock_bundle > "$ASSET"
+printf 'echo "[PASS] bpython 1 B"\n' >> "$ASSET"
 BLOODTOOLS_SHA256=invalid sh install.sh --sha256 "$(digest)" --single-file --with-bpython --prefix "$tmp/bundle"
 test -L "$tmp/bundle/bpython"
-printf '#!/bin/sh\necho "[PASS] btest 1 B"\n' > "$ASSET"
+mock_bundle > "$ASSET"
 sh install.sh --sha256 "$(digest)" --single-file --with-bpython --prefix "$tmp/missing" 2> "$tmp/log"
 test ! -L "$tmp/missing/bpython"
 grep -q -- '--from-source --with-bpython' "$tmp/log"
 
 # A bundled runtime that cannot import never replaces the bpython already in the prefix.
-printf '#!/bin/sh\ncase "$*" in *json*) exit 1 ;; esac\necho "[PASS] bpython 1 B"\n' > "$ASSET"
+mock_bundle > "$ASSET"
+printf 'case "$*" in *json*) exit 1 ;; esac\necho "[PASS] bpython 1 B"\n' >> "$ASSET"
 sh install.sh --sha256 "$(digest)" --single-file --with-bpython --prefix "$tmp/archive" > /dev/null 2>&1
 test ! -L "$tmp/archive/bpython"
 test "$("$tmp/archive/bpython")" = runtime
+
+for name in $tools; do
+  test "$(readlink "$tmp/missing/$name")" = bloodtools
+done
+for prefix in archive missing; do
+  sh install.sh --uninstall --prefix "$tmp/$prefix" > /dev/null
+  for name in bloodtools $tools; do
+    test ! -e "$tmp/$prefix/$name"
+    test ! -L "$tmp/$prefix/$name"
+  done
+done
+test -x "$tmp/archive/bpython"
+test -f "$tmp/archive/stdlib/os.py"
+
+# Reject an incomplete release before installing the hub.
+for mode in archive bundle; do
+  set --
+  if [ "$mode" = archive ]; then
+    tar -czf "$ASSET" -C "$tmp/tools" bloodtools btest
+  else
+    printf '#!/bin/sh\necho "[PASS] btest 1 B"\n' > "$ASSET"
+    set -- --single-file
+  fi
+  if sh install.sh --prefix "$tmp/incomplete" --sha256 "$(digest)" "$@" > "$tmp/log" 2>&1; then exit 1; fi
+  grep -q 'missing bview' "$tmp/log"
+  test ! -e "$tmp/incomplete/bloodtools"
+done
 
 # Source builds copy stdlib/ too, and keep bpython outside the single-file bundle.
 cat > "$tmp/mock/git" <<'EOF'
@@ -126,12 +176,15 @@ EOF
 chmod +x "$tmp/mock/git" "$tmp/mock/blood"
 export MOCK_TOOLS="$tmp/tools"
 source_install() {
-  SRC_DIR="$tmp/src" sh install.sh --from-source --with-bpython --tool bmerge --prefix "$@" > "$tmp/log" 2>&1
+  SRC_DIR="$tmp/src" sh install.sh --from-source --with-bpython --prefix "$@" > "$tmp/log" 2>&1
   test -f "$1/stdlib/os.py"
   test ! -L "$1/bpython"
   grep -q 'import check passed' "$tmp/log"
 }
 source_install "$tmp/source"
 source_install "$tmp/source-bundle" --single-file
-test -L "$tmp/source-bundle/bmerge"
-echo 'PASS installer pinning and optional runtime'
+for name in $tools; do
+  test -x "$tmp/source/$name"
+  test -L "$tmp/source-bundle/$name"
+done
+echo 'PASS 16 CLIs, pinning, source, bundle, uninstall and optional runtime'

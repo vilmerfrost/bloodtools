@@ -2,12 +2,13 @@
 set -eu
 
 REPO="vilmerfrost/bloodtools"
-DEFAULT_VERSION="v0.4.0"
-ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh"
+DEFAULT_VERSION="v0.5.0"
+ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud"
 
 PREFIX="${PREFIX:-$HOME/.local/bin}"
 SRC_DIR="${SRC_DIR:-$HOME/.local/share/bloodtools}"
 VERSION="${BLOODTOOLS_VERSION:-$DEFAULT_VERSION}"
+UNINSTALL=0
 SINGLE_FILE=0
 FROM_SOURCE=0
 WITH_BPYTHON=0
@@ -17,24 +18,27 @@ SELECTED_TOOLS=""
 
 usage() {
   cat <<'EOF'
-bloodtools installer — pure-Blood 0.0.25 suite (9 native tools + bloodtools CLI)
+bloodtools installer — pure-Blood 0.0.25 suite (16 CLIs including bloodtools)
 
 Usage:
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- [OPTIONS] [TOOL...]
 
 Options:
-  --single-file       Install the 1-file BLDTLS01 bundle + symlinks for all 9 tools
+  --single-file       Install the 1-file BLDTLS01 bundle + symlinks for 15 tools
+  --uninstall         Remove unchanged suite binaries and links recorded in the prefix
+  --list-tools        Print the 16 release CLI names
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
-  --version TAG       Release tag to install (default: v0.4.0)
+  --version TAG       Release tag to install (default: v0.5.0)
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
   --with-bpython      Include the optional Python runtime and its stdlib/ (build if missing with Blood + git, unless pinned)
   --tool NAME         Install only a specific tool (may be repeated)
   --from-source       Build from source using the local Blood 0.0.25+ toolchain
   -h, --help          Show this help message
 
-Tools:
-  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh
+Tools (the bloodtools hub is always installed):
+  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud
+Shared libraries: bsafe and bcow (source dependencies, no commands).
 EOF
 }
 
@@ -69,6 +73,14 @@ append_tool() {
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --list-tools)
+      say "bloodtools $ALL_TOOLS"
+      exit 0
+      ;;
+    --uninstall)
+      UNINSTALL=1
+      shift
+      ;;
     --single-file)
       SINGLE_FILE=1
       shift
@@ -156,6 +168,9 @@ if [ -n "$SELECTED_TOOLS" ]; then
   TOOLS="$SELECTED_TOOLS"
 else
   TOOLS="$ALL_TOOLS"
+  case "$VERSION:$FROM_SOURCE" in
+    v0.[0-4].*:0) TOOLS="${ALL_TOOLS%% bgit *}" ;;
+  esac
 fi
 
 detect_platform() {
@@ -203,6 +218,46 @@ sha256_file() {
     die "neither shasum nor sha256sum is available for SHA-256 verification"
   fi
 }
+
+# Keep receipts in the prefix. Never use a path supplied by a receipt.
+receipt="$PREFIX/.bloodtools-install"
+record_install() {
+  _new=$(mktemp "$PREFIX/.bloodtools-install.XXXXXX")
+  for _name in bloodtools $ALL_TOOLS; do
+    case " $TOOLS bloodtools " in
+      *" $_name "*)
+        if [ -L "$PREFIX/$_name" ]; then
+          printf '%s link\n' "$_name"
+        else
+          printf '%s %s\n' "$_name" "$(sha256_file "$PREFIX/$_name")"
+        fi ;;
+      *)
+        if [ -f "$receipt" ]; then
+          awk -v name="$_name" '$1 == name {print $1, $2; exit}' "$receipt"
+        fi ;;
+    esac
+  done > "$_new"
+  mv -f "$_new" "$receipt"
+}
+
+if [ "$UNINSTALL" -eq 1 ]; then
+  [ -z "$SELECTED_TOOLS" ] || die "--uninstall removes the recorded suite, omit --tool"
+  [ -f "$receipt" ] && [ ! -L "$receipt" ] || die "no install receipt in $PREFIX"
+  for _name in $ALL_TOOLS bloodtools; do
+    _path="$PREFIX/$_name"
+    _sig=$(awk -v name="$_name" '$1 == name {print $2; exit}' "$receipt")
+    [ -n "$_sig" ] || continue
+    if [ -L "$_path" ]; then
+      [ "$_sig" = link ] && [ "$(readlink "$_path")" = bloodtools ] || continue
+    else
+      [ -f "$_path" ] && [ "$(sha256_file "$_path")" = "$_sig" ] || continue
+    fi
+    rm -f "$_path"
+    say "Removed $_path"
+  done
+  rm -f "$receipt"
+  exit 0
+fi
 
 verify_checksum() {
   _file="$1"
@@ -302,11 +357,17 @@ install_from_source() {
     say "==> Cloning $REPO"
     git clone --depth 1 "https://github.com/$REPO.git" "$_hub_dir"
   fi
-  if [ -f "$_hub_dir/cli/package.blood" ]; then
-    say "==> Building bloodtools CLI (release)"
-    (cd "$_hub_dir/cli" && blood build --release -o "$PREFIX/bloodtools")
-    chmod 0755 "$PREFIX/bloodtools"
+  [ -f "$_hub_dir/cli/package.blood" ] || die "missing bloodtools CLI package"
+  if [ "$SINGLE_FILE" -eq 1 ]; then
+    # Pack only this selection, even when the prefix already contains other tools.
+    _dest_prefix="$PREFIX"
+    _stage=$(mktemp -d "$PREFIX/.bloodtools-build.XXXXXX")
+    trap 'rm -rf "$_stage"' EXIT INT TERM
+    PREFIX="$_stage"
   fi
+  say "==> Building bloodtools CLI (release)"
+  (cd "$_hub_dir/cli" && blood build --release -o "$PREFIX/bloodtools")
+  chmod 0755 "$PREFIX/bloodtools"
 
   _count=0
   for _tool in $TOOLS; do
@@ -315,8 +376,10 @@ install_from_source() {
   done
 
   if [ "$SINGLE_FILE" -eq 1 ] && [ -x "$PREFIX/bloodtools" ]; then
-    say "==> Packing single-file bundle at $PREFIX/bloodtools"
+    say "==> Packing single-file bundle at $_dest_prefix/bloodtools"
     "$PREFIX/bloodtools" pack --bin-dir "$PREFIX" --out "$PREFIX/bloodtools"
+    PREFIX="$_dest_prefix"
+    mv -f "$_stage/bloodtools" "$PREFIX/bloodtools"
     for _tool in $TOOLS; do
       rm -f "$PREFIX/$_tool"
       ln -sf bloodtools "$PREFIX/$_tool"
@@ -361,13 +424,18 @@ install_prebuilt() {
     download_file "$_base_url/$_asset" "$_tmp/$_asset"
     verify_checksum "$_tmp/$_asset" "$_asset" "$_tmp/SHA256SUMS"
 
+    chmod 0755 "$_tmp/$_asset"
+    "$_tmp/$_asset" verify > "$_tmp/verified" || die "bundle verification failed"
+    for _tool in $TOOLS; do
+      awk -v name="$_tool" '$1 == "[PASS]" && $2 == name { found=1 } END { exit !found }' "$_tmp/verified" ||
+        die "bundle missing $_tool"
+    done
     mkdir -p "$PREFIX"
     cp "$_tmp/$_asset" "$PREFIX/bloodtools.tmp.$$"
     chmod 0755 "$PREFIX/bloodtools.tmp.$$"
     mv -f "$PREFIX/bloodtools.tmp.$$" "$PREFIX/bloodtools"
 
     if [ "$WITH_BPYTHON" -eq 1 ]; then
-      "$PREFIX/bloodtools" verify > "$_tmp/verified" || die "bundle verification failed"
       # Probe through a temporary link: a bundle without stdlib/ must not replace a working bpython.
       mkdir "$_tmp/probe"
       ln -s "$PREFIX/bloodtools" "$_tmp/probe/bpython"
@@ -393,6 +461,9 @@ install_prebuilt() {
 
     mkdir -p "$_tmp/extract"
     tar -xzf "$_tmp/$_asset" -C "$_tmp/extract"
+    for _tool in bloodtools $TOOLS; do
+      [ -f "$_tmp/extract/$_tool" ] && [ ! -L "$_tmp/extract/$_tool" ] || die "archive missing $_tool"
+    done
 
     if [ "$WITH_BPYTHON" -eq 1 ]; then
       if [ -f "$_tmp/extract/bpython" ] && [ -f "$_tmp/extract/stdlib/os.py" ]; then
@@ -455,6 +526,7 @@ case " $TOOLS " in
   *) [ "$BUILT_BPYTHON" -eq 0 ] || verify_bpython ;;
 esac
 
+record_install
 say ""
 if [ "$SINGLE_FILE" -eq 1 ]; then
   say "Done! Installed bloodtools ($VERSION single-file bundle) + $INSTALLED_COUNT tool symlink(s) in $PREFIX."

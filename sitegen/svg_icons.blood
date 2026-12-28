@@ -101,6 +101,19 @@ pub fn render_hero_sculpture_svg() -> str {
 }
 
 pub fn render_tool_svg(slug: str) -> str {
+    let glyph = match slug {
+        "bgit" => "M22 18v29m0-14c0-7 20-2 20-15M18 18a4 4 0 1 1 8 0a4 4 0 1 1-8 0M38 17a4 4 0 1 1 8 0a4 4 0 1 1-8 0M18 47a4 4 0 1 1 8 0a4 4 0 1 1-8 0",
+        "bcode" => "m20 21-12 11 12 11m24-22 12 11-12 11M37 12 27 52",
+        "bsap" => "M10 10h32v32H10zM23 51h29V23",
+        "blint" => "M12 12h38M12 25h25M12 38h10m9 6 7 7 16-19",
+        "bguard" => "M32 6 11 15v14q0 17 21 28 21-11 21-28V15zM23 32l6 6 12-14",
+        "bcloud" => "M18 48a12 12 0 0 1-2-24 17 17 0 0 1 33 4 10 10 0 0 1-2 20z",
+        "bloodtools" => "M7 12h50v40H7zM17 23l9 9-9 9m17 0h12",
+        _ => "",
+    }
+    if !glyph.is_empty() {
+        return "<svg class=\"tool-svg\" viewBox=\"0 0 64 64\" width=\"52\" height=\"52\" aria-hidden=\"true\"><path d=\"${glyph}\" fill=\"none\" stroke=\"#E51732\" stroke-width=\"5\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/></svg>"
+    }
     if slug == "bview" {
         return r##"<svg class="tool-svg icon-bview" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
   <defs>
