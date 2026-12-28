@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.5.0"
+    "0.5.1"
 }
 
 @derive(Copy, Eq, Show)
@@ -46,7 +46,7 @@ priv fn write_stdout(text: str) needs { std.sys.Stdio } {
 }
 
 pub fn usage_text() -> str {
-    "sitegen 0.5.0 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
+    "sitegen 0.5.1 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
 }
 
 pub fn format_ms_tenths(elapsed_ns: u64) -> str {
@@ -283,12 +283,14 @@ test "format_ms_tenths_rounding" {
 test "eight distinct speed races have matching tabs and ledger entries" {
     let races = all_races()
     assert races.len() == 8
+    let stock_ms = [224000u64, 48220u64, 15830u64, 462u64, 6610u64, 550u64, 4u64, 16u64]
     let tools: Vec<str> = []
     let h = std.bytes.Bytes.new()
     push_speed_race_band(mut h)
     let html = h.to_str()?
     for i in 0..races.len() {
         let race = races[i]
+        assert race.stock_anim_ms == stock_ms[i] && race.blood_bar_pct == 100u64
         assert !tools.contains(race.tool)
         tools.push(race.tool.clone())
         assert html.contains("data-race-idx=\"$i\"") && html.contains("data-ledger-idx=\"$i\"")
@@ -305,6 +307,8 @@ test "build_site_end_to_end" {
         assert(rep.html_bytes > 10000u64)
         let html = std.sys.Fs.read_text(rep.index_path)?
         assert(html.contains("bloodtools"))
+        assert html.contains("Math.max(1, r.sMs)") && html.contains("Math.max(1, r.bMs)")
+        assert html.contains("fmtClock(elapsed)") && html.contains("FINALLY DONE")
         assert(html.contains("btest"))
         assert(html.contains("bview"))
         assert(html.contains("bssh"))
@@ -326,7 +330,7 @@ test "build_site_end_to_end" {
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
         }
-        for label in ["v0.5.0", "265/265", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
+        for label in ["v0.5.1", "265/265", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert(docs_html.contains("blood guide"))

@@ -57,7 +57,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     let install_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
     let single_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     h.push_str("<main id=\"main\">\n<section class=\"hero-band\" id=\"top\">\n<div class=\"wrap hero-grid\">\n<div>\n")
-    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.25 · 16 CLIs · v0.5.0 · 265/265 torture checks</span></div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.25 · 16 CLIs · v0.5.1 · 265/265 torture checks</span></div>\n")
     h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
     h.push_str("<p class=\"hero-sub\">Search code, prepare worktrees, run tests and review changes with <span class=\"hi\">16 Pure-Blood CLIs</span>. One install for macOS arm64 or Linux x86_64.</p>\n")
     h.push_str("<div class=\"install-line\">\n")
@@ -73,7 +73,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     h.push_str("<span class=\"install-variant-lbl\">Build from source:</span>")
     h.push_str("<code class=\"install-variant-code\">--from-source</code>")
     h.push_str("</div>\n</div>\n")
-    h.push_str("<p class=\"install-variant-lbl\">Source builds can check all 16 tools with <code class=\"install-variant-code\">bloodtools update --check</code> and install with <code class=\"install-variant-code\">bloodtools update</code>.</p>\n")
+    h.push_str("<p class=\"install-variant-lbl\">Check for updates to all 16 tools with <code class=\"install-variant-code\">bloodtools update --check</code> and install with <code class=\"install-variant-code\">bloodtools update</code>.</p>\n")
     h.push_str("<div class=\"hero-specs\">\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>No compiler required</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>2–34 MB in benchmarks</span>\n")
@@ -93,7 +93,7 @@ priv fn push_speed_race_band(mut h: std.bytes.Bytes) {
     h.push_str("<aside class=\"bs-rail\">\n")
     h.push_str("<div class=\"rail-num\">01 / LIVE SPEED RACE</div>\n")
     h.push_str("<h2 class=\"rail-title\">Feel the <mark class=\"stamp\">gap</mark></h2>\n")
-    h.push_str("<p class=\"rail-note\">Pick one of eight measured workloads. The labels show benchmark results. Animation times are scaled for readability.</p>\n")
+    h.push_str("<p class=\"rail-note\">Pick one of eight measured workloads. Watch the bars fill in real time. Each label shows the benchmark result.</p>\n")
     h.push_str("</aside>\n<div>\n")
     h.push_str("<div class=\"race-tabs\" role=\"tablist\" aria-label=\"Benchmark speed race workloads\">\n")
     let ri: u64 = 0u64
@@ -272,6 +272,15 @@ priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
   var rafId = 0;
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  function fmtClock(ms) {
+    if (ms < 1000) return Math.round(ms) + ' ms';
+    var s = ms / 1000;
+    if (s < 60) return s.toFixed(1) + ' s';
+    var m = Math.floor(s / 60);
+    var rem = Math.floor(s - m * 60);
+    return m + 'm ' + (rem < 10 ? '0' : '') + rem + 's';
+  }
+
   function runRace(idx, animate) {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
     var r = RACES[idx];
@@ -289,29 +298,31 @@ priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
     rStockLbl.textContent = r.sName;
     rBadge.textContent = r.badge;
     rMem.textContent = r.mem;
-    // The log comparison measures output volume. All other bars track time.
-    var volume = r.barPct < 100;
-    rBloodTime.textContent = volume ? '≈107.33M tokens · ' + r.bDisp + '/call' : r.bDisp;
-    rStockTime.textContent = r.sDisp;
     if (!animate || reduceMotion) {
       rBloodBar.style.width = r.barPct + '%';
       rStockBar.style.width = '100%';
+      rBloodTime.textContent = r.bDisp + ' · DONE';
+      rStockTime.textContent = r.sDisp + ' · FINALLY DONE';
       return;
     }
     var start = performance.now();
-    var sDur = volume ? 900 : Math.min(3800, Math.max(1300, r.sMs));
-    var bDur = volume ? sDur : Math.max(100, sDur * r.bMs / r.sMs);
+    var bDur = Math.max(1, r.bMs);
+    var sDur = Math.max(1, r.sMs);
     function frame(now) {
       var elapsed = Math.max(0, now - start);
       var bp = Math.min(1, elapsed / bDur);
       var sp = Math.min(1, elapsed / sDur);
       rBloodBar.style.width = (bp * r.barPct).toFixed(2) + '%';
       rStockBar.style.width = (sp * 100).toFixed(2) + '%';
-      if (!volume) {
-        rBloodTime.textContent = r.bDisp + (bp >= 1 ? ' · DONE' : '');
-        rStockTime.textContent = r.sDisp + (sp >= 1 ? ' · DONE' : ' · ' + Math.floor(sp * 100) + '%');
+      rBloodTime.textContent = bp >= 1 ? (r.bDisp + ' · DONE') : (fmtClock(elapsed) + ' ...');
+      if (sp >= 1) {
+        rStockTime.textContent = r.sDisp + ' · FINALLY DONE';
+      } else {
+        var pct = (sp * 100).toFixed(sDur >= 10000 ? 1 : 0);
+        var left = fmtClock(sDur - elapsed);
+        rStockTime.textContent = fmtClock(elapsed) + ' / ' + r.sDisp + ' (' + pct + '% · ' + left + ' left)';
       }
-      rafId = sp < 1 ? requestAnimationFrame(frame) : 0;
+      rafId = bp < 1 || sp < 1 ? requestAnimationFrame(frame) : 0;
     }
     frame(start);
   }

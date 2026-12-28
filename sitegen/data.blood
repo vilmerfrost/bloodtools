@@ -112,15 +112,15 @@ pub fn all_races() -> Vec<RaceScenario> {
         tab_label: "AI Log Compression",
         tool: "bcomp",
         title: "Compress 8.46 GB of AI logs in 238,739 calls",
-        subtitle: "At 57 µs per call, bcomp saved 99.87M tokens. Repeated failures used 98.73% fewer tokens with --session. The bars show token volume.",
+        subtitle: "At 57 µs per call, bcomp saved 99.87M tokens. Repeated failures used 98.73% fewer tokens with --session. The bars show one call and the estimated time for all 8.46 GB at 1.28 GB/s.",
         blood_display: "57 µs",
-        stock_display: "207.2M tokens",
-        stock_name: "Raw logs",
+        stock_display: "≈6.61 s",
+        stock_name: "Full log estimate (207.2M tokens)",
         delta_badge: "1.28 GB/s",
         memory_note: "99.87M tokens saved · 16/16 torture checks · 0 dropped errors",
         blood_anim_ms: 1u64,
-        stock_anim_ms: 1u64,
-        blood_bar_pct: 52u64,
+        stock_anim_ms: 6610u64,
+        blood_bar_pct: 100u64,
     })
     out.push(RaceScenario {
         id: "worktrees",
@@ -149,7 +149,7 @@ pub fn all_races() -> Vec<RaceScenario> {
         delta_badge: "22× faster",
         memory_note: "0 child processes · 0 bytes written to disk · 14/14 torture checks",
         blood_anim_ms: 1u64,
-        stock_anim_ms: 420u64,
+        stock_anim_ms: 4u64,
         blood_bar_pct: 100u64,
     })
     out.push(RaceScenario {
@@ -164,7 +164,7 @@ pub fn all_races() -> Vec<RaceScenario> {
         delta_badge: "637× faster",
         memory_note: "17/17 torture checks · 188/188 hostile inputs denied",
         blood_anim_ms: 1u64,
-        stock_anim_ms: 637u64,
+        stock_anim_ms: 16u64,
         blood_bar_pct: 100u64,
     })
     out
@@ -345,7 +345,7 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "context", category_label: "Code & Context",
         summary: "List installed tools, check their health and dispatch commands. Pack the 15 companion binaries into a single executable.",
         stat_primary: "< 5 ms warm inventory",
-        stat_secondary: "v0.5.0 · 16 CLIs · 2 shared libraries",
+        stat_secondary: "v0.5.1 · 16 CLIs · 2 shared libraries",
         cli: "bloodtools versions --json",
         repo_url: "https://github.com/vilmerfrost/bloodtools",
     })

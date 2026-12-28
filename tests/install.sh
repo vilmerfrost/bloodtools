@@ -23,7 +23,7 @@ cat > "$tmp/mock/curl" <<'EOF'
 #!/bin/sh
 set -eu
 # Pinned installs must not consult the release checksum file.
-case "$2" in */SHA256SUMS) exit 2 ;; */v0.5.0/bloodtools-v0.5.0-*) ;; *) exit 3 ;; esac
+case "$2" in */SHA256SUMS) exit 2 ;; */v0.5.1/bloodtools-v0.5.1-*) ;; *) exit 3 ;; esac
 cp "$ASSET" "$4"
 EOF
 chmod +x "$tmp/mock/curl"

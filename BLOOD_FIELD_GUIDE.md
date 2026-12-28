@@ -3,7 +3,7 @@
 > **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
 > Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>`, `blood map --sig` (signatures), and `blood map --hotspots` (oversized/complex functions) from inside a Blood package. Never guess Rust, Zig, or Go syntax.
 
-This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. `v0.5.0` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit` and `bsap` use the `v2.0.1` tags and report `2.0.0`. `bcode`, `blint`, `bguard` and `bcloud` use `v2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `265/265` torture checks. `bpython` stays optional.
+This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. `v0.5.1` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit` and `bsap` use the `v2.0.1` tags and report `2.0.0`. `bcode`, `blint`, `bguard` and `bcloud` use `v2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `265/265` torture checks. `bpython` stays optional.
 
 ---
 
@@ -129,7 +129,7 @@ When 10+ AI coding agents run concurrently against a large repository, tradition
 3. **Zero leaked daemons or browsers:** Track spawned PIDs, tear down sessions deterministically, and expose `doctor --cleanup` / `down`.
 4. **Portable `< 950 KB` HTML reports:** Agent chat UIs and sandbox viewers often cap HTML previews at `1 MB` and block relative local file paths. Inline screenshots as compressed WebP data URIs, keep total HTML under `950 KB`, and apply `flex-shrink: 0` on zoomed images so lightbox previews remain crisp at 300% zoom.
 5. **Thin stdio MCP servers & single-spawn fleet checks:** Nine tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp` with slim `5.9 KB` `tools/list`, `bbrain mcp --db PATH`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, `bcode mcp`, `bcloud mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`). Use `bloodtools versions --json` for a `< 5 ms` warm single-spawn version & SHA-256 inventory of the entire installed fleet.
-6. **Adversarial torture gates (`265/265` in `v0.5.0`):** `bview` (`37/37`), `btest` (`32/32` + `50/50` mutate), `bssh 1.1` (`32/32`), `bbrain` (`19/19`), `bcomp` (`16/16`), `bsynth` (`13/13`), `bdiff-live` (`11/11`), `bmerge` (`9/9`), `bgit` (`14/14`), `bcode` (`20/20`), `bsap` (`15/15`), `blint` (`19/19`), `bguard` (`17/17`) and `bcloud` (`11/11`) — plus `broute 1.1` (`45/45` unit tests).
+6. **Adversarial torture gates (`265/265` in `v0.5.1`):** `bview` (`37/37`), `btest` (`32/32` + `50/50` mutate), `bssh 1.1` (`32/32`), `bbrain` (`19/19`), `bcomp` (`16/16`), `bsynth` (`13/13`), `bdiff-live` (`11/11`), `bmerge` (`9/9`), `bgit` (`14/14`), `bcode` (`20/20`), `bsap` (`15/15`), `blint` (`19/19`), `bguard` (`17/17`) and `bcloud` (`11/11`) — plus `broute 1.1` (`45/45` unit tests).
 
 ---
 
@@ -163,7 +163,7 @@ blood check                           # zero type/effect errors
 blood lint                            # 0 warnings/findings
 bcomp run -- blood test               # compresses by default even in non-TTY shells (--raw/--verbatim for raw; --boundary tool-result still supported)
 bsynth scan --repo . --json           # exits 1 on any hazard (including HIGH); triage findings cleanly (or use bsynth pr-check --fail-on critical)
-./<tool> torture-check --all --json   # adversarial torture suite passing (265/265 across v0.5.0 + 45/45 broute unit tests)
+./<tool> torture-check --all --json   # adversarial torture suite passing (265/265 across v0.5.1 + 45/45 broute unit tests)
 blood build --release -o <tool>       # verify < 30 s & < 4 GiB cold RSS
 ```
 

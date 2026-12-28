@@ -1534,14 +1534,14 @@ a:focus-visible, button:focus-visible {
 <div class="wrap">
 <div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>bloodtools Documentation · Blood 0.0.25 · 16 CLIs + 2 Shared Libraries</span></div>
 <h1 class="docs-title">Operational <mark class="stamp">Docs</mark> &amp; Field Guide</h1>
-<p class="docs-lead">Install <code>v0.5.0</code>, configure your coding agent and look up the commands. The suite spans 18 public repositories, including <a href="#libraries">two shared libraries</a>.</p>
+<p class="docs-lead">Install <code>v0.5.1</code>, configure your coding agent and look up the commands. The suite spans 18 public repositories, including <a href="#libraries">two shared libraries</a>.</p>
 <div class="docs-rule1-banner">
 <span class="docs-rule1-badge">RULE #1</span>
 <p class="docs-rule1-text">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>
 </div>
 <div class="hero-specs docs-hero-specs">
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> 435k+ tracked Blood LOC with bpython (204k+ without)</span>
-<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 16 CLIs (v0.5.0) + optional bpython</span>
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 16 CLIs (v0.5.1) + optional bpython</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> 265/265 torture PASS · 45/45 broute tests</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Prebuilt macOS arm64 + Linux x86_64</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Press <code>/</code> to filter docs</span>
@@ -1602,7 +1602,7 @@ a:focus-visible, button:focus-visible {
 <section class="doc-section" id="install">
 <div class="rail-num">01 / INSTALL &amp; QUICKSTART</div>
 <h2 class="doc-h2">Zero-dependency <mark class="stamp">prebuilt</mark> install</h2>
-<p class="doc-p">Prebuilt, SHA-256 verified release binaries for all 16 CLIs (<code>v0.5.0</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>
+<p class="doc-p">Prebuilt, SHA-256 verified release binaries for all 16 CLIs (<code>v0.5.1</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>
 <p class="doc-p">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds.</p>
 <p class="doc-p">Run <code>sh install.sh --uninstall --prefix DIR</code> to remove unchanged suite files recorded in that directory. The optional runtime and its standard library stay in place.</p>
 <p class="doc-p">Add <code>--with-bpython</code> for the optional Python runtime. It installs <code>bpython</code> with its <code>stdlib/</code> beside it and checks that <code>import json</code> works. If the release has no complete runtime, unpinned installs with Blood and Git build it from source. On macOS, run <code>brew install openssl xz</code> first.</p>
@@ -1623,7 +1623,7 @@ a:focus-visible, button:focus-visible {
 <pre class="doc-pre"><code>curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --with-bpython</code></pre>
 </div>
 <h3 class="doc-h3">Update all 16 commands</h3>
-<p class="doc-p">Use a source build until the next release. The v0.5.0 binary predates this command. Run <code>bloodtools update --check --json</code> for a read-only comparison with the latest release. Run <code>bloodtools update</code> to install it. An equal version skips installation unless you supply <code>--force</code> or a pin.</p>
+<p class="doc-p">The native updater ships with <code>v0.5.1</code>. If you have an older hub, run the installer once to get the updater. Run <code>bloodtools update --check --json</code> for a read-only comparison with the latest release. Run <code>bloodtools update</code> to install it. An equal version skips installation unless you supply <code>--force</code> or a pin.</p>
 <div class="doc-code-block">
 <div class="doc-code-head"><span class="doc-code-label">Check and update</span><button class="btn-copy-inline" type="button" data-copy="bloodtools update --check --json
 bloodtools update" aria-label="Copy update commands">Copy</button></div>
@@ -2266,7 +2266,7 @@ broute spin-check --hours 2 --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">16</span><h3 class="tool-ref-name">bloodtools</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer" aria-label="Open bloodtools repository on GitHub">github.com/vilmerfrost/bloodtools →</a>
 </div>
-<p class="tool-ref-summary">List installed tools, check their health and dispatch commands. Pack the 15 companion binaries into a single executable. &lt; 5 ms warm inventory · v0.5.0 · 16 CLIs · 2 shared libraries</p>
+<p class="tool-ref-summary">List installed tools, check their health and dispatch commands. Pack the 15 companion binaries into a single executable. &lt; 5 ms warm inventory · v0.5.1 · 16 CLIs · 2 shared libraries</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bloodtools versions --json" aria-label="Copy bloodtools commands">Copy</button></div>
 <pre class="doc-pre"><code>bloodtools versions --json</code></pre>
@@ -2303,7 +2303,7 @@ bpython --btest-worker</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>2.0 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>3.6 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>

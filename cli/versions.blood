@@ -123,7 +123,7 @@ priv fn version_key(name: str, path: str, st: std.sys.Stat) -> str {
     "v2:${name}:${st.dev}:${st.inode}:${st.len}:${st.modified.ns}:${st.changed.ns}:${path}"
 }
 
-// These two v0.5.0 packages only print usage. Identify the release's help
+// These two v0.5.1 packages only print usage. Identify the release's help
 // signatures and label the catalog fallback separately from observed SemVer.
 priv fn release_version(name: str, data: [u8]) -> str {
     let help = if name == "blint" { "blint v2\n  review [--repo DIR]" }

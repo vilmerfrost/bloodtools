@@ -101,7 +101,7 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
 - **Self-contained HTML reports (`< 950 KB`):** Embed compressed WebP data URIs inline rather than relative local image paths (sandboxed viewers enforce a `1 MB` ceiling and block relative file paths), and set `flex-shrink: 0` on zoomed/lightbox images so high-DPI screenshots never squash.
 
-### 5. Dogfooding Loop — `v0.5.0` · 16 CLIs + 2 shared libraries · `265/265` torture checks
+### 5. Dogfooding Loop — `v0.5.1` · 16 CLIs + 2 shared libraries · `265/265` torture checks
 Actively use the installed native `bloodtools` binaries while developing Blood & polyglot repos:
 - **`bgit` v2.0.1** (reports `2.0.0`) (48/48 tests · 14/14 torture) — Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. Try `bgit --json log -n 5`.
 - **`bcode` v2.0.0** (71/71 tests · 20/20 torture) — Read, search, glob, outline and pack source files. One native MCP server also exposes bgit operations. Try `bcode outline README.md --json`.

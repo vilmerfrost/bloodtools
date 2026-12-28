@@ -5,11 +5,15 @@
 
 **Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood `0.0.25`)* · **Docs & Tool Directory:** **[bloodtools.bloodpkgs.org/docs/](https://bloodtools.bloodpkgs.org/docs/)** · **When to Build in Blood:** [BLOOD_FIRST.md](BLOOD_FIRST.md) · **Field Guide:** [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) · **Agent Skill:** [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md)
 
-**bloodtools v0.5.0** brings together **16 Pure-Blood CLIs and 2 shared libraries** across 18 public repositories. The [Blood](https://blood-lang.org) 0.0.25 hub dispatches 15 standalone commands for development, testing and operations. `bpython` remains optional.
+**bloodtools v0.5.1** brings together **16 Pure-Blood CLIs and 2 shared libraries** across 18 public repositories. The [Blood](https://blood-lang.org) 0.0.25 hub dispatches 15 standalone commands for development, testing and operations. `bpython` remains optional.
 
-### New in `v0.5.0` · 265/265 torture checks
+### New in `v0.5.1`
 
-Six new CLIs add 96 torture checks. All six run without Python. We built `bgit` and `bsap` from their `v2.0.1` tags. Both still report `2.0.0`, the version of the other four tools.
+Run `bloodtools update --check --json` to check GitHub for a release. Run `bloodtools update` to update all 16 commands. The [live speed race](https://bloodtools.bloodpkgs.org/#speed) now replays eight workloads in real time.
+
+### Suite coverage · 265/265 torture checks
+
+These six CLIs cover 96 torture checks. All six run without Python. We built `bgit` and `bsap` from their `v2.0.1` tags. Both still report `2.0.0`, the version of the other four tools.
 
 | CLI | What it does | Benchmark | Tests · torture |
 |---|---|---|---|
@@ -38,7 +42,7 @@ These `v0.1.0` Pure-Blood packages are source dependencies. Neither adds a comma
 - **`bsynth` (`13/13` torture):** Whole-file default `pr-check`, opt-in `--changed-lines-only`, and audited non-CRITICAL `# bsynth-ok: <reason>` suppressions.
 - **`bssh 1.1` (`32/32` torture):** `0.49 ms` PTY resume, `known_hosts` TOFU, `offload --back` (`O_NOFOLLOW`), `cp`, `mirror`, `upgrade @all`, non-TTY `stdin` EOF, `--policy <toml>` (`exit 77`), outbound phone relay / Face ID Passkey, and zero-bloat Red & Black Web/PWA UI.
 - **`bview` (`37/37` torture):** Self-healing `suggested_refs` + `auth_redirected`, zero-image clean `--baseline --diff-only` + `<= 60 KB` cropped WebP diff, and slim `5.9 KB` MCP `tools/list`.
-- **`bloodtools` CLI (`v0.5.0`)** inventories all 16 CLIs plus optional `bpython` in one process. Warm runs target `< 5 ms`.
+- **`bloodtools` CLI (`v0.5.1`)** inventories all 16 CLIs plus optional `bpython` in one process. Warm runs target `< 5 ms`.
 
 Run `bloodtools versions --json` for one inventory of the running hub, 15 companion tools and optional `bpython` (omit `--json` for text). Warm runs reuse hashes and versions from `$XDG_CACHE_HOME/bloodtools/versions-cache.json` (default `~/.cache/bloodtools/versions-cache.json`) validated by resolved path, file identity, size and nanosecond timestamps. Pass `--no-cache` to rehash every binary.
 
@@ -64,7 +68,7 @@ Nine tools expose stdio MCP servers (`bview`, `bbrain`, `bsynth`, `bcomp`, `bdif
 
 ## Live Benchmarks
 
-The [live speed race](https://bloodtools.bloodpkgs.org/#speed) compares eight workloads. The three new comparisons cover a warm `bsap` worktree claim (5.5 ms vs 550 ms), an in-process `bgit` merge (0.19 ms vs 4.2 ms), and a streaming `bguard` check (25 µs vs 15.93 ms). The labels show measured times. The animation scales playback for readability and compares token volume for `bcomp`.
+The [live speed race](https://bloodtools.bloodpkgs.org/#speed) compares eight workloads. The three new comparisons cover a warm `bsap` worktree claim (5.5 ms vs 550 ms), an in-process `bgit` merge (0.19 ms vs 4.2 ms), and a streaming `bguard` check (25 µs vs 15.93 ms). The bars use elapsed time with a minimum of 1 ms. The `bcomp` example shows one call and the estimated time to process all 8.46 GB at 1.28 GB/s.
 
 Measured on Apple Silicon macOS `arm64` and Linux `x86_64` with Blood `0.0.25` release binaries against real multi-million-line repositories (`torvalds/linux`, `microsoft/vscode`, `python/cpython`, `celery/celery`, and a 1,271-module production Python monorepo) and `8.46 GB` of local multi-provider agent transcripts.
 
@@ -124,7 +128,7 @@ curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source
 
 ```sh
 # Use the trusted digest for this platform and archive
-sh install.sh --version v0.5.0 --sha256 "$ARCHIVE_SHA256"
+sh install.sh --version v0.5.1 --sha256 "$ARCHIVE_SHA256"
 
 # Build the optional runtime alongside the selected tools
 sh install.sh --from-source --with-bpython --prefix "$HOME/.local/bin"
@@ -136,7 +140,7 @@ Run `sh install.sh --uninstall --prefix DIR` to remove the unchanged binaries an
 
 ### Update all 16 commands
 
-Use a hub built from this branch until the next release. The published `v0.5.0` hub predates this command.
+The native updater ships with `v0.5.1`. If you have an older hub, run the installer once to get the updater.
 
 ```sh
 bloodtools update --check --json

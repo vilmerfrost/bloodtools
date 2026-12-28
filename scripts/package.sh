@@ -16,8 +16,8 @@ case "$(uname -s)-$(uname -m)" in
   Linux-x86_64) platform=linux-x86_64 ;;
   *) echo "unsupported prebuilt platform" >&2; exit 1 ;;
 esac
-[ "$("$bin/bloodtools" --version)" = "bloodtools 0.5.0" ] || { echo "expected bloodtools 0.5.0" >&2; exit 1; }
-base=bloodtools-v0.5.0-$platform
+[ "$("$bin/bloodtools" --version)" = "bloodtools 0.5.1" ] || { echo "expected bloodtools 0.5.1" >&2; exit 1; }
+base=bloodtools-v0.5.1-$platform
 cd "$out"
 COPYFILE_DISABLE=1 tar -czf "$base.tar.gz" -C "$bin" $tools
 "$bin/bloodtools" pack --bin-dir "$bin" --out "$base.bin"
