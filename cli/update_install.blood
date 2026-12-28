@@ -127,8 +127,9 @@ priv fn install_update(opts: UpdateOptions, plan: UpdatePlan)
         stage_bundle(path, out)?
     } else {
         extract_release(path, out, names)?
-        let banner = run_checked(std.path.join(out, "bloodtools"), ["--version"])?
-        if banner.trim() != "bloodtools ${plan.target}" { fail CliError.BundleInvalid { detail: "wrong bloodtools version" } }
     }
+    // Both layouts must identify the pinned release before any destination changes.
+    let banner = run_checked(std.path.join(out, "bloodtools"), ["--version"])?
+    if banner.trim() != "bloodtools ${plan.target}" { fail CliError.BundleInvalid { detail: "wrong bloodtools version" } }
     swap_release(plan.dir, out, names)?
 }

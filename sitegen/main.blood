@@ -333,6 +333,8 @@ test "build_site_end_to_end" {
         for label in ["v0.5.1", "265/265", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
+        assert html.contains("bloodtools sync") && docs_html.contains("bloodtools sync --pin")
+        assert docs_html.contains("linux_x86_64_bin_sha256") && docs_html.contains("--remote-only")
         assert(docs_html.contains("blood guide"))
         assert(docs_html.contains("41.7 GiB"))
         assert(docs_html.contains("2.90 GiB"))

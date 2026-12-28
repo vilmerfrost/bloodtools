@@ -1,0 +1,155 @@
+namespace bloodtools
+
+@derive(std.Json)
+priv struct BsshAlias { alias: str }
+
+@derive(std.Json)
+priv struct BsshInventory { ok: bool, hosts: Vec<BsshAlias> }
+
+priv fn select_remotes(mut opts: SyncOptions, pin: SyncPin)
+    needs { std.sys.Process } fails { CliError, std.sys.IoError } {
+    if !opts.all { return }
+    if !pin.hosts.is_empty() {
+        for name in pin.hosts { add_sync_host(mut opts.hosts, name)? }
+    } else {
+        let listing = run_checked(opts.bssh, ["hosts", "--json"])?
+        let config = try { std.json.decode<BsshInventory>(listing)? } catch {
+            std.json.Bad { .. } => fail CliError.IoFailed { detail: "invalid bssh hosts response" },
+        }
+        if !config.ok { fail CliError.IoFailed { detail: "bssh hosts failed" } }
+        for item in config.hosts { add_sync_host(mut opts.hosts, item.alias)? }
+    }
+    if opts.remote_only && opts.hosts.is_empty() {
+        fail CliError.InvalidArgs { detail: "no remote hosts selected" }
+    }
+}
+
+// bssh forwards argv. Keep all user values in positional parameters to sh.
+priv fn remote_exec(opts: SyncOptions, host: str, script: str, params: Vec<str>) -> str
+    needs { std.sys.Process } fails { CliError, std.sys.IoError } {
+    let setup = r#"set -eu
+dir=${1:-"$HOME/.local/bin"}
+if [ -z "$1" ] && [ ! -x "$dir/bloodtools" ]; then
+    installed=$(command -v bloodtools || true)
+    case "$installed" in /*) dir=${installed%/*} ;; esac
+fi
+shift
+export PATH="$dir:$HOME/.local/bin:/opt/homebrew/bin:$PATH"
+"#
+    let args: Vec<str> = ["exec", host.clone(), "--", "sh", "-c", "$setup$script", "sync", opts.update.dir.clone()]
+    for arg in params { args.push(arg.clone()) }
+    run_checked(opts.bssh, args)?
+}
+
+priv fn probe_remote(opts: SyncOptions, mut target: SyncTarget)
+    needs { std.sys.Process } fails { CliError, std.sys.IoError } {
+    let reply = remote_exec(opts, target.row.host, r#"uname -sm
+if [ -x "$dir/bloodtools" ]; then
+    "$dir/bloodtools" --version
+else
+    echo absent
+fi
+if [ -L "$dir/bssh" ] && [ "$dir/bssh" -ef "$dir/bloodtools" ]; then
+    echo single-file
+else
+    echo tarball
+fi"#, [])?
+    let lines = reply.trim().lines()
+    if lines.len() != 3 || (lines[2] != "single-file" && lines[2] != "tarball") {
+        fail CliError.IoFailed { detail: "invalid bssh probe response" }
+    }
+    target.row.platform = if lines[0] == "Darwin arm64" { "darwin-arm64" }
+        else if lines[0] == "Linux x86_64" { "linux-x86_64" }
+        else { fail CliError.IoFailed { detail: "unsupported remote platform" } }
+    if lines[1] != "absent" { target.row.version = hub_tag(lines[1])? }
+    target.mode = if opts.update.mode.is_empty() { lines[2].clone() } else { opts.update.mode.clone() }
+    target.complete = true
+}
+
+// Valid tags have canonical decimal components, so no integer conversion or overflow.
+priv fn supports_update(tag: str) -> bool {
+    if tag.is_empty() { return false }
+    let parts = tag.split(".")
+    parts[0] != "v0" || parts[1].len() > 1 || parts[1].byte(0) > 53 ||
+        (parts[1] == "5" && parts[2] != "0")
+}
+
+// Pin the installer independently of the release mirror and the artifact pin.
+priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/a83903cab9ad85b489d6ed2d68c9c2b646786723/install.sh"
+priv const SYNC_INSTALLER_SHA: str = "27869a4c163ce7bd1782ebaeb453075155958d155632c44c83121f4c437d4fc2"
+
+priv fn remote_install(opts: SyncOptions, target: SyncTarget) -> str
+    needs { std.sys.Process } fails { CliError, std.sys.IoError } {
+    let before = r#"old=
+if [ -f "$dir/bssh" ]; then old=$(cksum < "$dir/bssh"); fi
+"#
+    let script = if supports_update(target.row.version) {
+        r#""$dir/bloodtools" update --version "$1" --sha256 "$2" --json --dir "$dir" --base-url "$3" "$4" >&2
+"#
+    } else {
+        r#"stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+case "$3" in
+    file:///*) cp "${3#file://}/install.sh" "$stage/install.sh" ;;
+    *) curl -q -fsSL --proto '=https' --proto-redir '=https' -o "$stage/install.sh" -- "$5" ;;
+esac
+if command -v shasum >/dev/null 2>&1; then
+    sum=$(shasum -a 256 "$stage/install.sh")
+else
+    sum=$(sha256sum "$stage/install.sh")
+fi
+[ "${sum%% *}" = "$6" ] || { echo 'installer checksum mismatch' >&2; exit 1; }
+if [ "$4" = --single-file ]; then mode=--single-file; else mode=; fi
+sh "$stage/install.sh" --version "$1" --sha256 "$2" --prefix "$dir" --base-url "$3" $mode >&2
+"#
+    }
+    let after = r#"new=$(cksum < "$dir/bssh")
+if [ "$old" != "$new" ]; then
+    if [ "$4" = --single-file ]; then echo "$dir/bloodtools"; else echo "$dir/bssh"; fi
+fi"#
+    let params: Vec<str> = [opts.update.tag.clone(), target.digest.clone(), opts.update.base.clone(),
+        "--${target.mode}", SYNC_INSTALLER, SYNC_INSTALLER_SHA]
+    remote_exec(opts, target.row.host, "$before$script$after", params)?.trim()
+}
+
+// upgrade requires a local --bin. Pull the newly installed target architecture,
+// extracting just bssh from a multi-call bundle. Never send the controller's binary.
+priv fn upgrade_daemon(opts: SyncOptions, target: SyncTarget, remote_path: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { CliError, std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("bloodtools-upgrade-")?
+    defer std.r#test.TempDir.close(move tmp)?
+    let bin = tmp.join("bssh")?
+    let single = target.mode == "single-file"
+    let path = if single { tmp.join("bloodtools")? } else { bin.clone() }
+    let host = target.row.host
+    let _ = run_checked(opts.bssh, ["pull", "$host:$remote_path", path.clone()])?
+    if single {
+        let .Some(manifest) = read_bundle_manifest(path)? else {
+            fail CliError.IoFailed { detail: "missing bundle manifest" }
+        }
+        if find_bundle_entry(manifest, "bssh") is .Some(entry) {
+            extract_bundle_entry(path, entry, bin)?
+        } else { fail CliError.IoFailed { detail: "bundle has no bssh" } }
+    }
+    let _ = run_checked(opts.bssh, ["upgrade", host.clone(), "--bin", bin.clone()])?
+}
+
+priv fn sync_remote(opts: SyncOptions, target: SyncTarget)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { CliError, std.sys.IoError } {
+    let path = remote_install(opts, target)?
+    let host = target.row.host
+    let _ = remote_exec(opts, host, r#"[ "$("$dir/bloodtools" --version)" = "bloodtools ${1#v}" ] || { echo 'wrong installed version' >&2; exit 1; }
+"$dir/bloodtools" doctor"#, [opts.update.tag.clone()])?
+    if !path.is_empty() {
+        try { upgrade_daemon(opts, target, path)? } catch {
+            CliError.IoFailed { detail } => {
+                let message = std.text.lower(detail)
+                if !message.contains("not running") && !message.contains("connection refused") {
+                    fail CliError.IoFailed { detail: detail.clone() }
+                }
+                std.sys.Stdio.eprintln("warning: $host bssh upgrade: $detail")
+            },
+            _ => ?,
+        }
+    }
+}

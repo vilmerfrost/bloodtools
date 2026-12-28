@@ -1,0 +1,114 @@
+namespace bloodtools
+
+@derive(std.Json)
+priv struct SyncPin {
+    version: str,
+    @std.Json(omit_empty) darwin_arm64_tar_sha256: str,
+    @std.Json(omit_empty) darwin_arm64_bin_sha256: str,
+    @std.Json(omit_empty) linux_x86_64_tar_sha256: str,
+    @std.Json(omit_empty) linux_x86_64_bin_sha256: str,
+    @std.Json(omit_empty) hosts: Vec<str>,
+}
+
+priv struct SyncOptions {
+    update: UpdateOptions,
+    pin_path: str = "",
+    bssh: str = "bssh",
+    all: bool = false,
+    remote_only: bool = false,
+    hosts: Vec<str>,
+}
+
+priv fn add_sync_host(mut hosts: Vec<str>, host: str) fails { CliError } {
+    // A group or option would address more than one machine per result.
+    if host.is_empty() || host == "local" || host.starts_with("-") || host.starts_with("@") {
+        fail CliError.InvalidArgs { detail: "expected a remote host name" }
+    }
+    for i in 0..host.len() {
+        let c = host.byte(i)
+        if !(std.text.is_ascii_digit(c) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+            c == 45 || c == 46 || c == 95 || c == 58) {
+            fail CliError.InvalidArgs { detail: "invalid remote host name" }
+        }
+    }
+    if !hosts.contains(host) { hosts.push(host.clone()) }
+}
+
+priv fn parse_sync(args: Vec<str>) -> SyncOptions fails { CliError } {
+    let opts = SyncOptions { update: UpdateOptions {}, hosts: [] }
+    let shared: Vec<str> = ["update"]
+    let switches: Vec<str> = ["--check", "--force", "--json", "--tarball", "--single-file"]
+    let values: Vec<str> = ["--pin", "--host", "--hosts", "--dir", "--base-url", "--bssh-bin"]
+    let seen: Vec<str> = []
+    let i = 1u64
+    while i < args.len() {
+        let flag = args[i]
+        if flag != "--host" && seen.contains(flag) {
+            fail CliError.InvalidArgs { detail: "duplicate flag: $flag" }
+        }
+        seen.push(flag.clone())
+        i = i + 1
+        if flag == "--all" { opts.all = true; continue }
+        if flag == "--remote-only" { opts.remote_only = true; continue }
+        if switches.contains(flag) {
+            shared.push(flag.clone())
+            continue
+        }
+        if !values.contains(flag) {
+            fail CliError.InvalidArgs { detail: "unknown flag: $flag" }
+        }
+        if i >= args.len() || args[i].is_empty() || args[i].starts_with("--") {
+            fail CliError.InvalidArgs { detail: "missing value for $flag" }
+        }
+        let value = args[i]
+        i = i + 1
+        if flag == "--pin" { opts.pin_path = value.clone() }
+        else if flag == "--host" { add_sync_host(mut opts.hosts, value)? }
+        else if flag == "--hosts" {
+            for host in value.split(",") { add_sync_host(mut opts.hosts, host.trim())? }
+        } else if flag == "--bssh-bin" { opts.bssh = value.clone() }
+        else { shared.push(flag.clone()); shared.push(value.clone()) }
+    }
+    if opts.pin_path.is_empty() { fail CliError.InvalidArgs { detail: "--pin FILE is required" } }
+    if opts.all && !opts.hosts.is_empty() { fail CliError.InvalidArgs { detail: "choose --all or explicit hosts" } }
+    if opts.remote_only && !opts.all && opts.hosts.is_empty() {
+        fail CliError.InvalidArgs { detail: "--remote-only requires --all or explicit hosts" }
+    }
+    opts.update = parse_update(shared)?
+    opts
+}
+
+priv fn load_sync_pin(path: str) -> SyncPin needs { std.sys.Fs } fails { CliError } {
+    let pin = try {
+        std.json.decode<SyncPin>(std.sys.Fs.read_text(path)?)?
+    } catch {
+        std.sys.IoError { .. } => fail CliError.InvalidArgs { detail: "cannot read pin file" },
+        std.Malformed { .. } => fail CliError.InvalidArgs { detail: "invalid pin encoding" },
+        std.json.Bad { .. } => fail CliError.InvalidArgs { detail: "invalid JSON pin or missing version" },
+    }
+    if !valid_tag(pin.version) { fail CliError.InvalidArgs { detail: "expected pin version vX.Y.Z" } }
+    pin
+}
+
+priv fn sync_digest(pin: SyncPin, platform: str, mode: str) -> str fails { CliError } {
+    let bundle = mode == "single-file"
+    let hash = if platform == "darwin-arm64" {
+        if bundle { pin.darwin_arm64_bin_sha256.clone() } else { pin.darwin_arm64_tar_sha256.clone() }
+    } else if platform == "linux-x86_64" {
+        if bundle { pin.linux_x86_64_bin_sha256.clone() } else { pin.linux_x86_64_tar_sha256.clone() }
+    } else { fail CliError.InvalidArgs { detail: "unsupported sync platform" } }
+    let hex = std.text.lower(hash)
+    if !is_valid_sha256_hex(hex) {
+        fail CliError.InvalidArgs { detail: "missing or invalid SHA-256 for $platform ($mode)" }
+    }
+    hex
+}
+
+priv fn hub_tag(banner: str) -> str fails { CliError } {
+    let words = banner.trim().split(" ")
+    if words.len() == 2 && words[0] == "bloodtools" {
+        let tag = if words[1].starts_with("v") { words[1].clone() } else { "v${words[1]}" }
+        if valid_tag(tag) { return tag }
+    }
+    fail CliError.IoFailed { detail: "unexpected bloodtools version" }
+}

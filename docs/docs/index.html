@@ -1632,6 +1632,37 @@ bloodtools update</code></pre>
 </div>
 <p class="doc-p">Use <code>--version vX.Y.Z</code> to select a tag. The hub detects its own directory and layout. Override them with <code>--dir DIR</code> and <code>--single-file</code> or <code>--tarball</code>. Use <code>--base-url URL</code> for a trusted HTTPS releases mirror.</p>
 <p class="doc-p">System curl handles HTTPS. Blood checks the release SHA256SUMS and any additional <code>--sha256 HEX</code> pin before staging the tools. Each file swaps atomically, with rollback on a failed swap. The optional bpython and its standard library stay in place.</p>
+<h3 class="doc-h3">Sync a pinned release</h3>
+<p class="doc-p">Use the source-built hub to check all 16 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>
+<div class="doc-code-block">
+<div class="doc-code-head"><span class="doc-code-label">bloodtools-pin.json</span><button class="btn-copy-inline" type="button" data-copy="{
+  &quot;version&quot;: &quot;v0.5.1&quot;,
+  &quot;darwin_arm64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
+  &quot;darwin_arm64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
+  &quot;linux_x86_64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
+  &quot;linux_x86_64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
+  &quot;hosts&quot;: [&quot;build-a&quot;, &quot;build-b&quot;]
+}" aria-label="Copy pin file template">Copy</button></div>
+<pre class="doc-pre"><code>{
+  &quot;version&quot;: &quot;v0.5.1&quot;,
+  &quot;darwin_arm64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
+  &quot;darwin_arm64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
+  &quot;linux_x86_64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
+  &quot;linux_x86_64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
+  &quot;hosts&quot;: [&quot;build-a&quot;, &quot;build-b&quot;]
+}</code></pre>
+</div>
+<div class="doc-code-block">
+<div class="doc-code-head"><span class="doc-code-label">Check and sync</span><button class="btn-copy-inline" type="button" data-copy="bloodtools sync --pin bloodtools-pin.json --all --check --json
+bloodtools sync --pin bloodtools-pin.json --host build-a
+bloodtools sync --pin bloodtools-pin.json --all --remote-only" aria-label="Copy sync commands">Copy</button></div>
+<pre class="doc-pre"><code>bloodtools sync --pin bloodtools-pin.json --all --check --json
+bloodtools sync --pin bloodtools-pin.json --host build-a
+bloodtools sync --pin bloodtools-pin.json --all --remote-only</code></pre>
+</div>
+<p class="doc-p">Local checks skip downloads when the version matches and all tools are executable. Add remote hosts with repeated <code>--host</code> or <code>--hosts build-a,build-b</code>. Use <code>--all</code> for the pin’s list or, when empty or absent, the configured bssh aliases. Use <code>--remote-only</code> to skip local checks.</p>
+<p class="doc-p">Each host keeps its layout by default. Override it with <code>--tarball</code> or <code>--single-file</code>. Use <code>--force</code> to reinstall, <code>--dir</code> for a shared bin path, <code>--base-url</code> for a release mirror and <code>--bssh-bin</code> for a client path. Older or missing remote hubs bootstrap with a pinned installer. Each remote install runs doctor and upgrades a changed bssh daemon.</p>
+<p class="doc-p"><code>--check</code> makes no installs. Exit 0 means all hosts match, 1 means drift or a host error, and 2 means invalid arguments or pin data. Add <code>--json</code> for a result per host.</p>
 <h3 class="doc-h3">Unified Hub CLI</h3>
 <p class="doc-p">The pure-Blood <code>bloodtools</code> hub binary provides a warm <code>&lt; 5 ms</code> fleet inventory (<code>bloodtools versions --json</code>), bundle verification, symlinks, environment health checks, and MCP configuration snippets.</p>
 <div class="doc-code-block">
@@ -2303,7 +2334,7 @@ bpython --btest-worker</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>3.6 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>2.3 ms</strong> by pure Blood 0.0.25 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>

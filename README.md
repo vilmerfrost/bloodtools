@@ -158,6 +158,39 @@ System curl handles HTTPS. Blood verifies the exact asset against `SHA256SUMS` a
 
 `--base-url URL` names a trusted HTTPS releases root. For offline tests, use `file:///absolute/path` with a `latest` text file containing the tag and `download/vX.Y.Z/` containing the asset and `SHA256SUMS`. Invalid arguments exit 2. Download, verification and installation failures exit 1.
 
+### Sync a pinned release across hosts
+
+The source-built hub includes `bloodtools sync`. It needs no Python. Run it from a separate controller if the pinned release predates this command. Pass `--dir DIR` to target the installed suite.
+
+```sh
+bloodtools sync --pin bloodtools-pin.json --check --json
+bloodtools sync --pin bloodtools-pin.json --host build-a --host build-b
+bloodtools sync --pin bloodtools-pin.json --all --remote-only
+```
+
+Replace each placeholder with the trusted 64-digit SHA-256 for that release asset. Only the keys for the selected platforms and layouts are required.
+
+```json
+{
+  "version": "v0.5.1",
+  "darwin_arm64_tar_sha256": "<archive digest>",
+  "darwin_arm64_bin_sha256": "<bundle digest>",
+  "linux_x86_64_tar_sha256": "<archive digest>",
+  "linux_x86_64_bin_sha256": "<bundle digest>",
+  "hosts": ["build-a", "build-b"]
+}
+```
+
+By default, sync checks only the local hub and its 15 executable companions. A matching installation skips downloads. Use `--force` to reinstall. Each host keeps its layout unless you pass `--single-file` or `--tarball`. Use `--force` to switch layouts at the same version. The local directory defaults to the running hub's directory. Remotes look in `~/.local/bin` and then on PATH. An explicit `--dir` applies to every selected host.
+
+Add remotes with repeated `--host NAME` or `--hosts build-a,build-b`. Use `--all` for the pin's host list, falling back to `bssh hosts --json` when the list is empty or absent. Use `--remote-only` to skip local installation and `--bssh-bin PATH` to select the client. Check the host list before applying a pin.
+
+Sync validates the selected digests before installation. It runs the native updater locally and on remotes with a hub at least as new as 0.5.1. Older or missing hubs use a separately checksum-pinned installer. Remote installs check the version and run `bloodtools doctor`. A changed bssh triggers a PID-preserving daemon upgrade with the target's binary. A stopped daemon produces a warning.
+
+`--check` only compares installations, even with `--force`. JSON includes `pin_version`, `check_only`, `all_ok` and each host's platform, status, version, elapsed milliseconds and error. Exit 0 means every host is `up_to_date` or `updated`. Exit 1 means drift in check mode or a host error. Exit 2 means invalid arguments or pin data.
+
+`--base-url` uses the updater's release layout. For offline bootstrap, also put the installer pinned in [sync_remote.blood](cli/sync_remote.blood) at the root of the `file:///` fixture. Run `sh cli/sync_e2e.sh` after building the CLI to exercise both paths offline.
+
 ### Build release assets locally
 
 Build the hub in `cli/` and each companion from its package root, including `bgit`, with `blood build --release -o ./NAME`. Place the 16 standalone executables listed by `sh install.sh --list-tools` in one directory. Run `sh scripts/package.sh BIN_DIR OUT_DIR` on each target in a separate output directory. It creates the archive, verified single-file bundle and platform-specific `SHA256SUMS`. Combine both checksum files for the release. The script does not publish.
@@ -170,6 +203,7 @@ Every install ships the pure-Blood `bloodtools` hub & multi-call CLI:
 
 ```sh
 bloodtools versions --json       # warm < 5 ms fleet versions & SHA-256 inventory (--no-cache to rehash)
+bloodtools sync --pin bloodtools-pin.json --check --json  # source build, exit 1 on drift
 bloodtools list                  # status table for 15 commands and installed bpython (add --json for scripts)
 bloodtools doctor                # verify PATH, tool health (bpython must import json), blood, chrome/chromium, docker
 bloodtools verify                # verify SHA-256 of every embedded binary in a packed bundle

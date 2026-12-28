@@ -1,0 +1,131 @@
+namespace bloodtools
+
+@derive(std.Json)
+priv struct SyncRow {
+    host: str,
+    platform: str = "",
+    status: str = "out_of_date",
+    version: str = "",
+    elapsed_ms: f64 = 0.0,
+    error: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct SyncReport {
+    pin_version: str,
+    check_only: bool,
+    all_ok: bool = true,
+    hosts: Vec<SyncRow>,
+}
+
+priv struct SyncTarget {
+    row: SyncRow,
+    mode: str = "",
+    digest: str = "",
+    complete: bool = false,
+}
+
+priv fn probe_local(opts: SyncOptions, self_path: str, mut target: SyncTarget)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { CliError, std.sys.IoError } {
+    let dir = update_dir(opts.update.dir, self_path)?
+    let hub = std.path.join(dir, "bloodtools")
+    target.row.platform = update_platform()?
+    target.mode = if opts.update.mode.is_empty() { detect_mode(dir)? } else { opts.update.mode.clone() }
+    if std.sys.which(hub, .BinaryOnly) is .None { return }
+    // A separate --dir can contain a different release. Only trust VERSION
+    // without a child process when the executable is the running hub.
+    let same = !self_path.is_empty() && std.sys.Fs.resolve(hub)? == std.sys.Fs.resolve(self_path)?
+    target.row.version = if same { "v$VERSION" } else { hub_tag(run_checked(hub, ["--version"])?)? }
+    for tool in suite_tools() {
+        if std.sys.which(std.path.join(dir, tool.name), .BinaryOnly) is .None { return }
+    }
+    target.complete = true
+}
+
+priv fn sync_error(mut row: SyncRow, message: str) {
+    row.status = "error"
+    row.error = .Some(message.clone())
+}
+
+priv fn inspect_target(opts: SyncOptions, pin: SyncPin, host: str, self_path: str) -> SyncTarget
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { CliError } {
+    let timer = std.time.Timer.start()
+    let target = SyncTarget { row: SyncRow { host: host.clone() } }
+    try {
+        if host == "local" { probe_local(opts, self_path, mut target)? }
+        else { probe_remote(opts, mut target)? }
+    } catch {
+        std.sys.IoError { path, kind } => sync_error(mut target.row, "$path: ${kind.message()}"),
+        e => sync_error(mut target.row, e.describe()),
+    }
+    if target.row.error is .None {
+        target.digest = sync_digest(pin, target.row.platform, target.mode)?
+        if target.complete && target.row.version == pin.version && (!opts.update.force || opts.update.check) {
+            target.row.status = "up_to_date"
+        }
+    }
+    target.row.elapsed_ms = timer.elapsed_ns().to_f64() / 1000000.0
+    target
+}
+
+priv fn apply_sync(opts: SyncOptions, mut target: SyncTarget, self_path: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if opts.update.check || target.row.status != "out_of_date" { return }
+    let timer = std.time.Timer.start()
+    try {
+        if target.row.host == "local" {
+            let update = UpdateOptions { tag: opts.update.tag.clone(), pin: target.digest.clone(),
+                base: opts.update.base.clone(), mode: target.mode.clone(), dir: opts.update.dir.clone() }
+            let plan = plan_update(update, self_path)?
+            install_update(update, plan)?
+        } else {
+            sync_remote(opts, target)?
+        }
+        target.row.version = opts.update.tag.clone()
+        target.row.status = "updated"
+    } catch {
+        std.sys.IoError { path, kind } => sync_error(mut target.row, "$path: ${kind.message()}"),
+        e => sync_error(mut target.row, e.describe()),
+    }
+    target.row.elapsed_ms = target.row.elapsed_ms + timer.elapsed_ns().to_f64() / 1000000.0
+}
+
+priv fn sync_fleet(mut opts: SyncOptions, self_path: str) -> SyncReport
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { CliError, std.sys.IoError } {
+    let pin = load_sync_pin(opts.pin_path)?
+    opts.update.tag = pin.version.clone()
+    let targets = Vec.new<SyncTarget>()
+    // Complete pin validation for every reachable platform before any install.
+    if !opts.remote_only {
+        targets.push(inspect_target(opts, pin, "local", self_path)?)
+    }
+    select_remotes(mut opts, pin)?
+    for host in opts.hosts { targets.push(inspect_target(opts, pin, host, self_path)?) }
+    let report = SyncReport { pin_version: pin.version.clone(), check_only: opts.update.check, hosts: [] }
+    for i in 0..targets.len() {
+        apply_sync(opts, mut targets[i], self_path)
+        if targets[i].row.status != "updated" && targets[i].row.status != "up_to_date" { report.all_ok = false }
+        report.hosts.push(targets[i].row.clone())
+    }
+    report
+}
+
+priv fn run_sync_cmd(args: Vec<str>, self_path: str) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    try {
+        let opts = parse_sync(args)?
+        let report = sync_fleet(mut opts, self_path)?
+        if opts.update.json { write_stdout("${std.json.encode(report)}\n") }
+        else {
+            for row in report.hosts {
+                let detail = row.error ?? row.version.clone()
+                write_stdout("${row.host}  ${row.platform}  ${row.status}  $detail\n")
+            }
+        }
+        if report.all_ok { 0u8 } else { 1u8 }
+    } catch {
+        CliError.InvalidArgs { detail } => { std.sys.Stdio.eprintln("bloodtools sync: $detail"); 2u8 },
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("bloodtools sync: $path: ${kind.message()}"); 1u8 },
+        e => { std.sys.Stdio.eprintln("bloodtools sync: ${e.describe()}"); 1u8 },
+    }
+}

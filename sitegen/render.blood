@@ -74,6 +74,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     h.push_str("<code class=\"install-variant-code\">--from-source</code>")
     h.push_str("</div>\n</div>\n")
     h.push_str("<p class=\"install-variant-lbl\">Check for updates to all 16 tools with <code class=\"install-variant-code\">bloodtools update --check</code> and install with <code class=\"install-variant-code\">bloodtools update</code>.</p>\n")
+    h.push_str("<p class=\"install-variant-lbl\">The source build adds <code class=\"install-variant-code\">bloodtools sync</code> for pinned releases across hosts.</p>\n")
     h.push_str("<div class=\"hero-specs\">\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>No compiler required</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>2–34 MB in benchmarks</span>\n")

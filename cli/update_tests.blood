@@ -131,12 +131,14 @@ test "update single-file requires successful staged verify before changing links
         for tool in suite_tools() { write_fake_tool("$bins/${tool.name}", "#!/bin/sh\nexit 0\n")? }
         let asset = "bloodtools-v1.2.3-${update_platform()?}.bin"
         let args: Vec<str> = ["update", "--single-file", "--version", "v1.2.3", "--dir", dir.clone(), "--base-url", "file://${tmp.path()}"]
-        for code in ["1", "0"] {
-            write_fake_tool("$bins/hub", "#!/bin/sh\n[ \"$$1\" = verify ] || exit 2\nexit $code\n")?
+        for code in ["1", "wrong", "0"] {
+            let version = if code == "wrong" { "1.2.2" } else { "1.2.3" }
+            let verify = if code == "1" { "1" } else { "0" }
+            write_fake_tool("$bins/hub", "#!/bin/sh\ncase \"$$1\" in\nverify) exit $verify ;;\n--version) echo bloodtools $version ;;\n*) exit 2 ;;\nesac\n")?
             let _ = pack_bundle("$bins/hub", bins, "$release/$asset")?
             let _ = write_fixture_sums(release, asset)?
             let status = run_update_cmd(args, "")
-            if code == "1" {
+            if code != "0" {
                 assert status == 1 && std.sys.Fs.read_text("$dir/bloodtools")? == "old"
                 assert !std.sys.Fs.exists("$dir/btest")?
             } else {
