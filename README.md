@@ -5,7 +5,18 @@
 
 **Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood `0.0.25`)* · **Docs & Tool Directory:** **[bloodtools.bloodpkgs.org/docs/](https://bloodtools.bloodpkgs.org/docs/)** · **When to Build in Blood:** [BLOOD_FIRST.md](BLOOD_FIRST.md) · **Field Guide:** [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) · **Agent Skill:** [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md)
 
-A zero-UI suite of **all 9 prebuilt tools + optional `bpython`** (`v0.2.0` prebuilt, `bpython` available from source) — **10** native [Blood](https://blood-lang.org) (`0.0.25+`) systems tools built for high-parallelism AI coding agents, replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, heavy Playwright browser dumps, and cold SSH shells with sub-millisecond native binaries.
+A zero-UI suite of **all 9 prebuilt tools + optional `bpython`** (`v0.3.0` prebuilt, `bpython` available from source) — **10** native [Blood](https://blood-lang.org) (`0.0.25+`) systems tools built for high-parallelism AI coding agents, replacing slow multi-process Python wrappers, noisy context bloat, serial merge queues, blind single-timeline tests, heavy Playwright browser dumps, and cold SSH shells with sub-millisecond native binaries.
+
+### What's New in `v0.3.0`
+
+- **Suite-Wide Hardening (`148/148` torture PASS):** All Pass-1, Pass-2, and Audit #3 correctness, security, and precision fixes landed across all 10 repos.
+- **`btest` (`178/178` stock-pytest parity):** Discovery, lifecycle error reporting, `-k` selection, and `BTEST_OFF=1` bypass status parity across both engines (`31/31` torture, `50/50` mutations).
+- **`broute` (`304x` faster cache):** Owner-only (`0600`) quota cache with deduplicated merged snapshots and `304x` faster cache reads.
+- **`bdiff-live` (`-98.1%` noise):** Tightened claim-check and `--active-only` precision with valid JSON kill-switch behavior (`BDIFF_LIVE_OFF=1`).
+- **`bssh` (`--timeout`):** Hard remote and client `--timeout` deadlines on `exec` and `run` (exit `124`, `23/23` torture).
+- **`bbrain` (`--jsonl`):** Standalone and stdin JSONL memory ingest (`15/15` torture).
+- **`bcomp` (JSON bypass):** Structured JSON passes through untouched by default (`--force-compress` overrides) plus OS-cwd relative path resolution.
+- **Installer & CLI (`--sha256` & `--with-bpython`):** 64-hex-digit release pinning, optional `bpython` + `stdlib/` install with live `import json` verification, and symlink-aware `bloodtools doctor`.
 
 Every tool lives in its own standalone repository, compiles in seconds, runs offline with tiny RAM (`2–34 MB` in published benchmarks), ships with adversarial torture suites (`148/148` checks passing across the 8 tools that have one; `broute` relies on unit tests), exposes a thin stdio MCP server across 7 tools (`bview`, `bbrain`, `bsynth`, `bcomp`, `bdiff-live`, `bssh`, `broute`), and includes per-tool kill switches (`BVIEW_OFF=1` exits `78` except `--version`/`doctor`; `BSSH_OFF=1` exits `78` on `exec`/`up`/`run`/`ping` while `status`/`doctor` still run; `BTEST_OFF=1` falls back to stock `python3`/`pytest`/`bash` for `run`/`pytest`/`selftests` (`shard`, `canary` or a missing runner exit `78`, never silent `0`); `BSYNTH_OFF=1` disables `pr-check`/`nightwatch`/MCP only, not `scan`; `BDIFF_OFF=1` or `BDIFF_LIVE_OFF=1` disables `claim-check` (exit `0`, valid JSON under `--json`) & MCP only, not `scan`; `BMERGE_OFF=1` makes `apply`/`rollback` report `REFUSED_OFF` and exit `0`, not `plan`/`bisect`; `BROUTE_OFF=1` disables `pick`/MCP only, not `spin-check`/`quota`; `BCOMP_OFF=1` passes through the wrapped exit code; `BBRAIN_OFF=1` disables MCP only; `bpython` has no kill switch).
 
@@ -52,7 +63,7 @@ Measured on Apple Silicon macOS `arm64` and Linux `x86_64` with Blood `0.0.25` r
 
 ## 1-Line Install (macOS `arm64` & Linux `x86_64`)
 
-Prebuilt, SHA-256 verified release binaries for **all 9 prebuilt tools + optional `bpython`** (`v0.2.0` prebuilt, `bpython` available from source) — installs in `< 2 s` into `~/.local/bin` with **zero Blood compiler** and **zero `sudo`**:
+Prebuilt, SHA-256 verified release binaries for **all 9 prebuilt tools + optional `bpython`** (`v0.3.0` prebuilt, `bpython` available from source) — installs in `< 2 s` into `~/.local/bin` with **zero Blood compiler** and **zero `sudo`**:
 
 ```sh
 curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh

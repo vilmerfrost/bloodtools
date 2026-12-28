@@ -2,7 +2,7 @@
 set -eu
 
 REPO="vilmerfrost/bloodtools"
-DEFAULT_VERSION="v0.2.0"
+DEFAULT_VERSION="v0.3.0"
 ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh"
 
 PREFIX="${PREFIX:-$HOME/.local/bin}"
@@ -26,7 +26,7 @@ Usage:
 Options:
   --single-file       Install the 1-file BLDTLS01 bundle + symlinks for all 9 tools
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
-  --version TAG       Release tag to install (default: v0.2.0)
+  --version TAG       Release tag to install (default: v0.3.0)
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
   --with-bpython      Include the optional Python runtime and its stdlib/ (build if missing with Blood + git, unless pinned)
   --tool NAME         Install only a specific tool (may be repeated)
