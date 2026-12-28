@@ -1,0 +1,134 @@
+namespace bloodtools
+
+priv fn release_names() -> Vec<str> {
+    let names: Vec<str> = ["bloodtools"]
+    for tool in suite_tools() { names.push(tool.name.clone()) }
+    names
+}
+
+// Accept sha256sum's text and binary markers. Never accept a substring match,
+// a malformed line, or two competing entries for the selected artifact.
+priv fn release_hash(sums: str, asset: str) -> str fails { CliError } {
+    let expected = ""
+    for line in sums.lines() {
+        if line.is_empty() { continue }
+        if line.len() <= 66 || line.byte(64) != 32 || (line.byte(65) != 32 && line.byte(65) != 42) {
+            fail CliError.BundleInvalid { detail: "malformed SHA256SUMS" }
+        }
+        let hash = std.text.lower(line[0..64])
+        if !is_valid_sha256_hex(hash) { fail CliError.BundleInvalid { detail: "invalid hash in SHA256SUMS" } }
+        if line[66..line.len()] == asset {
+            if !expected.is_empty() { fail CliError.BundleInvalid { detail: "duplicate SHA256SUMS entry for $asset" } }
+            expected = hash.clone()
+        }
+    }
+    if expected.is_empty() { fail CliError.BundleInvalid { detail: "missing SHA256SUMS entry for $asset" } }
+    expected
+}
+
+priv fn fetch_release(base: str, name: str, dest: str) needs { std.sys.Fs, std.sys.Process }
+    fails { CliError, std.sys.IoError } {
+    if base.starts_with("file://") {
+        let _ = std.sys.Fs.copy_file_with(std.path.join(base[7..base.len()].clone(), name), dest, std.sys.CopyOptions {})?
+    } else {
+        let _ = curl_release("$base/$name", dest)?
+    }
+}
+
+priv fn check_download(path: str, expected: str, pin: str) needs { std.sys.Fs } fails { CliError, std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd)?
+    if st.kind != .File || st.len == 0 { fail CliError.BundleInvalid { detail: "empty or invalid download" } }
+    let actual = stream_hash_range(fd, 0, st.len)?
+    if actual != expected { fail CliError.HashMismatch { tool: path.clone(), expected: expected.clone(), actual } }
+    if !pin.is_empty() && actual != pin { fail CliError.HashMismatch { tool: path.clone(), expected: pin.clone(), actual } }
+}
+
+priv fn stage_bundle(path: str, out: str) needs { std.sys.Fs, std.sys.Process }
+    fails { CliError, std.sys.IoError } {
+    // Verify the exact roster and bytes ourselves before executing the new hub.
+    let rows = verify_bundle(path)?
+    let tools = suite_tools()
+    if rows.len() != tools.len() { fail CliError.BundleInvalid { detail: "wrong bundle tool count" } }
+    for tool in tools {
+        let valid = false
+        for row in rows {
+            if row.name == tool.name && row.ok && row.size > 0 { valid = true }
+        }
+        if !valid { fail CliError.BundleInvalid { detail: "missing or corrupt ${tool.name}" } }
+    }
+    let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.set_file_mode(fd, 0o755u32)?
+    let _ = run_checked(path, ["verify"])?
+    std.sys.Fs.rename(path, std.path.join(out, "bloodtools"))?
+    for tool in tools { std.sys.Fs.symlink("bloodtools", std.path.join(out, tool.name))? }
+}
+
+// Exchange keeps the previous inode (including a symlink itself) in staging.
+// Reverse every completed operation if publication fails partway through.
+priv fn swap_release(dir: str, out: str, names: Vec<str>) needs { std.sys.Fs } fails { CliError, std.sys.IoError } {
+    let existing: Vec<bool> = []
+    for name in names {
+        let dest = std.path.join(dir, name)
+        let present = std.sys.Fs.exists(dest)?
+        if present {
+            let kind = std.sys.Fs.stat(dest)?.kind
+            if kind != .File && kind != .Symlink { fail CliError.IoFailed { detail: "unsafe destination: $dest" } }
+        }
+        existing.push(present)
+    }
+    let done = 0u64
+    try {
+        for name in names {
+            let dest = std.path.join(dir, name)
+            let src = std.path.join(out, name)
+            if existing[done] { std.sys.Fs.exchange(src, dest)? }
+            else { std.sys.Fs.rename(src, dest)? }
+            done = done + 1
+        }
+    } catch {
+        err => {
+            while done > 0 {
+                done = done - 1
+                let dest = std.path.join(dir, names[done])
+                let src = std.path.join(out, names[done])
+                if existing[done] { std.sys.Fs.exchange(src, dest)? }
+                else { std.sys.Fs.rename(dest, src)? }
+            }
+            fail err
+        },
+    }
+}
+
+priv fn install_update(opts: UpdateOptions, plan: UpdatePlan)
+    needs { std.sys.Fs, std.sys.Process } fails { CliError, std.sys.IoError } {
+    std.sys.Fs.make_dir_all(plan.dir)?
+    // Exclusive creation doubles as a lock. Never reuse another updater's files.
+    let stage = std.path.join(plan.dir, ".bloodtools-update")
+    std.sys.Fs.create_dir_mode(stage, 0o700u32)?
+    defer std.sys.Fs.remove_tree(stage)?
+    let out = std.path.join(stage, "extracted")
+    std.sys.Fs.create_dir_mode(out, 0o700u32)?
+    let base = "${opts.base}/download/v${plan.target}"
+    let sums = std.path.join(stage, "SHA256SUMS")
+    fetch_release(base, "SHA256SUMS", sums)?
+    let contents = try { std.sys.Fs.read_text(sums)? } catch {
+        std.Malformed { .. } => fail CliError.BundleInvalid { detail: "invalid SHA256SUMS encoding" },
+        _ => ?,
+    }
+    let expected = release_hash(contents, plan.asset)?
+    let path = std.path.join(stage, plan.asset)
+    fetch_release(base, plan.asset, path)?
+    check_download(path, expected, opts.pin)?
+    let names = release_names()
+    if plan.mode == "single-file" {
+        stage_bundle(path, out)?
+    } else {
+        extract_release(path, out, names)?
+        let banner = run_checked(std.path.join(out, "bloodtools"), ["--version"])?
+        if banner.trim() != "bloodtools ${plan.target}" { fail CliError.BundleInvalid { detail: "wrong bloodtools version" } }
+    }
+    swap_release(plan.dir, out, names)?
+}

@@ -13,9 +13,9 @@ Six new CLIs add 96 torture checks. All six run without Python. We built `bgit` 
 
 | CLI | What it does | Benchmark | Tests · torture |
 |---|---|---|---|
-| [`bgit`](https://github.com/vilmerfrost/bgit/tree/4ad9658) | Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. | 0.1 ms log · 0.2 ms merge-tree | 48/48 · 14/14 |
+| [`bgit`](https://github.com/vilmerfrost/bgit/tree/4ad9658) | Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. | 0.07 ms log · 0.19 ms merge-tree | 48/48 · 14/14 |
 | [`bcode`](https://github.com/vilmerfrost/bcode/tree/611570e) | Read, search, glob, outline and pack source files. One native MCP server also exposes bgit operations. | 1.88 ms read · 1,938 B tools/list | 71/71 · 20/20 |
-| [`bsap`](https://github.com/vilmerfrost/bsap/tree/d79850b) | Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. | 6.2–14 ms warm claim · 99.5% disk saved | 14/14 · 15/15 |
+| [`bsap`](https://github.com/vilmerfrost/bsap/tree/d79850b) | Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. | 5.5 ms warm claim · 99.5% disk saved | 14/14 · 15/15 |
 | [`blint`](https://github.com/vilmerfrost/blint/tree/b75e38c) | Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. | 3–8 ms review | 18/18 · 19/19 |
 | [`bguard`](https://github.com/vilmerfrost/bguard/tree/3d9d3b0) | Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. | 47 µs streaming · 210k events/s on Linux | 25/25 · 17/17 |
 | [`bcloud`](https://github.com/vilmerfrost/bcloud/tree/1156ef3) | Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. | 520 probes · 0 bytes leaked | 63/63 · 11/11 |
@@ -63,6 +63,8 @@ Nine tools expose stdio MCP servers (`bview`, `bbrain`, `bsynth`, `bcomp`, `bdif
 > **Optional runtime — [`bpython`](https://github.com/vilmerfrost/bpython)** *(fork of `jgarzik/bpython`, MIT)*: Free-threaded pure-Blood Python 3.12 runtime (`22,670` passing CPython `Lib/test/` cases, `311/313` suites 100% OK) + persistent `--btest-worker`. Use `--with-bpython` to include it.
 
 ## Live Benchmarks
+
+The [live speed race](https://bloodtools.bloodpkgs.org/#speed) compares eight workloads. The three new comparisons cover a warm `bsap` worktree claim (5.5 ms vs 550 ms), an in-process `bgit` merge (0.19 ms vs 4.2 ms), and a streaming `bguard` check (25 µs vs 15.93 ms). The labels show measured times. The animation scales playback for readability and compares token volume for `bcomp`.
 
 Measured on Apple Silicon macOS `arm64` and Linux `x86_64` with Blood `0.0.25` release binaries against real multi-million-line repositories (`torvalds/linux`, `microsoft/vscode`, `python/cpython`, `celery/celery`, and a 1,271-module production Python monorepo) and `8.46 GB` of local multi-provider agent transcripts.
 
@@ -131,6 +133,24 @@ sh install.sh --from-source --with-bpython --prefix "$HOME/.local/bin"
 `--prefix` names the binary directory. `--with-bpython` installs the optional runtime there, with its standard library in `stdlib/` beside it. If the release has no complete runtime, an unpinned install with Blood and Git builds it from [bpython](https://github.com/vilmerfrost/bpython). Otherwise the installer reports the omission and prints source instructions. It only reports success after `bpython` runs `import json`, and it never replaces a `stdlib/` directory that isn't Python's. `bpython` always stays a separate binary, because a single-file bundle can't carry `stdlib/`. On macOS, install the headers with `brew install openssl xz`.
 
 Run `sh install.sh --uninstall --prefix DIR` to remove the unchanged binaries and links listed in `DIR/.bloodtools-install`. This leaves modified files, optional `bpython`, its standard library and caches in place. Run `sh tests/install.sh` for offline checks.
+
+### Update all 16 commands
+
+Use a hub built from this branch until the next release. The published `v0.5.0` hub predates this command.
+
+```sh
+bloodtools update --check --json
+bloodtools update
+bloodtools update --version vX.Y.Z --sha256 "$ASSET_SHA256" --dir "$HOME/.local/bin"
+```
+
+On macOS arm64 and Linux x86_64, `--check` reports the current and target versions, platform, mode, directory and asset without writing files. By default the hub follows the latest GitHub release redirect. Use `--version vX.Y.Z` to select a tag. An equal version skips installation unless you pass `--force` or `--sha256`.
+
+The default directory contains the resolved hub executable, with `$HOME/.local/bin` as a fallback. Use `--dir DIR` to override it. Links to the hub select single-file mode. Use `--single-file` or `--tarball` to change layout. The updater leaves `bpython`, `stdlib/` and the installer's uninstall record alone.
+
+System curl handles HTTPS. Blood verifies the exact asset against `SHA256SUMS` and any additional 64-digit hex pin, then checks the 15 embedded tools or all 16 tar members before installation. Use an independently trusted pin to protect against a compromised mirror. Each file or link swaps atomically. A failed swap rolls back earlier changes. A power loss can interrupt the sequence. Check for an active update before inspecting a leftover private `.bloodtools-update` directory.
+
+`--base-url URL` names a trusted HTTPS releases root. For offline tests, use `file:///absolute/path` with a `latest` text file containing the tag and `download/vX.Y.Z/` containing the asset and `SHA256SUMS`. Invalid arguments exit 2. Download, verification and installation failures exit 1.
 
 ### Build release assets locally
 

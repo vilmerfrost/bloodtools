@@ -182,6 +182,7 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
   bloodtools doctor
   ```
   Pin a release download with `install.sh --sha256 HEX` (or `BLOODTOOLS_SHA256`). A pin disables source builds.
+  With the source-built hub, run `bloodtools update --check --json` before `bloodtools update`. The updater always checks `SHA256SUMS` and also requires a match for any `--sha256 HEX` pin.
 
 ### 6. Extra Blood `0.0.25` Habits That Save Hours
 - **Linear resources (`linear struct`):** Always pass `move x` explicitly and consume/close on every branch (e.g. sockets, `PgConn`, file descriptors).

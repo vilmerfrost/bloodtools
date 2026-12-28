@@ -73,6 +73,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     h.push_str("<span class=\"install-variant-lbl\">Build from source:</span>")
     h.push_str("<code class=\"install-variant-code\">--from-source</code>")
     h.push_str("</div>\n</div>\n")
+    h.push_str("<p class=\"install-variant-lbl\">Source builds can check all 16 tools with <code class=\"install-variant-code\">bloodtools update --check</code> and install with <code class=\"install-variant-code\">bloodtools update</code>.</p>\n")
     h.push_str("<div class=\"hero-specs\">\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>No compiler required</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>2–34 MB in benchmarks</span>\n")
@@ -92,18 +93,18 @@ priv fn push_speed_race_band(mut h: std.bytes.Bytes) {
     h.push_str("<aside class=\"bs-rail\">\n")
     h.push_str("<div class=\"rail-num\">01 / LIVE SPEED RACE</div>\n")
     h.push_str("<h2 class=\"rail-title\">Feel the <mark class=\"stamp\">gap</mark></h2>\n")
-    h.push_str("<p class=\"rail-note\">Click any real workload to race Bloodtools against standard tooling. Every number was measured on real repositories like Linux and VS Code.</p>\n")
+    h.push_str("<p class=\"rail-note\">Pick one of eight measured workloads. The labels show benchmark results. Animation times are scaled for readability.</p>\n")
     h.push_str("</aside>\n<div>\n")
     h.push_str("<div class=\"race-tabs\" role=\"tablist\" aria-label=\"Benchmark speed race workloads\">\n")
     let ri: u64 = 0u64
     while ri < races.len() {
         let r = races[ri]
         let sel = if ri == 0u64 { "true" } else { "false" }
-        h.push_str("<button class=\"race-tab\" type=\"button\" role=\"tab\" aria-selected=\"${sel}\" data-race-idx=\"${ri}\">${html_escape(r.tab_label)}</button>\n")
+        h.push_str("<button class=\"race-tab\" id=\"race-tab-${ri}\" type=\"button\" role=\"tab\" aria-controls=\"race-stage\" aria-selected=\"${sel}\" data-race-idx=\"${ri}\">${html_escape(r.tab_label)}</button>\n")
         ri = ri + 1u64
     }
     h.push_str("</div>\n")
-    h.push_str("<div class=\"race-stage\" id=\"race-stage\">\n")
+    h.push_str("<div class=\"race-stage\" id=\"race-stage\" role=\"tabpanel\" aria-labelledby=\"race-tab-0\">\n")
     h.push_str("<div class=\"race-stage-head\"><div>")
     h.push_str("<h3 class=\"race-headline\" id=\"race-title\">${html_escape(first.title)}</h3>")
     h.push_str("<p class=\"race-sub\" id=\"race-sub\">${html_escape(first.subtitle)}</p>")
@@ -123,9 +124,10 @@ priv fn push_speed_race_band(mut h: std.bytes.Bytes) {
         let r = races[si]
         let act = if si == 0u64 { " active" } else { "" }
         h.push_str("<div class=\"race-ledger-item${act}\" data-ledger-idx=\"${si}\">")
-        h.push_str("<div class=\"rl-top\">${html_escape(r.tool)} · ${html_escape(r.tab_label)}</div>")
+        h.push_str("<div class=\"rl-top\">${html_escape(r.tool)}</div>")
         h.push_str("<div class=\"rl-val num\">${html_escape(r.blood_display)}</div>")
-        h.push_str("<div class=\"rl-sub num\">${html_escape(r.delta_badge)} vs ${html_escape(r.stock_display)}</div>")
+        let baseline = if r.id == "logs" { "99.87M tokens saved" } else { "vs ${r.stock_display}" }
+        h.push_str("<div class=\"rl-sub num\">${html_escape(r.delta_badge)}<span>${html_escape(baseline)}</span></div>")
         h.push_str("</div>\n")
         si = si + 1u64
     }
@@ -237,7 +239,7 @@ priv fn push_race_json(mut h: std.bytes.Bytes) {
     while i < races.len() {
         let r = races[i]
         if i > 0u64 { h.push_byte(44u8) }
-        h.push_str("{\"tool\":\"${json_escape(r.tool)}\",\"title\":\"${json_escape(r.title)}\",\"sub\":\"${json_escape(r.subtitle)}\",\"bDisp\":\"${json_escape(r.blood_display)}\",\"sDisp\":\"${json_escape(r.stock_display)}\",\"sName\":\"${json_escape(r.stock_name)}\",\"badge\":\"${json_escape(r.delta_badge)}\",\"mem\":\"${json_escape(r.memory_note)}\",\"bMs\":${r.blood_anim_ms},\"sMs\":${r.stock_anim_ms}}")
+        h.push_str("{\"tool\":\"${json_escape(r.tool)}\",\"title\":\"${json_escape(r.title)}\",\"sub\":\"${json_escape(r.subtitle)}\",\"bDisp\":\"${json_escape(r.blood_display)}\",\"sDisp\":\"${json_escape(r.stock_display)}\",\"sName\":\"${json_escape(r.stock_name)}\",\"badge\":\"${json_escape(r.delta_badge)}\",\"mem\":\"${json_escape(r.memory_note)}\",\"barPct\":${r.blood_bar_pct},\"bMs\":${r.blood_anim_ms},\"sMs\":${r.stock_anim_ms}}")
         i = i + 1u64
     }
     h.push_str("];\n")
@@ -270,68 +272,62 @@ priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
   var rafId = 0;
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function fmtClock(ms) {
-    if (ms < 1000) return Math.round(ms) + ' ms';
-    var s = ms / 1000;
-    if (s < 60) return s.toFixed(1) + ' s';
-    var m = Math.floor(s / 60);
-    var rem = Math.floor(s - m * 60);
-    return m + 'm ' + (rem < 10 ? '0' : '') + rem + 's';
-  }
-
   function runRace(idx, animate) {
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
-    curRace = idx;
     var r = RACES[idx];
     if (!r) return;
-    raceTabs.forEach(function(t, i) { t.setAttribute('aria-selected', i === idx ? 'true' : 'false'); });
+    curRace = idx;
+    raceTabs.forEach(function(t, i) {
+      t.setAttribute('aria-selected', i === idx ? 'true' : 'false');
+      t.tabIndex = i === idx ? 0 : -1;
+    });
+    document.getElementById('race-stage').setAttribute('aria-labelledby', raceTabs[idx].id);
     ledgerItems.forEach(function(el, i) { el.classList.toggle('active', i === idx); });
-    if (rTitle) rTitle.textContent = r.title;
-    if (rSub) rSub.textContent = r.sub;
-    if (rBloodLbl) rBloodLbl.textContent = r.tool + ' (Blood 0.0.25)';
-    if (rStockLbl) rStockLbl.textContent = r.sName;
-    if (rBadge) rBadge.textContent = r.badge;
-    if (rMem) rMem.textContent = r.mem;
+    rTitle.textContent = r.title;
+    rSub.textContent = r.sub;
+    rBloodLbl.textContent = r.tool + ' (Blood 0.0.25)';
+    rStockLbl.textContent = r.sName;
+    rBadge.textContent = r.badge;
+    rMem.textContent = r.mem;
+    // The log comparison measures output volume. All other bars track time.
+    var volume = r.barPct < 100;
+    rBloodTime.textContent = volume ? '≈107.33M tokens · ' + r.bDisp + '/call' : r.bDisp;
+    rStockTime.textContent = r.sDisp;
     if (!animate || reduceMotion) {
-      if (rBloodBar) rBloodBar.style.width = '100%';
-      if (rStockBar) rStockBar.style.width = '100%';
-      if (rBloodTime) rBloodTime.textContent = r.bDisp + ' · DONE';
-      if (rStockTime) rStockTime.textContent = r.sDisp;
+      rBloodBar.style.width = r.barPct + '%';
+      rStockBar.style.width = '100%';
       return;
     }
     var start = performance.now();
-    var bDur = Math.max(1, r.bMs);
-    var sDur = Math.max(1, r.sMs);
-    if (rBloodBar) rBloodBar.style.width = '0%';
-    if (rStockBar) rStockBar.style.width = '0%';
+    var sDur = volume ? 900 : Math.min(3800, Math.max(1300, r.sMs));
+    var bDur = volume ? sDur : Math.max(100, sDur * r.bMs / r.sMs);
     function frame(now) {
-      var elapsed = now - start;
+      var elapsed = Math.max(0, now - start);
       var bp = Math.min(1, elapsed / bDur);
       var sp = Math.min(1, elapsed / sDur);
-      if (rBloodBar) rBloodBar.style.width = (bp * 100).toFixed(2) + '%';
-      if (rStockBar) rStockBar.style.width = (sp * 100).toFixed(2) + '%';
-      if (rBloodTime) rBloodTime.textContent = bp >= 1 ? (r.bDisp + ' · DONE') : (fmtClock(elapsed) + ' ...');
-      if (rStockTime) {
-        if (sp >= 1) {
-          rStockTime.textContent = r.sDisp + ' · FINALLY DONE';
-        } else {
-          var pct = (sp * 100).toFixed(sDur >= 10000 ? 1 : 0);
-          var left = fmtClock(Math.max(0, sDur - elapsed));
-          rStockTime.textContent = fmtClock(elapsed) + ' / ' + r.sDisp + ' (' + pct + '% · ' + left + ' left)';
-        }
+      rBloodBar.style.width = (bp * r.barPct).toFixed(2) + '%';
+      rStockBar.style.width = (sp * 100).toFixed(2) + '%';
+      if (!volume) {
+        rBloodTime.textContent = r.bDisp + (bp >= 1 ? ' · DONE' : '');
+        rStockTime.textContent = r.sDisp + (sp >= 1 ? ' · DONE' : ' · ' + Math.floor(sp * 100) + '%');
       }
-      if (bp < 1 || sp < 1) {
-        rafId = requestAnimationFrame(frame);
-      } else {
-        rafId = 0;
-      }
+      rafId = sp < 1 ? requestAnimationFrame(frame) : 0;
     }
-    rafId = requestAnimationFrame(frame);
+    frame(start);
   }
 
-  raceTabs.forEach(function(tab) {
-    tab.addEventListener('click', function() {
-      runRace(parseInt(tab.getAttribute('data-race-idx') || '0', 10), true);
+  raceTabs.forEach(function(tab, i) {
+    tab.addEventListener('click', function() { runRace(i, true); });
+    tab.addEventListener('keydown', function(e) {
+      var count = raceTabs.length;
+      var columns = getComputedStyle(tab.parentElement).gridTemplateColumns.split(' ').length;
+      var next = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + columns,
+        ArrowUp: i - columns, Home: 0, End: count - 1 }[e.key];
+      if (typeof next !== 'number') return;
+      e.preventDefault();
+      next = (next + count) % count;
+      raceTabs[next].focus();
+      runRace(next, true);
     });
   });
   if (replayBtn) {

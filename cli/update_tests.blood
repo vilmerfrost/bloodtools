@@ -1,0 +1,207 @@
+namespace bloodtools
+
+test "update rejects ambiguous pins, tags, modes and protocols" {
+    let cases: Vec<Vec<str>> = [
+        ["update", "--version", "v1.0.0/other"],
+        ["update", "--version", "v1.0"],
+        ["update", "--version", "v1..3"],
+        ["update", "--single-file", "--tarball"],
+        ["update", "--sha256", "0a"],
+        ["update", "--dir", "--force"],
+        ["update", "--base-url", "http://example.org"],
+        ["update", "--force", "--force"],
+        ["update", "--typo"],
+    ]
+    for argv in cases {
+        assert (try { parse_update(argv)? }) is .Err(_)
+    }
+    let hex = hex_encode(std.crypto.sha256(std.bytes.of_str("asset").view_of()))
+    let upper = std.text.upper(hex)
+    assert parse_update(["update", "--sha256", upper.clone()])?.pin == hex
+    assert release_hash("$upper *asset\n", "asset")? == hex
+    for bad in ["$hex  asset.bin", "$hex  asset\n$hex  asset", "$hex  asset\nbad", "?", ""] {
+        assert (try { release_hash(bad, "asset")? }) is .Err(_)
+    }
+}
+
+test "update check JSON and same-version no-op leave the directory absent" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("update-check-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.join("new bin")?
+        let base = "file://${tmp.path()}"
+        let args: Vec<str> = ["update", "--check", "--json", "--force", "--base-url", base.clone(), "--dir", dir.clone()]
+        let opts = parse_update(args)?
+        for target in [VERSION, "1.2.3"] {
+            std.sys.write_text(tmp.join("latest")?, "v$target\n")?
+            let report = plan_update(opts, "")?
+            let json = std.json.encode(report)
+            assert json.contains("\"target\":\"$target\"")
+            assert json.contains("\"up_to_date\":${target == VERSION}")
+            assert report.asset == "bloodtools-v$target-${update_platform()?}.tar.gz"
+            assert run_update_cmd(args, "") == 0
+        }
+        assert run_update_cmd(["update", "--dir", dir.clone(), "--version", "v${VERSION}"], "") == 0
+        assert !std.sys.Fs.exists(dir)?
+    }
+}
+
+priv fn fixture_hash(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.sys.Fs.read(path)?
+    hex_encode(std.crypto.sha256(bytes.view_of()))
+}
+
+priv fn write_fixture_sums(dir: str, asset: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let hash = fixture_hash(std.path.join(dir, asset))?
+    std.sys.write_text(std.path.join(dir, "SHA256SUMS"), "$hash  $asset\n")?
+    hash
+}
+
+test "update tarball replaces all tools and rejects missing and non-executable members" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("update-tar-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.join("installed")?
+        let bins = tmp.join("bins")?
+        let release = tmp.join("download/v1.2.3")?
+        std.sys.Fs.make_dir_all(release)?
+        std.sys.Fs.make_dir_all(bins)?
+        std.sys.Fs.make_dir_all("$dir/stdlib")?
+        std.sys.write_text("$dir/bpython", "keep")?
+        std.sys.write_text("$dir/stdlib/data", "keep")?
+        let asset = "bloodtools-v1.2.3-${update_platform()?}.tar.gz"
+        let args: Vec<str> = ["update", "--dir", dir.clone(), "--version", "v1.2.3", "--base-url", "file://${tmp.path()}"]
+        let tar_args: Vec<str> = ["-czf", "$release/$asset", "-C", bins.clone()]
+        if std.os.macos() { tar_args.push("--no-mac-metadata") }
+        for name in release_names() {
+            std.sys.write_text("$dir/$name", "old")?
+            if name != "bcloud" {
+                write_fake_tool("$bins/$name", "#!/bin/sh\necho $name 1.2.3\n")?
+                tar_args.push(name.clone())
+            }
+        }
+        let _ = run_checked("/usr/bin/tar", tar_args)?
+        let _ = write_fixture_sums(release, asset)?
+        assert run_update_cmd(args, "") == 1
+        assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
+        std.sys.write_text("$bins/bcloud", "non-executable")?
+        tar_args.push("bcloud")
+        let _ = run_checked("/usr/bin/tar", tar_args)?
+        let _ = write_fixture_sums(release, asset)?
+        assert run_update_cmd(args, "") == 1
+        for name in release_names() { assert std.sys.Fs.read_text("$dir/$name")? == "old" }
+        write_fake_tool("$bins/bcloud", "#!/bin/sh\necho bcloud 1.2.3\n")?
+        let _ = run_checked("/usr/bin/tar", tar_args)?
+        let hash = write_fixture_sums(release, asset)?
+        args.push("--sha256")
+        // A valid executable archive would install if either comparison were skipped.
+        let wrong = fixture_hash("$dir/bloodtools")?
+        args.push(wrong.clone())
+        assert run_update_cmd(args, "") == 1
+        assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
+        args[args.len() - 1] = std.text.upper(hash)
+        std.sys.write_text("$release/SHA256SUMS", "$wrong  $asset\n")?
+        assert run_update_cmd(args, "") == 1
+        assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
+        for name in release_names() { assert std.sys.Fs.read_text("$dir/$name")? == "old" }
+        let _ = write_fixture_sums(release, asset)?
+        assert run_update_cmd(args, "") == 0
+        for name in release_names() {
+            assert std.sys.Fs.stat("$dir/$name")?.kind == .File
+            assert fixture_hash("$dir/$name")? == fixture_hash("$bins/$name")?
+        }
+        assert std.sys.Fs.read_text("$dir/bpython")? == "keep"
+        assert std.sys.Fs.read_text("$dir/stdlib/data")? == "keep"
+        assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
+    }
+}
+
+test "update single-file requires successful staged verify before changing links" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("update-bin-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.join("installed")?
+        let bins = tmp.join("bins")?
+        let release = tmp.join("download/v1.2.3")?
+        std.sys.Fs.make_dir_all(release)?
+        std.sys.Fs.make_dir_all(bins)?
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.write_text("$dir/bloodtools", "old")?
+        std.sys.write_text("$dir/bpython", "keep")?
+        for tool in suite_tools() { write_fake_tool("$bins/${tool.name}", "#!/bin/sh\nexit 0\n")? }
+        let asset = "bloodtools-v1.2.3-${update_platform()?}.bin"
+        let args: Vec<str> = ["update", "--single-file", "--version", "v1.2.3", "--dir", dir.clone(), "--base-url", "file://${tmp.path()}"]
+        for code in ["1", "0"] {
+            write_fake_tool("$bins/hub", "#!/bin/sh\n[ \"$$1\" = verify ] || exit 2\nexit $code\n")?
+            let _ = pack_bundle("$bins/hub", bins, "$release/$asset")?
+            let _ = write_fixture_sums(release, asset)?
+            let status = run_update_cmd(args, "")
+            if code == "1" {
+                assert status == 1 && std.sys.Fs.read_text("$dir/bloodtools")? == "old"
+                assert !std.sys.Fs.exists("$dir/btest")?
+            } else {
+                assert status == 0 && verify_bundle("$dir/bloodtools")?.len() == 15
+                assert detect_mode(dir)? == "single-file"
+                assert (std.sys.Fs.stat("$dir/bloodtools")?.mode & 0o777u16) == 0o755u16
+                for tool in suite_tools() { assert std.sys.Fs.read_link("$dir/${tool.name}")? == "bloodtools" }
+            }
+            assert std.sys.Fs.read_text("$dir/bpython")? == "keep"
+            assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
+        }
+    }
+}
+
+test "update bad pin or checksum preserves binaries and removes staging" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("update-reject-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.join("installed")?
+        let release = tmp.join("download/v${VERSION}")?
+        std.sys.Fs.make_dir_all(release)?
+        std.sys.Fs.make_dir_all(dir)?
+        for name in release_names() { std.sys.write_text("$dir/$name", "old-$name")? }
+        let asset = "bloodtools-v${VERSION}-${update_platform()?}.tar.gz"
+        std.sys.write_text("$release/$asset", "fixture")?
+        let hash = write_fixture_sums(release, asset)?
+        let wrong = hex_encode(std.crypto.sha256(std.bytes.of_str("wrong").view_of()))
+        let args: Vec<str> = ["update", "--version", "v${VERSION}", "--dir", dir.clone(), "--base-url", "file://${tmp.path()}", "--sha256"]
+        args.push("invalid")
+        assert run_update_cmd(args, "") == 2
+        args[args.len() - 1] = wrong.clone()
+        assert run_update_cmd(args, "") == 1
+        assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
+        args[args.len() - 1] = hash.clone()
+        for sums in ["broken", "$wrong  $asset", "$hash  $asset.bad"] {
+            std.sys.write_text("$release/SHA256SUMS", sums)?
+            assert run_update_cmd(args, "") == 1
+            assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
+            for name in release_names() { assert std.sys.Fs.read_text("$dir/$name")? == "old-$name" }
+        }
+    }
+}
+
+test "update rolls back earlier exchanges and new files on a late rename error" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("update-rollback-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        let out = tmp.join("out")?
+        std.sys.Fs.make_dir_all(out)?
+        std.sys.write_text("$dir/bloodtools", "before")?
+        std.sys.write_text("$out/bloodtools", "after")?
+        std.sys.write_text("$out/bview", "new")?
+        std.sys.Fs.symlink("bloodtools", "$dir/btest")?
+        std.sys.write_text("$out/btest", "standalone")?
+        let failed = try {
+            swap_release(dir, out, ["bloodtools", "bview", "btest", "missing"])?
+            false
+        } catch {
+            std.sys.IoError { .. } => true,
+            _ => ?,
+        }
+        assert failed
+        assert std.sys.Fs.read_text("$dir/bloodtools")? == "before"
+        assert std.sys.Fs.read_link("$dir/btest")? == "bloodtools"
+        assert !std.sys.Fs.exists("$dir/bview")?
+    }
+}

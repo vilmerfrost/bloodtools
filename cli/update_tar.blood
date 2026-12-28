@@ -1,0 +1,90 @@
+namespace bloodtools
+
+// The release packager writes a flat tar of short file names. Parse only that
+// subset. Never hand a path, link target, owner or permissions to the OS.
+priv fn tar_octal(field: [u8]) -> u64 fails { CliError } {
+    let n = 0u64
+    let digits = false
+    let ended = false
+    for b in field {
+        if b == 0 || b == 32 { ended = digits || b == 0 }
+        else if b >= 48 && b <= 55 && !ended {
+            digits = true
+            n = n * 8 + (b - 48).to_u64()
+        } else { fail CliError.BundleInvalid { detail: "invalid tar number" } }
+    }
+    if !digits { fail CliError.BundleInvalid { detail: "empty tar number" } }
+    n
+}
+
+priv fn tar_header(header: [u8]) -> u64 fails { CliError } {
+    let checksum = 0u64
+    for i in 0..512u64 {
+        checksum = checksum + if i >= 148 && i < 156 { 32u64 } else { header[i].to_u64() }
+    }
+    if checksum != tar_octal(header[148..156])? {
+        fail CliError.BundleInvalid { detail: "bad tar checksum" }
+    }
+    tar_octal(header[124..136])?
+}
+
+priv fn tar_leaf(header: [u8]) -> str fails { CliError } {
+    if (header[156] != 48 && header[156] != 0) || header[345] != 0 ||
+        (tar_octal(header[100..108])? & 0o111u64) == 0 {
+        fail CliError.BundleInvalid { detail: "expected a regular executable in release archive" }
+    }
+    let end = 0u64
+    while end < 100 && header[end] != 0 { end = end + 1 }
+    let name = try { std.text.from_utf8_slice(header[0..end])? } catch {
+        std.Malformed { .. } => fail CliError.BundleInvalid { detail: "invalid tar name" },
+    }
+    if name.starts_with("./") { return name[2..name.len()].clone() }
+    name
+}
+
+priv fn write_release_tool(path: str, data: [u8]) needs { std.sys.Fs }
+    fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .CreateNew)?
+    defer std.sys.Fs.close(move fd)?
+    std.sys.Fs.write_all(fd, data)?
+    std.sys.set_file_mode(fd, 0o755u32)?
+}
+
+priv fn extract_release(path: str, out: str, names: Vec<str>) needs { std.sys.Fs }
+    fails { CliError, std.sys.IoError } {
+    let gz = std.sys.Fs.read(path)?
+    let tar = try { std.compress.gzip.decompress(gz.view_of(), 536_870_912u64)? } catch {
+        err => fail CliError.BundleInvalid { detail: "cannot decompress release: $err" },
+    }
+    let data = tar.view_of()
+    let pos = 0u64
+    let seen: Vec<str> = []
+    while pos + 512 <= data.len() && data[pos] != 0 {
+        let header = data[pos..pos + 512]
+        let size = tar_header(header)?
+        let start = pos + 512
+        pos = start + ((size + 511) / 512) * 512
+        if pos > data.len() { fail CliError.BundleInvalid { detail: "truncated archive" } }
+        // BSD tar emits per-file PAX timestamps and extended attributes.
+        // Ignore all metadata, including any path or size overrides.
+        if header[156] == 120 { continue }
+        let name = tar_leaf(header)?
+        if !names.contains(name) || seen.contains(name) || size == 0 {
+            fail CliError.BundleInvalid { detail: "unexpected, duplicate or empty archive member: $name" }
+        }
+        write_release_tool(std.path.join(out, name), data[start..start + size])?
+        seen.push(name.clone())
+    }
+    if pos + 1024 > data.len() || seen.len() != names.len() {
+        fail CliError.BundleInvalid { detail: "incomplete release archive" }
+    }
+    for b in data[pos..data.len()] {
+        if b != 0 { fail CliError.BundleInvalid { detail: "trailing archive data" } }
+    }
+    for name in names {
+        let st = std.sys.Fs.stat(std.path.join(out, name))?
+        if st.kind != .File || st.len == 0 || (st.mode & 0o111u16) == 0 {
+            fail CliError.BundleInvalid { detail: "invalid executable: $name" }
+        }
+    }
+}

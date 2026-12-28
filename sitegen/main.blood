@@ -280,6 +280,23 @@ test "format_ms_tenths_rounding" {
     assert(format_ms_tenths(12_300_000u64) == "12.3")
 }
 
+test "eight distinct speed races have matching tabs and ledger entries" {
+    let races = all_races()
+    assert races.len() == 8
+    let tools: Vec<str> = []
+    let h = std.bytes.Bytes.new()
+    push_speed_race_band(mut h)
+    let html = h.to_str()?
+    for i in 0..races.len() {
+        let race = races[i]
+        assert !tools.contains(race.tool)
+        tools.push(race.tool.clone())
+        assert html.contains("data-race-idx=\"$i\"") && html.contains("data-ledger-idx=\"$i\"")
+        assert html.contains(race.tab_label) && html.contains(race.blood_display)
+    }
+    assert tools.contains("bsap") && tools.contains("bgit") && tools.contains("bguard")
+}
+
 test "build_site_end_to_end" {
     provide { std.sys.Host } {
         let tmp_dir = "/tmp/sitegen-test-${std.sys.Clock.now()}"
@@ -309,7 +326,7 @@ test "build_site_end_to_end" {
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
         }
-        for label in ["v0.5.0", "265/265", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow"] {
+        for label in ["v0.5.0", "265/265", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert(docs_html.contains("blood guide"))

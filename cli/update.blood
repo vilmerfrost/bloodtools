@@ -1,0 +1,202 @@
+namespace bloodtools
+
+priv const RELEASES: str = "https://github.com/vilmerfrost/bloodtools/releases"
+
+priv struct UpdateOptions {
+    check: bool = false,
+    force: bool = false,
+    json: bool = false,
+    tag: str = "",
+    pin: str = "",
+    mode: str = "",
+    dir: str = "",
+    base: str = RELEASES,
+}
+
+@derive(std.Json)
+priv struct UpdatePlan {
+    current: str,
+    target: str,
+    up_to_date: bool,
+    platform: str,
+    mode: str,
+    dir: str,
+    asset: str,
+}
+
+priv fn valid_tag(tag: str) -> bool {
+    if !tag.starts_with("v") || tag.len() > 64 { return false }
+    let parts = tag[1..tag.len()].clone().split(".")
+    if parts.len() != 3 { return false }
+    for part in parts {
+        if part.is_empty() || (part.len() > 1 && part.starts_with("0")) { return false }
+        for i in 0..part.len() {
+            if !std.text.is_ascii_digit(part.byte(i)) { return false }
+        }
+    }
+    true
+}
+
+priv fn parse_update(args: Vec<str>) -> UpdateOptions fails { CliError } {
+    let opts = UpdateOptions {}
+    let seen: Vec<str> = []
+    let i = 1u64
+    while i < args.len() {
+        let flag = args[i]
+        if seen.contains(flag) { fail CliError.InvalidArgs { detail: "duplicate flag: $flag" } }
+        seen.push(flag.clone())
+        i = i + 1
+        if flag == "--check" { opts.check = true }
+        else if flag == "--force" { opts.force = true }
+        else if flag == "--json" { opts.json = true }
+        else if flag == "--single-file" || flag == "--tarball" {
+            if !opts.mode.is_empty() { fail CliError.InvalidArgs { detail: "choose --single-file or --tarball" } }
+            opts.mode = if flag == "--single-file" { "single-file" } else { "tarball" }
+        } else {
+            if flag != "--version" && flag != "--sha256" && flag != "--dir" && flag != "--base-url" {
+                fail CliError.InvalidArgs { detail: "unknown flag: $flag" }
+            }
+            if i == args.len() || args[i].is_empty() || args[i].starts_with("--") {
+                fail CliError.InvalidArgs { detail: "missing value for $flag" }
+            }
+            let value = args[i]
+            i = i + 1
+            if flag == "--version" {
+                if !valid_tag(value) { fail CliError.InvalidArgs { detail: "expected --version vX.Y.Z" } }
+                opts.tag = value.clone()
+            } else if flag == "--sha256" {
+                opts.pin = std.text.lower(value)
+                if !is_valid_sha256_hex(opts.pin) { fail CliError.InvalidArgs { detail: "expected --sha256 with 64 hex digits" } }
+            } else if flag == "--dir" {
+                opts.dir = value.clone()
+            } else {
+                if !(value.starts_with("https://") || value.starts_with("file:///")) || value.len() <= 8 ||
+                    value.contains("?") || value.contains("#") {
+                    fail CliError.InvalidArgs { detail: "--base-url requires an HTTPS releases root or file:/// fixture root" }
+                }
+                opts.base = if value.ends_with("/") { value[0..value.len() - 1].clone() } else { value.clone() }
+            }
+        }
+    }
+    opts
+}
+
+priv fn update_platform() -> str needs { std.sys.Env } fails { CliError } {
+    if std.os.uname_arch() is .Some(arch) {
+        if std.os.macos() && arch == .Aarch64 { return "darwin-arm64" }
+        if std.os.linux() && arch == .X86_64 { return "linux-x86_64" }
+    }
+    fail CliError.InvalidArgs { detail: "unsupported platform (need darwin-arm64 or linux-x86_64)" }
+}
+
+priv fn update_dir(dir: str, self_path: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    if !dir.is_empty() { return std.sys.Fs.resolve(dir)? }
+    if self_path.contains("/") {
+        let resolved = try { std.sys.Fs.resolve(self_path)? }
+        if resolved is .Ok(path) {
+            let parent = try { std.path.parent(path)? }
+            if parent is .Ok(p) { return p.clone() }
+        }
+    }
+    std.sys.Fs.resolve(default_prefix())?
+}
+
+priv fn detect_mode(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let hub = std.path.join(dir, "bloodtools")
+    for tool in suite_tools() {
+        let path = std.path.join(dir, tool.name)
+        if std.sys.Fs.exists(path)? && std.sys.Fs.stat(path)?.kind == .Symlink {
+            let target = std.sys.Fs.read_link(path)?
+            if target == "bloodtools" || target == "./bloodtools" || target == hub { return "single-file" }
+        }
+    }
+    "tarball"
+}
+
+priv fn run_checked(program: str, args: Vec<str>) -> str needs { std.sys.Process } fails { CliError, std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.timeout_ns = 180_000_000_000u64
+    try { std.sys.Process.run(cmd)?.stdout } catch {
+        std.sys.Nonzero { output } => fail CliError.IoFailed { detail: "$program failed: ${output.stderr.trim()}" },
+        _ => ?,
+    }
+}
+
+// Ignore curlrc and disable URL globbing and non-HTTPS redirects, even on mirrors.
+priv fn curl_release(url: str, dest: str) -> str needs { std.sys.Process } fails { CliError, std.sys.IoError } {
+    let args: Vec<str> = ["-q", "-fsSL", "--globoff", "--proto", "=https", "--proto-redir", "=https"]
+    if dest.is_empty() {
+        args.push("-I")
+        args.push("-w")
+        args.push("%{url_effective}")
+        args.push("-o")
+        args.push("/dev/null")
+    } else {
+        args.push("-o")
+        args.push(dest.clone())
+    }
+    args.push("--")
+    args.push(url.clone())
+    run_checked("/usr/bin/curl", args)?
+}
+
+priv fn latest_tag(base: str) -> str needs { std.sys.Fs, std.sys.Process } fails { CliError, std.sys.IoError } {
+    let tag = if base.starts_with("file://") {
+        let path = std.path.join(base[7..base.len()].clone(), "latest")
+        try { std.sys.Fs.read_text(path)?.trim() } catch {
+            std.Malformed { .. } => fail CliError.BundleInvalid { detail: "invalid latest tag" },
+            _ => ?,
+        }
+    } else {
+        let url = curl_release("$base/latest", "")?
+        let prefix = "$base/tag/"
+        if !url.starts_with(prefix) { fail CliError.BundleInvalid { detail: "unexpected latest release redirect" } }
+        url[prefix.len()..url.len()].clone()
+    }
+    if !valid_tag(tag) { fail CliError.BundleInvalid { detail: "invalid latest release tag" } }
+    tag
+}
+
+priv fn plan_update(opts: UpdateOptions, self_path: str) -> UpdatePlan
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process } fails { CliError, std.sys.IoError } {
+    let platform = update_platform()?
+    let dir = update_dir(opts.dir, self_path)?
+    let mode = if opts.mode.is_empty() { detect_mode(dir)? } else { opts.mode.clone() }
+    let suffix = if mode == "tarball" { "tar.gz" } else { "bin" }
+    let tag = if opts.tag.is_empty() { latest_tag(opts.base)? } else { opts.tag.clone() }
+    let target = tag[1..tag.len()].clone()
+    let asset = "bloodtools-$tag-$platform.$suffix"
+    UpdatePlan { current: VERSION, target: target.clone(), up_to_date: target == VERSION, platform, mode, dir, asset }
+}
+
+priv fn run_update_cmd(args: Vec<str>, self_path: str) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let opts = try { parse_update(args)? } catch {
+        e => {
+            std.sys.Stdio.eprintln("bloodtools update: ${e.describe()}")
+            return 2u8
+        },
+    }
+    try {
+        let plan = plan_update(opts, self_path)?
+        let apply = !opts.check && (!plan.up_to_date || opts.force || !opts.pin.is_empty())
+        if apply { install_update(opts, plan)? }
+        if opts.json {
+            write_stdout("${std.json.encode(plan)}\n")
+        } else {
+            let status = if apply { "installed" } else if plan.up_to_date { "up to date" } else { "available" }
+            write_stdout("bloodtools ${plan.current} -> ${plan.target} ($status)  ${plan.asset}  ${plan.dir}\n")
+        }
+        0u8
+    } catch {
+        std.sys.IoError { path, kind } => {
+            std.sys.Stdio.eprintln("bloodtools update: $path: ${kind.message()}")
+            1u8
+        },
+        e => {
+            std.sys.Stdio.eprintln("bloodtools update: ${e.describe()}")
+            1u8
+        },
+    }
+}
