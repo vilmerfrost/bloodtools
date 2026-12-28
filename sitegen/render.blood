@@ -57,7 +57,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     let install_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
     let single_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     h.push_str("<main id=\"main\">\n<section class=\"hero-band\" id=\"top\">\n<div class=\"wrap hero-grid\">\n<div>\n")
-    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.25 · Nine Standalone Tools · v0.1.0 Prebuilt</span></div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.25 · Nine Standalone Tools · v0.2.0 Prebuilt</span></div>\n")
     h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
     h.push_str("<p class=\"hero-sub\">Nine tiny standalone apps written in Blood. Prebuilt for macOS arm64 &amp; Linux x86_64 with zero compiler needed — built to replace sluggish scripts, heavy browsers, and bloated test runners for <span class=\"hi\">humans and AI coding agents</span>.</p>\n")
     h.push_str("<div class=\"install-line\">\n")

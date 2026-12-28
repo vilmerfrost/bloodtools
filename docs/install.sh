@@ -2,7 +2,7 @@
 set -eu
 
 REPO="vilmerfrost/bloodtools"
-DEFAULT_VERSION="v0.1.0"
+DEFAULT_VERSION="v0.2.0"
 ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh"
 
 PREFIX="${PREFIX:-$HOME/.local/bin}"
@@ -23,7 +23,7 @@ Usage:
 Options:
   --single-file       Install the 1-file BLDTLS01 bundle + symlinks for all 9 tools
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
-  --version TAG       Release tag to install (default: v0.1.0)
+  --version TAG       Release tag to install (default: v0.2.0)
   --tool NAME         Install only a specific tool (may be repeated)
   --from-source       Build from source using the local Blood 0.0.25+ toolchain
   -h, --help          Show this help message
