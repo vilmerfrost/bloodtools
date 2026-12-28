@@ -3,7 +3,7 @@
 > **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
 > Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>`, `blood map --sig` (signatures), and `blood map --hotspots` (oversized/complex functions) from inside a Blood package. Never guess Rust, Zig, or Go syntax.
 
-This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. `v0.5.0` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit`, `bcode`, `bsap`, `blint`, `bguard` and `bcloud` are `v2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `265/265` torture checks. `bpython` stays optional.
+This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. `v0.5.0` includes 16 Pure-Blood CLIs (the hub plus 15 commands) and 2 shared libraries across 18 public repositories. `bgit` and `bsap` use the `v2.0.1` tags and report `2.0.0`. `bcode`, `blint`, `bguard` and `bcloud` use `v2.0.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `265/265` torture checks. `bpython` stays optional.
 
 ---
 

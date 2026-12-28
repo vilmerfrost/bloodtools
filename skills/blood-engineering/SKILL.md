@@ -103,9 +103,9 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 
 ### 5. Dogfooding Loop — `v0.5.0` · 16 CLIs + 2 shared libraries · `265/265` torture checks
 Actively use the installed native `bloodtools` binaries while developing Blood & polyglot repos:
-- **`bgit` v2.0.0** (48/48 tests · 14/14 torture) — Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. Try `bgit --json log -n 5`.
+- **`bgit` v2.0.1** (reports `2.0.0`) (48/48 tests · 14/14 torture) — Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. Try `bgit --json log -n 5`.
 - **`bcode` v2.0.0** (71/71 tests · 20/20 torture) — Read, search, glob, outline and pack source files. One native MCP server also exposes bgit operations. Try `bcode outline README.md --json`.
-- **`bsap` v2.0.0** (14/14 tests · 15/15 torture) — Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. Try `bsap list . --json`.
+- **`bsap` v2.0.1** (reports `2.0.0`) (14/14 tests · 15/15 torture) — Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. Try `bsap list . --json`.
 - **`blint` v2.0.0** (18/18 tests · 19/19 torture) — Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. Try `blint review --base main --format sarif`.
 - **`bguard` v2.0.0** (25/25 tests · 17/17 torture) — Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. Try `bguard explain --cmd 'git status' --json`.
 - **`bcloud` v2.0.0** (63/63 tests · 11/11 torture) — Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. Try `bcloud bicep audit .`.

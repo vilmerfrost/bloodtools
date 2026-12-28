@@ -9,13 +9,13 @@
 
 ### New in `v0.5.0` · 265/265 torture checks
 
-Six new `v2.0.0` CLIs add 96 torture checks. All six run without Python.
+Six new CLIs add 96 torture checks. All six run without Python. We built `bgit` and `bsap` from their `v2.0.1` tags. Both still report `2.0.0`, the version of the other four tools.
 
 | CLI | What it does | Benchmark | Tests · torture |
 |---|---|---|---|
-| [`bgit`](https://github.com/vilmerfrost/bgit/tree/d68aa35) | Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. | 0.1 ms log · 0.2 ms merge-tree | 48/48 · 14/14 |
+| [`bgit`](https://github.com/vilmerfrost/bgit/tree/4ad9658) | Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. | 0.1 ms log · 0.2 ms merge-tree | 48/48 · 14/14 |
 | [`bcode`](https://github.com/vilmerfrost/bcode/tree/611570e) | Read, search, glob, outline and pack source files. One native MCP server also exposes bgit operations. | 1.88 ms read · 1,938 B tools/list | 71/71 · 20/20 |
-| [`bsap`](https://github.com/vilmerfrost/bsap/tree/3ba990c) | Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. | 6.2–14 ms warm claim · 99.5% disk saved | 14/14 · 15/15 |
+| [`bsap`](https://github.com/vilmerfrost/bsap/tree/d79850b) | Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. | 6.2–14 ms warm claim · 99.5% disk saved | 14/14 · 15/15 |
 | [`blint`](https://github.com/vilmerfrost/blint/tree/b75e38c) | Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. | 3–8 ms review | 18/18 · 19/19 |
 | [`bguard`](https://github.com/vilmerfrost/bguard/tree/3d9d3b0) | Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. | 47 µs streaming · 210k events/s on Linux | 25/25 · 17/17 |
 | [`bcloud`](https://github.com/vilmerfrost/bcloud/tree/1156ef3) | Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. | 520 probes · 0 bytes leaked | 63/63 · 11/11 |

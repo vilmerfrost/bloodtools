@@ -261,7 +261,7 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "context", category_label: "Code & Context",
         summary: "Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension.",
         stat_primary: "0.1 ms log · 0.2 ms merge-tree",
-        stat_secondary: "v2.0.0 · 48/48 tests · 14/14 torture",
+        stat_secondary: "tag v2.0.1 · 48/48 tests · 14/14 torture",
         cli: "bgit --json log -n 5",
         repo_url: "https://github.com/vilmerfrost/bgit",
     })
@@ -279,7 +279,7 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "remote", category_label: "Remote & Fleet",
         summary: "Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap.",
         stat_primary: "6.2–14 ms warm claim · 99.5% disk saved",
-        stat_secondary: "v2.0.0 · 14/14 tests · 15/15 torture",
+        stat_secondary: "tag v2.0.1 · 14/14 tests · 15/15 torture",
         cli: "bsap list . --json",
         repo_url: "https://github.com/vilmerfrost/bsap",
     })
