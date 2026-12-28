@@ -101,17 +101,19 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
 - **Self-contained HTML reports (`< 950 KB`):** Embed compressed WebP data URIs inline rather than relative local image paths (sandboxed viewers enforce a `1 MB` ceiling and block relative file paths), and set `flex-shrink: 0` on zoomed/lightbox images so high-DPI screenshots never squash.
 
-### 5. Dogfooding Loop — `v0.5.3` · 16 CLIs + 2 shared libraries · `272/272` torture checks
+### 5. Dogfooding Loop — `v0.5.4` · 16 CLIs + 2 shared libraries · `277/277` torture checks
+
+In `v0.5.4`, `bguard 2.2.0` routes Claude PreToolUse events with `bguard dispatch --provider claude`. Only a matching `[[escalate]]` rule starts the fallback hook. Cold fast-path medians were 1.34 ms on Mac and 0.77 ms on Linux.
 
 `bguard` accepts `$?` and `${?}` only in arguments. `bssh` adds Paste to the first mobile keybar and `--background` to macOS service installs. `bcomp` redacts tokens even in short, non-verbatim output. `blint review --diff -` reads stdin. `btest --version` prints the release and stage. Subcommand help exits 0 in `bguard`, `blint` and `btest`.
 
-Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 2.1.0` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.3.0` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
+Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 2.2.0` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.3.0` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
 Actively use the installed native `bloodtools` binaries while developing Blood & polyglot repos:
 - **`bgit` v2.0.1** (reports `2.0.0`) (48/48 tests · 14/14 torture) — Read Git history and merge trees in memory without spawning Git. Use the same engine as a library, CLI or .bext extension. Try `bgit --json log -n 5`.
 - **`bcode` v2.0.0** (71/71 tests · 20/20 torture) — Read, search, glob, outline and pack source files. One native MCP server also exposes bgit operations. Try `bcode outline README.md --json`.
 - **`bsap` v2.0.1** (reports `2.0.0`) (14/14 tests · 15/15 torture) — Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. Try `bsap list . --json`.
 - **`blint` v2.0.0** (18/18 tests · 19/19 torture) — Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. Try `blint review --base main --format sarif`.
-- **`bguard` v2.1.0** (36/36 tests · 23/23 torture) — Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. Try `bguard explain --cmd 'git status' --json`.
+- **`bguard` v2.2.0** (41/41 tests · 28/28 torture) — Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. Try `bguard explain --cmd 'git status' --json`.
 - **`bcloud` v2.0.0** (63/63 tests · 11/11 torture) — Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. Try `bcloud bicep audit .`.
 - **Shared libraries** — `bsafe` v0.1.0 provides the `.Fs`-only secret fence, pinned reader and redactor. `bcow` v0.1.0 provides APFS and Linux copy-on-write cloning through a 38-line C11 shim. Both are source dependencies.
 - **`bbrain`** (`19/19` torture) — `< 5 ms` offline symbol & commit radar with `< 50 ms` git-watermark refresh (`--full`), capped top-level `"warnings"` (+ `warnings_omitted`), `--workspace-config`, `REMOVED` detection, and native `~/` expansion:
@@ -189,7 +191,7 @@ broute watch --live
   ```
   Pin a release download with `install.sh --sha256 HEX` (or `BLOODTOOLS_SHA256`). A pin disables source builds.
   Run `bloodtools update --check --json` before `bloodtools update`. The updater always checks `SHA256SUMS` and also requires a match for any `--sha256 HEX` pin.
-  The `v0.5.3` hub includes `bloodtools sync --pin bloodtools-pin.json --check --json`. Add `--host NAME` or `--all` to check remotes, then omit `--check` to apply the verified pin. See the [pin format](../../README.md#sync-a-pinned-release-across-hosts).
+  The `v0.5.4` hub includes `bloodtools sync --pin bloodtools-pin.json --check --json`. Add `--host NAME` or `--all` to check remotes, then omit `--check` to apply the verified pin. See the [pin format](../../README.md#sync-a-pinned-release-across-hosts).
 
 ### 6. Extra Blood `0.0.25` Habits That Save Hours
 - **Linear resources (`linear struct`):** Always pass `move x` explicitly and consume/close on every branch (e.g. sockets, `PgConn`, file descriptors).

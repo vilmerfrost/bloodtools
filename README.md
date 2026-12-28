@@ -5,9 +5,21 @@
 
 **Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood `0.0.25`)* · **Docs & Tool Directory:** **[bloodtools.bloodpkgs.org/docs/](https://bloodtools.bloodpkgs.org/docs/)** · **When to Build in Blood:** [BLOOD_FIRST.md](BLOOD_FIRST.md) · **Field Guide:** [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) · **Agent Skill:** [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md)
 
-**bloodtools v0.5.3** brings together **16 Pure-Blood CLIs and 2 shared libraries** across 18 public repositories. The [Blood](https://blood-lang.org) 0.0.25 hub dispatches 15 standalone commands for development, testing and operations. `bpython` remains optional.
+**bloodtools v0.5.4** brings together **16 Pure-Blood CLIs and 2 shared libraries** across 18 public repositories. The [Blood](https://blood-lang.org) 0.0.25 hub dispatches 15 standalone commands for development, testing and operations. `bpython` remains optional.
 
-### New in `v0.5.3`
+### New in `v0.5.4`
+
+`bguard 2.2.0` adds `bguard dispatch --provider claude` for PreToolUse events. The firewall runs first. An allowed call returns `{}` unless a TOML `[[escalate]]` rule matches. Only the first match starts the trusted fallback. The [cold fast path](https://github.com/vilmerfrost/bguard/tree/a233ae5) took a median of **1.34 ms on Mac** and **0.77 ms on Linux** across 50 runs per platform.
+
+```sh
+bguard dispatch --provider claude --policy-dir DIR --escalate-cmd PATH --escalate-arg ARG
+```
+
+Use `--policy FILE` for a single policy. Match tools, paths, commands, substrings, files, directories or environment variables. Check a routing decision with `bguard explain --tool` or add `expect = "escalate"` to a `bguard test-policy` case. Neither command starts the fallback.
+
+The hub now passes stdin directly to the tool. A piped event reaches the same command through `bloodtools bguard dispatch` and the single-file bundle's `bguard` link. Packaging checks that a piped `git status` event returns `{}`.
+
+### Other suite features
 
 - `bguard` accepts `$?` and `${?}` in arguments such as `echo "EXIT=$?"`. It still rejects them as command names and blocks ordinary variable expansion.
 - `bssh` puts **Paste** on the first mobile keybar. It uses the Clipboard API over HTTPS and a paste prompt over HTTP. On macOS, `bssh service install --os macos --background` sets the launchd session type to `Background` so remote users can answer sudo prompts in the terminal.
@@ -15,18 +27,16 @@
 - `git diff | blint review --diff -` reads a patch from stdin.
 - `btest --version` and `-V` print `btest 0.5.3 (Stage 7B)`. Subcommand `--help` and `-h` exit 0 in `btest`, `blint` and `bguard`.
 
-### Other suite features
-
 - `bloodtools sync --pin FILE` verifies the SHA-256 pin, bootstraps missing hubs and upgrades `bssh` in place. Use `--check --json` to preview a rollout. Run `bloodtools update` for a local upgrade.
-- `bguard 2.1.0` runs `bguard hook --provider claude --policy-dir DIR` directly. Match tools and paths, check files and environment variables without spawning a process, and read `deny_code` on a denial.
+- `bguard 2.2.0` runs `bguard hook --provider claude --policy-dir DIR` directly. Match tools and paths, check files and environment variables without spawning a process, and read `deny_code` on a denial.
 - `broute 1.3.0` collects usage with `broute quota --live` or `broute watch --live`. Picks read a schema 1 snapshot with reset times and shared account pools. The warm benchmark took 453 µs and returned 682 B of JSON, 86% smaller.
 - `btest` detects `.venv` or uses `--python PATH`. In `auto`, stock pytest confirms failing files when available. The simulator supports pgvector, roles, settings and row-level security (RLS). Native `psycopg` can also connect over TCP.
 
 Try `bguard hook --help`, `blint review --help` or `btest pytest --help` for command-specific usage.
 
-### Suite coverage · 272/272 torture checks
+### Suite coverage · 277/277 torture checks
 
-These six CLIs cover 102 torture checks. All six run without Python. `bgit` and `bsap` use `v2.0.1` and report `2.0.0`. `bguard` reports `2.1.0`. The other three report `2.0.0`.
+These six CLIs cover 107 torture checks. All six run without Python. `bgit` and `bsap` use `v2.0.1` and report `2.0.0`. `bguard` reports `2.2.0`. The other three report `2.0.0`.
 
 | CLI | What it does | Benchmark | Tests · torture |
 |---|---|---|---|
@@ -34,7 +44,7 @@ These six CLIs cover 102 torture checks. All six run without Python. `bgit` and 
 | [`bcode`](https://github.com/vilmerfrost/bcode/tree/611570e) | Read, search, glob, outline and pack source files. One native MCP server also exposes bgit operations. | 1.88 ms read · 1,938 B tools/list | 71/71 · 20/20 |
 | [`bsap`](https://github.com/vilmerfrost/bsap/tree/d79850b) | Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. | 5.5 ms warm claim · 99.5% disk saved | 14/14 · 15/15 |
 | [`blint`](https://github.com/vilmerfrost/blint/tree/9c4848d) | Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. | 3–8 ms review | 18/18 · 19/19 |
-| [`bguard`](https://github.com/vilmerfrost/bguard/tree/604e614) | Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. | 28 µs streaming · 1.45 ms cold on Mac | 36/36 · 23/23 |
+| [`bguard`](https://github.com/vilmerfrost/bguard/tree/a233ae5) | Check PreToolUse events across seven providers. The firewall parses shell syntax trees and fails closed on unsupported commands. | Cold dispatch · 1.34 ms Mac · 0.77 ms Linux | 41/41 · 28/28 |
 | [`bcloud`](https://github.com/vilmerfrost/bcloud/tree/1156ef3) | Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. | 520 probes · 0 bytes leaked | 63/63 · 11/11 |
 
 ### Shared Libraries
@@ -55,7 +65,7 @@ These `v0.1.0` Pure-Blood packages are source dependencies. Neither adds a comma
 - **`bsynth` (`13/13` torture):** Whole-file default `pr-check`, opt-in `--changed-lines-only`, and audited non-CRITICAL `# bsynth-ok: <reason>` suppressions.
 - **`bssh 1.1` (`32/32` torture):** `0.49 ms` PTY resume, `known_hosts` TOFU, `offload --back` (`O_NOFOLLOW`), `cp`, `mirror`, `upgrade @all`, non-TTY `stdin` EOF, `--policy <toml>` (`exit 77`), outbound phone relay / Face ID Passkey, and zero-bloat Red & Black Web/PWA UI.
 - **`bview` (`37/37` torture):** Self-healing `suggested_refs` + `auth_redirected`, zero-image clean `--baseline --diff-only` + `<= 60 KB` cropped WebP diff, and slim `5.9 KB` MCP `tools/list`.
-- **`bloodtools` CLI (`v0.5.3`)** inventories all 16 CLIs plus optional `bpython` in one process. Warm runs target `< 5 ms`.
+- **`bloodtools` CLI (`v0.5.4`)** inventories all 16 CLIs plus optional `bpython` in one process. Warm runs target `< 5 ms`.
 
 Run `bloodtools versions --json` for one inventory of the running hub, 15 companion tools and optional `bpython` (omit `--json` for text). Warm runs reuse hashes and versions from `$XDG_CACHE_HOME/bloodtools/versions-cache.json` (default `~/.cache/bloodtools/versions-cache.json`) validated by resolved path, file identity, size and nanosecond timestamps. Pass `--no-cache` to rehash every binary.
 
@@ -141,7 +151,7 @@ curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source
 
 ```sh
 # Use the trusted digest for this platform and archive
-sh install.sh --version v0.5.3 --sha256 "$ARCHIVE_SHA256"
+sh install.sh --version v0.5.4 --sha256 "$ARCHIVE_SHA256"
 
 # Build the optional runtime alongside the selected tools
 sh install.sh --from-source --with-bpython --prefix "$HOME/.local/bin"
@@ -173,7 +183,7 @@ System curl handles HTTPS. Blood verifies the exact asset against `SHA256SUMS` a
 
 ### Sync a pinned release across hosts
 
-The `v0.5.3` hub includes `bloodtools sync`. Run `bloodtools sync --help` for options. It needs no Python. Run it from a separate controller if the pinned release predates this command. Pass `--dir DIR` to target the installed suite.
+The `v0.5.4` hub includes `bloodtools sync`. Run `bloodtools sync --help` for options. It needs no Python. Run it from a separate controller if the pinned release predates this command. Pass `--dir DIR` to target the installed suite.
 
 ```sh
 bloodtools sync --pin bloodtools-pin.json --check --json
@@ -185,7 +195,7 @@ Replace each placeholder with the trusted 64-digit SHA-256 for that release asse
 
 ```json
 {
-  "version": "v0.5.3",
+  "version": "v0.5.4",
   "darwin_arm64_tar_sha256": "<archive digest>",
   "darwin_arm64_bin_sha256": "<bundle digest>",
   "linux_x86_64_tar_sha256": "<archive digest>",
@@ -198,7 +208,7 @@ By default, sync checks only the local hub and its 15 executable companions. A m
 
 Add remotes with repeated `--host NAME` or `--hosts build-a,build-b`. Use `--all` for the pin's host list, falling back to `bssh hosts --json` when the list is empty or absent. Use `--remote-only` to skip local installation and `--bssh-bin PATH` to select the client. Check the host list before applying a pin.
 
-Sync validates the selected digests before installation. It runs the native updater locally and on remotes with a hub at least as new as 0.5.1. Older or missing hubs use the separately pinned `v0.5.3` installer. For offline bootstrap, put that exact `install.sh` at the mirror root. Remote installs check the version and run `bloodtools doctor`. A changed bssh triggers a PID-preserving daemon upgrade with the target's binary. A stopped daemon produces a warning.
+Sync validates the selected digests before installation. It runs the native updater locally and on remotes with a hub at least as new as 0.5.1. Older or missing hubs use the separately pinned `v0.5.4` installer. For offline bootstrap, put that exact `install.sh` at the mirror root. Remote installs check the version and run `bloodtools doctor`. A changed bssh triggers a PID-preserving daemon upgrade with the target's binary. A stopped daemon produces a warning.
 
 `--check` only compares installations, even with `--force`. JSON includes `pin_version`, `check_only`, `all_ok` and each host's platform, status, version, elapsed milliseconds and error. Exit 0 means every host is `up_to_date` or `updated`. Exit 1 means drift in check mode or a host error. Exit 2 means invalid arguments or pin data.
 

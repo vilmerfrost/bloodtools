@@ -5,7 +5,7 @@ pub fn usage_text() -> str {
     for t in all_known_tools() {
         help = "${help}  ${pad_right(t.name, 12)} ${t.summary}\n"
     }
-    "${help}\nShared libraries (source only): bsafe, bcow\n"
+    "${help}\nHook routing: bloodtools bguard dispatch --help\nShared libraries (source only): bsafe, bcow\n"
 }
 
 priv fn take_flag_value(args: Vec<str>, idx: u64, flag: str) -> str fails { CliError } {

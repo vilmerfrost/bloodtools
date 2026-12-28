@@ -1,6 +1,6 @@
 namespace bloodtools
 
-pub const VERSION: str = "0.5.3"
+pub const VERSION: str = "0.5.4"
 pub const BUNDLE_MAGIC: str = "BLDTLS01"
 pub const TRAILER_LEN: u64 = 16u64
 
@@ -45,7 +45,7 @@ pub fn suite_tools() -> Vec<ToolSpec> {
     out.push(ToolSpec { name: "bcode", summary: "Read, search, glob, outline and pack code over CLI or MCP", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bsap", summary: "Copy-on-write Git worktrees and warm pools", optional: false, has_mcp: false })
     out.push(ToolSpec { name: "blint", summary: "Review changes and emit multi-language SARIF reports", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "bguard", summary: "Run provider hooks directly and check PreToolUse policy", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "bguard", summary: "Check PreToolUse policy and route Claude hooks with dispatch", optional: false, has_mcp: false })
     out.push(ToolSpec { name: "bcloud", summary: "Inspect PostgreSQL, Docker, Bicep and environment files", optional: false, has_mcp: true })
     out
 }

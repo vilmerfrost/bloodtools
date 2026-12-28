@@ -386,7 +386,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
             "bcode" => ("--repo DIR, --ref REV, --max-tokens N, mcp", "Use --json for structured results or bcode mcp for stdio."),
             "bsap" => ("pool warm, pool claim, --branch NAME, --allow-fallback", "Use --json to inspect worktrees and pool status."),
             "blint" => ("--base REF, --diff PATCH or - for stdin, --config FILE", "Choose --format text, json or sarif."),
-            "bguard" => ("hook --policy-dir DIR, check --stream, --provider NAME, --policy FILE", "Safe events pass through as {}. Use explain --json to inspect a decision."),
+            "bguard" => ("--policy FILE, --policy-dir DIR, --escalate-cmd PATH, --escalate-arg ARG (repeatable)", "Unmatched allows return {}. Inspect rules with bguard explain --tool NAME or use expect = \"escalate\" in bguard test-policy cases."),
             "bcloud" => ("pg schema, docker ps, env-audit FILE, bicep audit, mcp", "Exit 0 on success, 1 for findings or errors, 2 for usage."),
             _ => ("--no-cache, doctor, list, pack, verify, unpack, mcp-config all", "Versions returns 17 rows including optional bpython. Use doctor to test execution."),
         }

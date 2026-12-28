@@ -154,23 +154,22 @@ pub fn exec_tool(
             return 127u8
         },
     }
-    let cmd = std.sys.Command {
-        program: bin_path,
-        args: tool_args.clone(),
-        cwd: "",
-        stdout: .Inherit,
-        stderr: .Inherit,
-        timeout_ns: 0u64,
-    }
-    let out = try {
-        std.sys.Process.run_status(cmd)?
+    // Hooks and streaming commands must receive the caller's original stdin.
+    let cmd = std.sys.command(bin_path)
+    cmd.args = tool_args.clone()
+    let status = try {
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: .Inherit, stdout: .Inherit, stderr: .Inherit,
+            own_group: false, reset_sigpipe: true,
+        })?
+        std.sys.IoChild.wait(move child)?
     } catch {
         e => {
             std.sys.Stdio.eprintln("bloodtools error: failed to launch '${tool_name}': ${e.kind.message()}")
             return 126u8
         },
     }
-    match out.status {
+    match status {
         .Code { code } => code,
         .Signal { number } => 128u8 + number,
         .Unknown => 1u8,

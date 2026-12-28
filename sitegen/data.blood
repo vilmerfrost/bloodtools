@@ -162,7 +162,7 @@ pub fn all_races() -> Vec<RaceScenario> {
         stock_display: "15.93 ms",
         stock_name: "Minimal python3 hook",
         delta_badge: "569× faster",
-        memory_note: "23/23 torture checks · 188/188 hostile inputs denied",
+        memory_note: "28/28 torture checks · 188/188 hostile inputs denied",
         blood_anim_ms: 1u64,
         stock_anim_ms: 16u64,
         blood_bar_pct: 100u64,
@@ -325,10 +325,10 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
     out.push(ToolCard {
         index: "14", slug: "bguard", name: "bguard",
         category: "hunting", category_label: "Bug Hunting",
-        summary: "Use bguard hook --help for policy options. The shell parser accepts $$? and $${?} in arguments only. Ordinary variable expansion stays blocked.",
-        stat_primary: "28 µs streaming · 1.45 ms cold on Mac",
-        stat_secondary: "v2.1.0 · 36/36 tests · 23/23 torture",
-        cli: "bguard hook --provider claude --policy-dir DIR",
+        summary: "bguard dispatch checks Claude PreToolUse events. Only a matching [[escalate]] rule starts the fallback. For direct checks, see bguard hook --help.",
+        stat_primary: "Cold median · 1.34 ms Mac · 0.77 ms Linux",
+        stat_secondary: "v2.2.0 · 41/41 tests · 28/28 torture",
+        cli: "bguard dispatch --provider claude --policy-dir DIR --escalate-cmd PATH",
         repo_url: "https://github.com/vilmerfrost/bguard",
     })
     out.push(ToolCard {
@@ -345,7 +345,7 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "context", category_label: "Code & Context",
         summary: "Use bloodtools update locally or bloodtools sync --pin FILE across hosts. Check SHA-256 pins, bootstrap missing hubs and upgrade bssh in place.",
         stat_primary: "< 5 ms warm inventory",
-        stat_secondary: "v0.5.3 · 16 CLIs · 2 shared libraries",
+        stat_secondary: "v0.5.4 · 16 CLIs · 2 shared libraries",
         cli: "bloodtools versions --json",
         repo_url: "https://github.com/vilmerfrost/bloodtools",
     })
