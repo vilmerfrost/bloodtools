@@ -57,7 +57,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     let install_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
     let single_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     h.push_str("<main id=\"main\">\n<section class=\"hero-band\" id=\"top\">\n<div class=\"wrap hero-grid\">\n<div>\n")
-    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.26 · 16 CLIs · v0.5.5 · 285/285 torture checks</span></div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.26 · 16 CLIs · v0.5.6 · 291/291 torture checks</span></div>\n")
     h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
     h.push_str("<p class=\"hero-sub\">Search code, prepare worktrees, run tests and review changes with <span class=\"hi\">16 Pure-Blood CLIs</span>. One install for macOS arm64 or Linux x86_64.</p>\n")
     h.push_str("<div class=\"install-line\">\n")

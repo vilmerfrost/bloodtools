@@ -1,6 +1,8 @@
 # Blood 0.0.26 upgrade playbook
 
-The bloodtools v0.5.5 upgrade covered 16 CLIs and two shared libraries in 18 repositories. The suite passed 285/285 torture checks and btest caught 50/50 mutations. bguard v2.2.1 accounts for 36 of those checks and passed 49/49 unit tests.
+The bloodtools v0.5.6 upgrade covered 16 CLIs and two shared libraries in 18 repositories. The suite passed 291/291 torture checks and btest caught 50/50 mutations. bguard v2.2.2 accounts for 42 of those checks and passed 60/60 unit tests.
+
+Repeat `--policy-dir` to load trusted global rules first and repository rules second. An `action = "allow"` rule can pair `match_exec` with `allow_secret_globs` to pass a specific key path to one script. Readers, shells and catch-all patterns cannot get this exception. `bsafe.fence` still protects other uses. Dangling links, symlinks to unmatched targets and hardlinked files stay blocked.
 
 ## Start with the installed compiler
 

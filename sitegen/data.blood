@@ -162,7 +162,7 @@ pub fn all_races() -> Vec<RaceScenario> {
         stock_display: "15.93 ms",
         stock_name: "Minimal python3 hook",
         delta_badge: "569× faster",
-        memory_note: "36/36 torture checks · 188/188 hostile inputs denied",
+        memory_note: "42/42 torture checks · 188/188 hostile inputs denied",
         blood_anim_ms: 1u64,
         stock_anim_ms: 16u64,
         blood_bar_pct: 100u64,
@@ -325,9 +325,9 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
     out.push(ToolCard {
         index: "14", slug: "bguard", name: "bguard",
         category: "hunting", category_label: "Bug Hunting",
-        summary: "bguard dispatch checks local scripts, home paths and read-only gh api calls. Only matching [[escalate]] rules start a fallback. See bguard hook --help.",
-        stat_primary: "Cold median · 1.659 ms Mac · 0.900 ms Linux",
-        stat_secondary: "v2.2.1 · 49/49 tests · 36/36 torture",
+        summary: "Repeat --policy-dir to layer global and project rules. Pair match_exec with allow_secret_globs for a trusted script. bguard dispatch supports read-only gh api calls. Only matching [[escalate]] rules start a fallback. See bguard hook --help.",
+        stat_primary: "Cold median · 1.472 ms Mac · 0.769 ms Linux",
+        stat_secondary: "v2.2.2 · 60/60 tests · 42/42 torture",
         cli: "bguard dispatch --provider claude --policy-dir DIR --escalate-cmd PATH",
         repo_url: "https://github.com/vilmerfrost/bguard",
     })
@@ -343,9 +343,9 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
     out.push(ToolCard {
         index: "16", slug: "bloodtools", name: "bloodtools",
         category: "context", category_label: "Code & Context",
-        summary: "Use bloodtools update locally or bloodtools sync --pin FILE across hosts. Blood 0.0.26 builds passed 285/285 torture checks and 50/50 btest mutation checks.",
+        summary: "Use bloodtools update locally or bloodtools sync --pin FILE across hosts. Blood 0.0.26 builds passed 291/291 torture checks and 50/50 btest mutation checks.",
         stat_primary: "< 5 ms warm inventory",
-        stat_secondary: "v0.5.5 · 16 CLIs · 2 shared libraries",
+        stat_secondary: "v0.5.6 · 16 CLIs · 2 shared libraries",
         cli: "bloodtools versions --json",
         repo_url: "https://github.com/vilmerfrost/bloodtools",
     })
