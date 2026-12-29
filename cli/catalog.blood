@@ -1,6 +1,6 @@
 namespace bloodtools
 
-pub const VERSION: str = "0.6.5"
+pub const VERSION: str = "0.6.6"
 pub const BUNDLE_MAGIC: str = "BLDTLS01"
 pub const TRAILER_LEN: u64 = 16u64
 

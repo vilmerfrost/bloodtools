@@ -24,7 +24,7 @@ bloodtools stats shows how many calls Blood answered and the top three fallback 
   --tools CSV        names to link (default git,pytest,rg,jq,grep,python3)
 
 Blood answers only what it can answer exactly like the real tool. The rest runs the real tool:
-  git     bgit 2.5.2: init, rev-parse and noninteractive add (also with -C DIR).
+  git     bgit 2.5.3: init, rev-parse and noninteractive add (also with -C DIR).
           Git handles fresh init when it may print default branch advice.
           A refused add stays refused, even with -f. Git handles overrides and interactive staging.
           One -C DIR and --no-optional-locks work in either order. At a checkout root, try
