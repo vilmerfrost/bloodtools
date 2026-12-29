@@ -317,7 +317,7 @@ test "guide covers all commands without lookup and list explains the source libr
     let text = render_guide(false)
     let card = std.json.decode<Guide>(render_guide(true))?
     assert card.libraries.contains("btelemetry") && BREAKDOWN.contains("btelemetry")
-    assert card.tools.len() == 18 && text.lines().len() == 19
+    assert card.tools.len() == 18 && text.lines().len() == 19 && text.len() / 4 < 450 && text.contains("bloodtools shims enable")
     for tool in all_known_tools() {
         assert text.contains("${tool.name} ")
         let found = false
@@ -354,7 +354,7 @@ test "doctor probes bguard version and reports pin mismatch" {
 
 test "invalid hub flags exit two before performing work" {
     provide { std.sys.Host } {
-        for cmd in ["list", "guide", "stats", "versions", "doctor", "version", "help", "pack", "unpack", "verify", "install-links", "sync", "update", "mcp-config"] {
+        for cmd in ["list", "guide", "stats", "shims", "versions", "doctor", "version", "help", "pack", "unpack", "verify", "install-links", "sync", "update", "mcp-config"] {
             assert run_cli("bloodtools", [cmd.clone(), "--bogus-unknown-flag-xyz"], "") == 2
             assert run_cli("bloodtools", [cmd.clone(), "--help"], "") == 0
         }

@@ -37,7 +37,7 @@ priv fn render_guide(json: bool) -> str {
             Tip { instead_of: "raw shell", command: "bsandbox run --no-net -- /usr/bin/true" },
             Tip { instead_of: "python3 (optional)", command: "bpython -c 'print(42)'" },
         ],
-        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for local usage.",
+        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for local usage and bloodtools shims enable to let git, pytest and rg try Blood first.",
     }
     if json { return "${std.json.encode(card)}\n" }
     let out = ""

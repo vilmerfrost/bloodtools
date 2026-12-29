@@ -113,6 +113,37 @@ Project basenames can identify sensitive work. Set `BLOODTOOLS_TELEMETRY=0` or `
 
 **`--reset` removes the entire selected file and its `.1` backup.** It rejects filters. When resetting the active log, the reset call starts the new log. Use `BLOODTOOLS_TELEMETRY=0 bloodtools stats --reset` to leave it empty.
 
+### Drop-in shims for `git`, `pytest` and `rg`
+
+On `main`, not in the `v0.6.0` release. The shims let a plain `git`, `pytest` or `rg` call use a Blood tool when the answer is the same, so nobody has to remember new command names.
+
+```sh
+bloodtools shims enable                       # links the names in ~/.local/share/bloodtools/shims, prints the PATH line
+export PATH="$HOME/.local/share/bloodtools/shims:$PATH"
+bloodtools shims status                       # which binary each name reaches (add --json)
+bloodtools shims disable                      # removes only links to bloodtools
+```
+
+Each shim is a symlink to `bloodtools`. There are no wrapper scripts and `enable` edits no shell file. Every call that Blood cannot answer exactly becomes the real binary through `execve`, so streams, signals and the exit status are its own.
+
+| You type | Goes to Blood | Goes to the real tool |
+|---|---|---|
+| `git` | `status`, `status --short` / `--porcelain` with `-b`, `-u*` or `--no-renames`, and `diff --name-only [--cached] [REV [REV]]` | Everything else, including `log`, `rev-parse`, patches and all commands that write |
+| `pytest` | `btest pytest` when `btest` knows every flag. The output is that of `btest` | Flags such as `-k`, `-x`, `--tb` and `--cov`, parametrized node IDs, settings that select tests or change verdicts (`addopts`, `testpaths`, `filterwarnings` and similar), and exit 78 from `btest` |
+| `rg` | A literal pattern in one named file, with `-i -F -l -n -A -B -C` | Regular expressions, directories, stdin, no match, and all other flags |
+
+`git` calls go to `bgit` only at the top of a checkout. Git keeps the call when output is a terminal, for a file added next to one deleted (a possible rename), conflicts, submodules, detached heads, a branch behind its upstream, other languages, and settings that change the output. `bgit` prints its own form of `log`, `show` and `diff` and has no `rev-parse`. `rg` keeps a file whose folder also holds folders or links, because `bcode` would walk them.
+
+- **Off switches:** `BLOODTOOLS_SHIMS_OFF=1` for all shims, or `BGIT_OFF=1`, `BTEST_OFF=1` and `BCODE_OFF=1` for one.
+- **`BLOODTOOLS_SHIM_RG_DIRS=1`** also sends directory searches to `bcode`. **It skips files that `rg` shows:** binary files, files over 2 MiB, hard links and names that look like secrets. It also ignores `.ignore` files. That is why it is off by default.
+- **`BLOODTOOLS_SHIM_GIT_COMMIT=1`** sends `git commit -m` to `bgit`, which runs **no Git hooks**. Off by default.
+- **No loops:** the search for the real binary skips every shim directory and every path that leads back to `bloodtools`. `BLOODTOOLS_SHIM_DEPTH` counts nested calls: from 2 a shim runs the real tool, `/usr/bin` first, and at 8 it stops with exit 126.
+- **Cost:** a passthrough adds one process start, about 1.2 ms on Apple Silicon. `git status` through `bgit` took 4.4 ms, against 5.2 ms for Git.
+- **Downgrades:** run `bloodtools shims disable` before you install `v0.6.0` or older. Those hubs do not know the names `git`, `pytest` and `rg`.
+- **Telemetry:** the shim records nothing. The Blood tool that runs records its own call.
+
+Run `sh cli/shims_e2e.sh` after a build to compare the shims with the real tools in a temporary directory.
+
 ### Hub and existing commands
 
 - **`btest` (`34/34` torture + `50/50` mutate):** `--cache-shared` WAL (`5s` backoff + uncached fallback), `--changed-from <ref>` affected-test selection, `--progress-jsonl` live streaming, and `cache merge` across shards.
@@ -287,6 +318,7 @@ Every install ships the pure-Blood `bloodtools` hub & multi-call CLI:
 bloodtools versions --json       # warm < 5 ms fleet versions & SHA-256 inventory (--no-cache to rehash)
 bloodtools sync --pin bloodtools-pin.json --check --json  # exit 1 on drift
 bloodtools guide                 # command examples for agents, also available as JSON
+bloodtools shims status          # drop-in git, pytest and rg: enable, disable or status
 bloodtools list                  # status table for 17 commands and installed bpython (add --json for scripts)
 bloodtools doctor                # verify PATH, tool health (bpython must import json), blood, chrome/chromium, docker
 bloodtools verify                # verify SHA-256 of every embedded binary in a packed bundle

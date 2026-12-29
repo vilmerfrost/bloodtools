@@ -1,0 +1,100 @@
+namespace bloodtools
+
+// The routes run against the real tools in shims_e2e.sh.
+
+test "git routes only the calls that bgit answers exactly" {
+    for line in ["status", "status --porcelain", "status --porcelain=v1 -b", "status -sb -uall", "status --short --no-renames",
+        "diff --name-only", "diff --staged --name-only HEAD~2 HEAD", "diff --name-only main..topic"] {
+        assert git_plan(line.split(" ")).is_some()
+    }
+    for line in ["", "status -b", "status -uno", "status --ignored", "status --porcelain=v2", "status -z", "status --renames", "status -s -- a", "-C dir status",
+        "log", "log -n 2", "log --oneline", "log --format=%H", "log --graph", "log -S x", "diff", "diff --cached", "diff --stat", "diff --name-only a b c",
+        "diff --name-only a...b", "diff --name-only -- a", "rev-parse HEAD", "commit -m x", "push", "pull", "fetch", "rebase", "merge", "checkout", "worktree", "stash", "config", "add"] {
+        assert git_plan(line.split(" ")).is_none()
+    }
+    assert git_plan(["status", "-s", "-u"]) is .Some(p) && p.argv == ["status", "-uall"]
+    assert git_plan(["diff", "--name-only", "--cached", "HEAD~1"]) is .Some(d) && d.argv == ["changed-files", "--cached", "HEAD~1"]
+    assert commit_fits(["commit", "-m", "x", "--amend"]) && commit_fits(["commit", "--amend", "--no-edit"])
+    for bad in ["commit", "commit -am x", "commit -m", "commit -m x file", "commit --amend", "commit -m x --signoff"] { assert !commit_fits(bad.split(" ")) }
+}
+
+test "git status text, and the states that stay with Git" {
+    assert (long_text("## main\n") ?? "") == "On branch main\nnothing to commit, working tree clean\n"
+    assert (long_text("## main...origin/main\n") ?? "").contains("Your branch is up to date with 'origin/main'.\n\nnothing to commit")
+    assert (long_text("## main...origin/main [ahead 1]\n") ?? "").contains("ahead of 'origin/main' by 1 commit.\n")
+    let mixed = (long_text("## main\nMD a\nA  b\n?? c/\n") ?? "")
+    assert mixed.contains("\tmodified:   a\n\tnew file:   b\n\nChanges not staged") && mixed.contains("git add/rm") && mixed.ends_with("\tc/\n\n")
+    for text in ["", "main\n", "## HEAD (no branch)\n", "## No commits yet on main\n", "## main...o/m [behind 1]\n", "## main...o/m [ahead 1, behind 2]\n",
+        "## main...o/m [gone]\n", "## main\nUU a\n", "## main\nA  a\nD  b\n", "## main\n A a\n", "## main\n M \"a b\"\n", "## main\n T a\n", "## main\n?? a b\n"] {
+        assert long_text(text).is_none()
+    }
+    let plan = GitPlan { form: .Short, argv: [] }
+    assert (short_text("## main\n M a\n", plan) ?? "") == " M a\n" && (short_text("## main\n", plan) ?? "") == ""
+    assert short_text("## main\nA  a\nD  b\n", plan).is_none()
+    plan.renames = false
+    plan.branch = true
+    assert (short_text("## main\nA  a\nD  b\n", plan) ?? "") == "## main\nA  a\nD  b\n"
+    assert (names_text("M\ta\nD\tb\n", true) ?? "") == "a\nb\n" && names_text("A\ta\nD\tb\n", true).is_none() && names_text("T\ta\n", true).is_none()
+}
+
+test "rg routes literal patterns with known flags" {
+    let p = rg_plan(["-inC2", "needle", "-A", "0", "src/a.txt"]) ?? RgPlan {}
+    assert p.pattern == "needle" && p.path == "src/a.txt" && p.ignore_case && p.numbers && p.before == 2 && p.after == 0
+    let g = rg_plan(["--glob=*.txt", "-F", "a(b)"]) ?? RgPlan {}
+    assert g.glob == "*.txt" && g.path.is_empty() && escaped(g.pattern) == "a\\(b\\)"
+    for line in ["", "a.b", "needle a b", "--type py needle", "--json needle", "-P needle", "--replace x needle", "-g !x needle", "-g a -g b needle", "-C x needle",
+        "needle -", "-- needle", "-c needle", "-S needle", "-C 1 -C 2 needle", "--files", "--version", "-l=1 needle", "needle -A"] {
+        assert rg_plan(line.split(" ")).is_none()
+    }
+    assert rg_plan(["-i", "å"]).is_none() && rg_plan(["å"]).is_some()
+    let hits: Vec<RgHit> = [RgHit { path: "f", line: 2, text: "hit" }, RgHit { path: "f", line: 6, text: "hit" }]
+    let any = false
+    let near = RgPlan { before: 1, after: 0, numbers: true }
+    assert (rg_text("1\nhit\n3\n4\n5\nhit", hits, near, "", mut any) ?? "") == "1-1\n2:hit\n--\n5-5\n6:hit\n"
+    assert rg_text("1\nchanged\n", hits, near, "", mut any).is_none()
+}
+
+test "pytest routes only flags that btest has" {
+    assert btest_knows([]) && btest_knows(["-q", "tests/test_a.py::test_x", "--jobs", "4", "--compact"])
+    for line in ["-k x", "-x", "--tb=short", "-n auto", "--cov", "-vv", "a.py::t[1]", "--jobs"] { assert !btest_knows(line.split(" ")) }
+}
+
+test "shims enable, status and disable touch only their own links" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("shims-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = std.sys.Fs.resolve(tmp.path())?
+        let hub = "$root/bin/bloodtools"
+        let dir = "$root/shims"
+        std.sys.Fs.make_dir_all("$root/bin")?
+        std.sys.Fs.make_dir_all("$root/real")?
+        for path in [hub.clone(), "$root/bin/bgit", "$root/real/git"] { write_fake_tool(path, "#!/bin/sh\n")? }
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("PATH", "$dir:$root/real")
+            let opts = shims_options(["shims", "enable", "--dir", dir.clone(), "--tools", "git,rg"])?
+            let done = enable_shims(opts, hub)?
+            assert done.linked == ["git", "rg"] && done.path_line == "export PATH=\"$dir:$$PATH\""
+            assert enable_shims(opts, hub)?.kept == ["git", "rg"]
+            let s = shims_state(dir, hub)
+            assert s.on_path && s.ahead_of_usr_bin && s.shims[0].installed && s.shims[0].first_on_path && !s.shims[1].installed
+            assert s.shims[0].real_path == "$root/real/git" && s.shims[0].blood_path == "$root/bin/bgit"
+            // The search for the real tool never answers with a shim, also not through a second link or a copy of the link.
+            std.sys.Fs.symlink(dir, "$root/alias")?
+            std.sys.Fs.make_dir_all("$root/loose")?
+            std.sys.Fs.symlink("$dir/git", "$root/loose/git")?
+            std.sys.Env.Test.set("PATH", "$root/alias:$root/loose:$dir:$root/real")
+            assert (find_real("git", "$dir/git", 0) ?? "") == "$root/real/git" && path_without_shims(hub) == "$root/real"
+            std.sys.Fs.remove("$dir/rg")?
+            std.sys.write_text("$dir/rg", "mine")?
+            assert (try enable_shims(opts, hub)) is .Err(.IoFailed { .. })
+            let off = disable_shims(dir, hub)?
+            assert off.removed == ["git"] && off.left == ["rg"] && std.sys.Fs.read_text("$dir/rg")? == "mine"
+            let bad_args: Vec<Vec<str>> = [["enable", "--tools", "ls"], ["enable", "--dir", "a:b"], ["status", "--tools", "git"], ["disable", "--json", "--json"], ["enable", "--dir"]]
+            for bad in bad_args {
+                assert (try shims_options(["shims", bad[0].clone(), bad[1].clone(), if bad.len() > 2 { bad[2].clone() } else { "--json" }])) is .Err(_)
+            }
+        }
+    }
+}
+
+test "shell quoting of the PATH line" { assert path_line("/a b$$c\"") == "export PATH=\"/a b\\$$c\\\":$$PATH\"" }

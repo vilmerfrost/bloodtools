@@ -7,6 +7,7 @@ For AI coding agents and engineers. Read it **before line 1** of a new tool or c
 **Examples from `bloodtools v0.6.0`** (395/395 torture checks)
 
 Use `bloodtools guide` in any directory for 18 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
+`bloodtools shims enable` (on `main`, after `v0.6.0`) lets plain `git`, `pytest` and `rg` calls use `bgit`, `btest` and `bcode` where the answer is the same. All other calls run the real tool. `BLOODTOOLS_SHIMS_OFF=1` turns it off.
 `bproxy 1.0.0` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.0.0` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
 
 `bguard v3.1.0` passed `68/68` tests and `44/44` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.

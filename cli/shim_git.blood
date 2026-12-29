@@ -1,0 +1,254 @@
+namespace bloodtools
+
+// The Git calls that bgit answers byte for byte. bgit prints its own form of `log`, `show` and `diff`
+// and has no `rev-parse`, so those stay with Git.
+
+@derive(Copy, Eq)
+priv enum GitForm {
+    /// `git status`, with its headings and hints.
+    Long,
+    /// `git status --porcelain` or `--short`.
+    Short,
+    /// `git diff --name-only`.
+    Names,
+}
+
+priv struct GitPlan { form: GitForm, argv: Vec<str>, branch: bool = false, renames: bool = true, revs: Vec<str> = [] }
+
+priv fn status_plan(args: Vec<str>) -> Option<GitPlan> {
+    let plan = GitPlan { form: .Long, argv: ["status"] }
+    let untracked = ""
+    for i in 1..args.len() {
+        match args[i] {
+            "--porcelain" | "--porcelain=v1" | "--short" | "-s" => plan.form = .Short,
+            "-sb" | "-bs" => { plan.form = .Short; plan.branch = true },
+            "--branch" | "-b" => plan.branch = true,
+            "--no-renames" => plan.renames = false,
+            "-uno" | "--untracked-files=no" => untracked = "-uno",
+            "-unormal" | "--untracked-files=normal" => untracked = "-unormal",
+            "-uall" | "-u" | "--untracked-files" | "--untracked-files=all" => untracked = "-uall",
+            _ => return .None,
+        }
+    }
+    if plan.form == .Long && args.len() > 1 { return .None }
+    if !untracked.is_empty() { plan.argv.push(untracked) }
+    .Some(move plan)
+}
+
+priv fn names_plan(args: Vec<str>) -> Option<GitPlan> {
+    let plan = GitPlan { form: .Names, argv: ["changed-files"] }
+    let named = false
+    let staged = false
+    for i in 1..args.len() {
+        let a = args[i]
+        if a == "--name-only" { named = true }
+        else if a == "--cached" || a == "--staged" { staged = true }
+        else if a == "--no-renames" { plan.renames = false }
+        // Git warns when a...b has several merge bases. bgit does not.
+        else if a.is_empty() || a.starts_with("-") || a.contains("...") { return .None }
+        else { plan.revs.push(a.clone()) }
+    }
+    if !named || plan.revs.len() > 2 { return .None }
+    if staged { plan.argv.push("--cached") }
+    for r in plan.revs { plan.argv.push(r.clone()) }
+    .Some(move plan)
+}
+
+priv fn git_plan(args: Vec<str>) -> Option<GitPlan> {
+    if args.is_empty() { return .None }
+    match args[0] { "status" => status_plan(args), "diff" => names_plan(args), _ => .None }
+}
+
+/// `git commit` for bgit: a message, and only flags with the same meaning. An editor needs Git.
+priv fn commit_fits(args: Vec<str>) -> bool {
+    let message = false
+    let amend = false
+    let kept = false
+    let i: u64 = 1
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        match a {
+            "-m" | "--message" | "-F" | "--file" | "--author" | "--date" => {
+                if i >= args.len() { return false }
+                i += 1
+                if a != "--author" && a != "--date" { message = true }
+            },
+            "--amend" => amend = true,
+            "--no-edit" => kept = true,
+            "--allow-empty" | "--no-verify" | "--no-gpg-sign" | "-q" | "--quiet" => (),
+            _ => return false,
+        }
+    }
+    message || (amend && kept)
+}
+
+// Settings that change what Git prints. A match anywhere in a file is enough to leave the call to Git.
+priv const GIT_SETTINGS: [str; 10] = ["[include", "[status", "[advice", "[color", "[column", "[diff", "[submodule", "sparse", "quotepath", "renames"]
+priv const GIT_HARMLESS: [str; 14] = ["GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_ASKPASS", "GIT_TERMINAL_PROMPT", "GIT_SSH", "GIT_SSH_COMMAND",
+    "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE", "GIT_OPTIONAL_LOCKS"]
+priv const GIT_UNFINISHED: [str; 9] = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "BISECT_START", "rebase-merge", "rebase-apply",
+    "sequencer", "info/sparse-checkout"]
+
+priv fn plain_language(v: str) -> bool { v.is_empty() || v == "C" || v == "POSIX" || v.starts_with("C.") || v.starts_with("en") }
+
+priv fn git_env_plain(form: GitForm) -> bool needs { std.sys.Env } {
+    for (k, v) in std.sys.Env.vars() {
+        if k.starts_with("GIT_") && !(for h in GIT_HARMLESS { if k == h { break true } } else { false }) { return false }
+        if form == .Long && (k == "LANG" || k == "LANGUAGE" || k == "LC_ALL" || k == "LC_MESSAGES") && !plain_language(v) { return false }
+    }
+    true
+}
+
+/// A missing file sets nothing. A file that cannot be read may set anything.
+priv fn git_settings_plain(path: str) -> bool needs { std.sys.Fs } {
+    if is_missing(path) { return true }
+    let raw = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
+    let text = std.text.ascii_lower_str(raw)
+    for s in GIT_SETTINGS { if text.contains(s) { return false } }
+    true
+}
+
+priv fn mine(path: str) -> bool needs { std.os.Libc } {
+    let st = std.os.lstat(path) catch { std.os.Errno { .. } => return false }
+    std.os.current_euid() is .Some(me) && std.sys.stat_uid(st) == me
+}
+
+/// Whether the current folder is the top of an ordinary checkout, without unfinished work, submodules
+/// or settings that change the output.
+priv fn git_repo_plain() -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
+    // Git refuses the repository of another user.
+    if !mine(".") || !mine(".git") { return false }
+    let st = std.sys.Fs.lstat(".git") catch { std.sys.IoError { .. } => return false }
+    let gitdir = ".git"
+    if st.kind == .File {
+        let link = std.sys.Fs.read_text(".git") catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
+        if !link.starts_with("gitdir: ") { return false }
+        gitdir = link["gitdir: ".len()..].trim()
+    } else if st.kind != .Dir { return false }
+    let common = gitdir.clone()
+    let up = std.text.trim(std.sys.Fs.read_text(std.path.join(gitdir, "commondir")) ?? "")
+    if !up.is_empty() { common = if up.starts_with("/") { up } else { std.path.join(gitdir, up) } }
+    if !is_missing(".gitmodules") { return false }
+    for name in GIT_UNFINISHED { if !is_missing(std.path.join(gitdir, name)) || !is_missing(std.path.join(common, name)) { return false } }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let xdg = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "$home/.config"
+    for path in ["$home/.gitconfig", "$xdg/git/config", "/etc/gitconfig", "/usr/local/etc/gitconfig", "/opt/homebrew/etc/gitconfig",
+        "$common/config", "$gitdir/config.worktree"] { if !git_settings_plain(path) { return false } }
+    true
+}
+
+/// The lines of `bgit status` under the branch line, when Git would print the same ones. bgit reports a
+/// rename as an added and a deleted file, so that pair goes to Git.
+priv fn status_rows(text: str, renames: bool) -> Option<Vec<str>> {
+    let lines = text.lines()
+    if lines.is_empty() || !lines[0].starts_with("## ") { return .None }
+    let added = false
+    let deleted = false
+    for i in 1..lines.len() {
+        let row = lines[i]
+        if row.len() < 4 || row.byte(2) != ' ' { return .None }
+        if row.starts_with("?? ") { continue }
+        for k in 0u64..2 { if !" MAD".contains(row[k..k + 1]) { return .None } }
+        // Added in the checkout means `git add -N`.
+        if row.byte(1) == 'A' { return .None }
+        if row.byte(0) == 'A' { added = true }
+        if row.byte(0) == 'D' { deleted = true }
+    }
+    if renames && added && deleted { return .None }
+    .Some(lines.slice(1, lines.len()))
+}
+
+priv fn short_text(text: str, plan: GitPlan) -> Option<str> {
+    let _ = status_rows(text, plan.renames)?
+    if plan.branch { return .Some(text.clone()) }
+    .Some(text[(text.find("\n") ?? text.len() - 1) + 1..].clone())
+}
+
+/// The sentence on the upstream. The wording for a branch that is behind differs between Git versions.
+priv fn upstream_text(head: str) -> Option<str> {
+    let at = head.find("...") ?? return .Some("On branch $head\n")
+    let rest = head[at + 3..]
+    let line = "On branch ${head[..at]}\n"
+    let open = rest.find(" [") ?? return .Some("${line}Your branch is up to date with '$rest'.\n\n")
+    let state = rest[open + 2..]
+    if !state.starts_with("ahead ") || !state.ends_with("]") { return .None }
+    let n = std.num.parse_u64(state["ahead ".len()..state.len() - 1]) ?? return .None
+    let noun = if n == 1 { "commit" } else { "commits" }
+    .Some("${line}Your branch is ahead of '${rest[..open]}' by $n $noun.\n  (use \"git push\" to publish your local commits)\n\n")
+}
+
+priv fn row_label(c: u8) -> str { match c { 'M' => "modified:   ", 'A' => "new file:   ", _ => "deleted:    " } }
+
+/// `git status` from the output of `bgit status`.
+priv fn long_text(text: str) -> Option<str> {
+    let rows = status_rows(text, true)?
+    let head = text.lines()[0]["## ".len()..].clone()
+    // No branch, or no commit yet.
+    if head.contains(" ") && !head.contains(" [") || head.starts_with("HEAD (") { return .None }
+    let staged = ""
+    let changed = ""
+    let untracked = ""
+    let deleted = false
+    for row in rows {
+        let path = row[3..]
+        // Quoting differs between the two forms.
+        for i in 0..path.len() { let c = path.byte(i); if c <= ' ' || c >= 127 || c == '"' || c == '\\' { return .None } }
+        if row.starts_with("??") { untracked.push("\t$path\n"); continue }
+        if row.byte(0) != ' ' { staged.push("\t${row_label(row.byte(0))}$path\n") }
+        if row.byte(1) != ' ' { changed.push("\t${row_label(row.byte(1))}$path\n") }
+        if row.byte(1) == 'D' { deleted = true }
+    }
+    let out = upstream_text(head)?
+    if !staged.is_empty() { out.push("Changes to be committed:\n  (use \"git restore --staged <file>...\" to unstage)\n$staged\n") }
+    if !changed.is_empty() {
+        let add = if deleted { "add/rm" } else { "add" }
+        out.push("Changes not staged for commit:\n  (use \"git $add <file>...\" to update what will be committed)\n")
+        out.push("  (use \"git restore <file>...\" to discard changes in working directory)\n$changed\n")
+    }
+    if !untracked.is_empty() { out.push("Untracked files:\n  (use \"git add <file>...\" to include in what will be committed)\n$untracked\n") }
+    if !staged.is_empty() { return .Some(move out) }
+    out.push(if !changed.is_empty() { "no changes added to commit (use \"git add\" and/or \"git commit -a\")\n" }
+        else if !untracked.is_empty() { "nothing added to commit but untracked files present (use \"git add\" to track)\n" }
+        else { "nothing to commit, working tree clean\n" })
+    .Some(move out)
+}
+
+/// `git diff --name-only` from `bgit changed-files`: a letter, a tab and the path.
+priv fn names_text(text: str, renames: bool) -> Option<str> {
+    let out = ""
+    let added = false
+    let deleted = false
+    for row in text.lines() {
+        if row.len() < 3 || row.byte(1) != '\t' { return .None }
+        match row.byte(0) { 'M' => (), 'A' => added = true, 'D' => deleted = true, _ => return .None }
+        out.push("${row[2..]}\n")
+    }
+    if renames && added && deleted { .None } else { .Some(move out) }
+}
+
+priv fn route_git(call: ShimCall) -> Option<u8>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc }
+{
+    if !call.args.is_empty() && call.args[0] == "commit" {
+        if !is_on("BLOODTOOLS_SHIM_GIT_COMMIT") || !commit_fits(call.args) { return .None }
+        return .Some(become(find_blood("bgit", call.self_path)?, call.args, next_env(call)))
+    }
+    let plan = git_plan(call.args)?
+    // On a terminal Git adds colours and a pager.
+    if std.sys.Stdio.is_tty(1) || !git_env_plain(plan.form) || !git_repo_plain() { return .None }
+    // Git refuses a word that is a revision and a file.
+    for r in plan.revs { if !is_missing(r) { return .None } }
+    let bgit = find_blood("bgit", call.self_path)?
+    let text = blood_answer(bgit, plan.argv)?
+    if plan.form != .Names {
+        // A changed folder is a nested repository, which Git describes in more words.
+        for row in text.lines() {
+            if row.starts_with("## ") || row.starts_with("??") || row.len() < 4 || row.byte(1) != 'M' { continue }
+            if (try std.sys.Fs.lstat(row[3..])) is .Ok(st) && st.kind == .Dir { return .None }
+        }
+    }
+    let out = match plan.form { .Long => long_text(text)?, .Short => short_text(text, plan)?, .Names => names_text(text, plan.renames)? }
+    write_stdout(out)
+    .Some(0)
+}
