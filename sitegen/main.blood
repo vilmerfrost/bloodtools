@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.6.6"
+    "0.6.7"
 }
 
 @derive(Copy, Eq, Show)
@@ -46,7 +46,7 @@ priv fn write_stdout(text: str) needs { std.sys.Stdio } {
 }
 
 pub fn usage_text() -> str {
-    "sitegen 0.6.6 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
+    "sitegen 0.6.7 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
 }
 
 pub fn format_ms_tenths(elapsed_ns: u64) -> str {
@@ -332,7 +332,7 @@ test "build_site_end_to_end" {
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
         }
-        for label in ["v0.6.6", "bedit", "bjq", "bloodtools shims enable", "vilmerfrost/btelemetry", "bproxy", "bsandbox", "bloodtools guide", "v3.2.4", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "Zero-Friction Hard-Denylist", "Group A", "bsafe.fence", "gh pr merge", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "552/552", "42/42", "68/68", "113/113", "bguard dispatch", "[[escalate]]", "98/98", "2.24 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
+        for label in ["v0.6.7", "bedit", "bjq", "bloodtools shims enable", "vilmerfrost/btelemetry", "bproxy", "bsandbox", "bloodtools guide", "v3.2.5", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "Zero-Friction Hard-Denylist", "Group A", "bsafe.fence", "gh pr merge", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "660/660", "44/44", "79/79", "123/123", "bguard dispatch", "[[escalate]]", "109/109", "2.24 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert docs_html.contains("id=\"whats-new\"") && docs_html.contains("STALE_ASYNC_RESPONSE") && docs_html.contains("<code>python3</code>")

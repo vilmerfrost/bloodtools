@@ -38,15 +38,15 @@ priv fn push_docs_hero(mut h: std.bytes.Bytes) {
     h.push_str("<section class=\"docs-hero\" id=\"top\">\n<div class=\"wrap\">\n")
     h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>bloodtools Documentation · Blood 0.0.26 · 20 CLIs + 3 Shared Libraries</span></div>\n")
     h.push_str("<h1 class=\"docs-title\">Operational <mark class=\"stamp\">Docs</mark> &amp; Field Guide</h1>\n")
-    h.push_str("<p class=\"docs-lead\">Install <code>v0.6.6</code>, configure your coding agent and look up the commands. The suite spans 23 public repositories, including <a href=\"#libraries\">three shared libraries</a>.</p>\n")
+    h.push_str("<p class=\"docs-lead\">Install <code>v0.6.7</code>, configure your coding agent and look up the commands. The suite spans 23 public repositories, including <a href=\"#libraries\">three shared libraries</a>.</p>\n")
     h.push_str("<div class=\"docs-rule1-banner\">\n")
     h.push_str("<span class=\"docs-rule1-badge\">RULE #1</span>\n")
     h.push_str("<p class=\"docs-rule1-text\">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, <code>blood guide list</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>\n")
     h.push_str("</div>\n")
     h.push_str("<div class=\"hero-specs docs-hero-specs\">\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 435k+ tracked Blood LOC with bpython (204k+ without)</span>\n")
-    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 20 CLIs (v0.6.6) + optional bpython</span>\n")
-    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 552/552 torture PASS · 113/113 broute tests</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 20 CLIs (v0.6.7) + optional bpython</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 660/660 torture PASS · 123/123 broute tests</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Prebuilt macOS arm64 + Linux x86_64</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Press <code>/</code> to filter docs</span>\n")
     h.push_str("</div>\n</div>\n</section>\n")
@@ -97,20 +97,21 @@ priv fn push_code_box(mut h: std.bytes.Bytes, label: str, code: str, copy_label:
 
 // The changelog of the current release. Keep it in step with "New in" in README.md.
 priv fn push_whats_new(mut h: std.bytes.Bytes) {
-    h.push_str("<h3 class=\"doc-h3\" id=\"whats-new\">New in v0.6.6</h3>\n")
-    h.push_str("<p class=\"doc-p\">Fourteen tools and the hub have new versions. From v0.6.5, run <code>bloodtools update</code>.</p>\n")
+    h.push_str("<h3 class=\"doc-h3\" id=\"whats-new\">New in v0.6.7</h3>\n")
+    h.push_str("<p class=\"doc-p\">All 20 CLIs have new versions. From v0.6.5 or v0.6.6, run <code>bloodtools update</code>.</p>\n")
     let news = [
-        ("Hub", "Shims cover <code>git</code>, <code>pytest</code>, <code>rg</code>, <code>jq</code>, <code>grep</code> and <code>python3</code>. <code>bloodtools doctor</code> runs a real offline check of each tool and <code>bloodtools stats</code> lists the top fallback reasons."),
-        ("bbrain 1.6.3", "The first query indexes the repository. Linked worktrees share one index. <code>bbrain status</code> shows its age."),
-        ("btest 1.5.6", "Runs dotted files such as <code>foo.test.py</code> by path and finds nested <code>**/tests</code>."),
-        ("bcode 2.5.3", "A regex scan that runs out of budget fails instead of returning part of the matches. Repeat <code>-g</code> to combine globs."),
-        ("bedit 1.0.1", "<code>bedit create</code> writes new files atomically. MCP calls accept a <code>root</code> for linked worktrees."),
-        ("bsynth 1.5.1", "<code>STALE_ASYNC_RESPONSE</code> finds web code that applies a late response over a newer one. <code>pr-check</code> detects its base."),
-        ("bview 1.5.1", "Sessions run in parallel. Unknown JSON keys and empty values are errors."),
-        ("broute 1.5.2", "Detects every language in a file list and spots multi-file and access-control work."),
-        ("bgit 2.5.3, bsap 2.5.2", "<code>bgit log --limit</code> and <code>diff --stat</code>. <code>bsap list</code> takes <code>--filter</code>, <code>--branch</code> and <code>--limit</code>."),
-        ("bguard 3.2.4, bdiff-live 1.5.1", "<code>bguard explain</code> says when no policy was loaded. bdiff-live skips branches that already landed."),
-        ("blint 2.5.1, bcloud 2.5.1, bsandbox 1.0.1", "Vue attributes across lines, fewer false secret alarms in Bicep, and a clear error for a blocked nested sandbox."),
+        ("Hub", "The <code>git</code> and <code>jq</code> shims answer more calls and still hand anything else to the real tool. Fixes to <code>doctor</code> probes, usage records and bundle checks."),
+        ("btest 1.5.8", "Keeps the order of explicit tests with <code>--in-order</code> and runs independent files in parallel in its own VM. Fixes false passes from high-precision <code>round</code> and inherited <code>ABCMeta</code>."),
+        ("bcode 2.5.5", "Scans files in parallel, ends budgeted reads on a full line and lets agents resume a cut result."),
+        ("bview 1.5.3", "Adds <code>bview upload</code> for file inputs. Script change: <code>check --json</code> exits 1 when the report has <code>ok:false</code>."),
+        ("bbrain 1.6.5", "Builds its index atomically and separates reported bugs from shipped features."),
+        ("bguard 3.2.5, bsandbox 1.0.2", "bguard inspects quoted parameter substitutions and tracks <code>unset</code>. bsandbox protects the parents of read-only paths and handles dangling links."),
+        ("bsap 2.5.3, bgit 2.5.4", "<code>bsap list</code> takes <code>--stale</code>, <code>--merged</code> and <code>--kind</code>, and hard links are fenced. bgit adds <code>diff --name-only</code> and handles more <code>rev-parse</code> forms."),
+        ("bedit 1.0.2, bjq 1.0.1", "Both check edits more strictly. bjq streams with bounded memory and matches <code>jq</code> in more cases."),
+        ("blint 2.5.3, bsynth 1.5.3", "blint picks a review base by itself and accepts a test that was renamed or split. <code>bsynth pr-check</code> reads the committed files, and one MCP call takes several files."),
+        ("bdiff-live 1.5.3, bmerge 1.5.1", "bdiff-live exits 2 when it cannot read a worktree. bmerge tests the base when a gate fails, so a broken base is not blamed on a branch."),
+        ("bssh 1.5.2, broute 1.5.3, bcomp 1.5.1", "bssh replays the output of a finished session. broute reads T3 history incrementally. bcomp redacts streamed results."),
+        ("bproxy 1.0.1, bcloud 2.5.2", "bproxy adds <code>--ready-file</code> for automated launches. bcloud tries every resolved address and masks more passwords in logs."),
     ]
     for (name, text) in news { h.push_str("<p class=\"doc-p\"><strong>${name}.</strong> ${text}</p>\n") }
 }
@@ -124,7 +125,7 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
     h.push_str("<section class=\"doc-section\" id=\"install\">\n")
     h.push_str("<div class=\"rail-num\">01 / INSTALL &amp; QUICKSTART</div>\n")
     h.push_str("<h2 class=\"doc-h2\">Zero-dependency <mark class=\"stamp\">prebuilt</mark> install</h2>\n")
-    h.push_str("<p class=\"doc-p\">Prebuilt, SHA-256 verified release binaries for all 20 CLIs (<code>v0.6.6</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>\n")
+    h.push_str("<p class=\"doc-p\">Prebuilt, SHA-256 verified release binaries for all 20 CLIs (<code>v0.6.7</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code> — plus optional <code>bpython</code> (build from source).</p>\n")
     h.push_str("<p class=\"doc-p\">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds.</p>\n")
     h.push_str("<p class=\"doc-p\">Run <code>sh install.sh --uninstall --prefix DIR</code> to remove unchanged suite files recorded in that directory. The optional runtime and its standard library stay in place.</p>\n")
     h.push_str("<p class=\"doc-p\">Add <code>--with-bpython</code> for the optional Python runtime. It installs <code>bpython</code> with its <code>stdlib/</code> beside it and checks that <code>import json</code> works. If the release has no complete runtime, unpinned installs with Blood and Git build it from source. On macOS, run <code>brew install openssl xz</code> first.</p>\n")
@@ -139,8 +140,8 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
     h.push_str("<p class=\"doc-p\">Use <code>--version vX.Y.Z</code> to select a tag. The hub detects its own directory and layout. Override them with <code>--dir DIR</code> and <code>--single-file</code> or <code>--tarball</code>. Use <code>--base-url URL</code> for a trusted HTTPS releases mirror.</p>\n")
     h.push_str("<p class=\"doc-p\">System curl handles HTTPS. Blood checks the release SHA256SUMS and any additional <code>--sha256 HEX</code> pin before staging the tools. Each file swaps atomically, with rollback on a failed swap. The optional bpython and its standard library stay in place.</p>\n")
     h.push_str("<h3 class=\"doc-h3\">Sync a pinned release</h3>\n")
-    h.push_str("<p class=\"doc-p\">Use the v0.6.6 hub to check all 20 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>\n")
-    push_code_box(mut h, "bloodtools-pin.json", "{\n  \"version\": \"v0.6.6\",\n  \"darwin_arm64_tar_sha256\": \"ARCHIVE_DIGEST\",\n  \"darwin_arm64_bin_sha256\": \"BUNDLE_DIGEST\",\n  \"linux_x86_64_tar_sha256\": \"ARCHIVE_DIGEST\",\n  \"linux_x86_64_bin_sha256\": \"BUNDLE_DIGEST\",\n  \"hosts\": [\"build-a\", \"build-b\"]\n}", "pin file template")
+    h.push_str("<p class=\"doc-p\">Use the v0.6.7 hub to check all 20 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>\n")
+    push_code_box(mut h, "bloodtools-pin.json", "{\n  \"version\": \"v0.6.7\",\n  \"darwin_arm64_tar_sha256\": \"ARCHIVE_DIGEST\",\n  \"darwin_arm64_bin_sha256\": \"BUNDLE_DIGEST\",\n  \"linux_x86_64_tar_sha256\": \"ARCHIVE_DIGEST\",\n  \"linux_x86_64_bin_sha256\": \"BUNDLE_DIGEST\",\n  \"hosts\": [\"build-a\", \"build-b\"]\n}", "pin file template")
     push_code_box(mut h, "Check and sync", "bloodtools sync --pin bloodtools-pin.json --all --check --json\nbloodtools sync --pin bloodtools-pin.json --host build-a\nbloodtools sync --pin bloodtools-pin.json --all --remote-only", "sync commands")
     h.push_str("<p class=\"doc-p\">Local checks skip downloads when the version matches and all tools are executable. Add remote hosts with <code>--host NAME</code> or <code>--hosts build-a,build-b</code>. Use <code>--all</code> for the pin’s list or, when empty or absent, the configured bssh aliases. Use <code>--remote-only</code> to skip local checks.</p>\n")
     h.push_str("<p class=\"doc-p\">Each host keeps its layout by default. Override it with <code>--tarball</code> or <code>--single-file</code>. Use <code>--force</code> to reinstall, <code>--dir</code> for a shared bin path, <code>--base-url</code> for a release mirror and <code>--bssh-bin</code> for a client path. Older or missing remote hubs bootstrap with a pinned installer. Each remote install runs doctor and upgrades a changed bssh daemon.</p>\n")

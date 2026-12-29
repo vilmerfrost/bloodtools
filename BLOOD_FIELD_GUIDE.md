@@ -3,12 +3,12 @@
 > **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
 > Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>`, `blood map --sig` (signatures), and `blood map --hotspots` (oversized/complex functions) from inside a Blood package. Never guess Rust, Zig, or Go syntax.
 
-This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. The suite includes 20 Blood CLIs (the hub plus 19 commands) and 3 shared libraries across 23 public repositories. `v0.6.6` ships `btest 1.5.6`, `bguard 3.2.4`, `bgit 2.5.3`, `bcode 2.5.3`, `bsap 2.5.2`, `blint 2.5.1`, `bcloud 2.5.1`, `bssh 1.5.1`, `broute 1.5.2`, `bview 1.5.1`, `bbrain 1.6.3`, `bsynth 1.5.1`, `bdiff-live 1.5.1`, `bedit 1.0.1`, `bjq 1.0.0`, `bproxy 1.0.0` and `bsandbox 1.0.1`. `bcomp` and `bmerge` stay at `1.5.0`. `bsafe`, `bcow` and `btelemetry` are `v0.1.0` source dependencies. Run `bloodtools stats --by-project` for local usage. The release total is `552/552` torture checks. `bpython` stays optional.
+This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. The suite includes 20 Blood CLIs (the hub plus 19 commands) and 3 shared libraries across 23 public repositories. `v0.6.7` ships `btest 1.5.8`, `bguard 3.2.5`, `bgit 2.5.4`, `bcode 2.5.5`, `bsap 2.5.3`, `blint 2.5.3`, `bcloud 2.5.2`, `bssh 1.5.2`, `broute 1.5.3`, `bview 1.5.3`, `bbrain 1.6.5`, `bsynth 1.5.3`, `bcomp 1.5.1`, `bdiff-live 1.5.3`, `bmerge 1.5.1`, `bedit 1.0.2`, `bjq 1.0.1`, `bproxy 1.0.1` and `bsandbox 1.0.2`. `bsafe`, `bcow` and `btelemetry` are `v0.1.0` source dependencies. Run `bloodtools stats --by-project` for local usage. The release total is `660/660` torture checks. `bpython` stays optional.
 
 Use `bloodtools guide` in any directory for 20 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
-`bproxy 1.0.0` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.0.1` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
+`bproxy 1.0.1` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.0.2` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
 
-`bguard v3.2.4` passed `98/98` tests and `68/68` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.
+`bguard v3.2.5` passed `109/109` tests and `79/79` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.
 
 Group A blocks secrets through `bsafe.fence`, forced or deleting Git pushes, `gh pr merge --admin`, `gh auth`, `gh secret`, `gh ssh-key`, `gh gpg-key` and catastrophic filesystem operations. Explicit policy denials and deferrals still block calls.
 
@@ -16,7 +16,7 @@ Repeat `--policy-dir` to load trusted global rules before project rules. Pair `m
 
 `bssh` adds Paste to the first mobile keybar and `--background` to macOS service installs. `bcomp` redacts tokens even in short, non-verbatim output. `blint review --diff -` reads stdin. `btest --version` prints the release version. Subcommand help exits 0 in `bguard`, `blint` and `btest`.
 
-Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 3.2.4` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.5.2` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
+Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 3.2.5` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.5.3` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
 
 ---
 
@@ -148,7 +148,7 @@ When 10+ AI coding agents run concurrently against a large repository, tradition
 3. **Zero leaked daemons or browsers:** Track spawned PIDs, tear down sessions deterministically, and expose `doctor --cleanup` / `down`.
 4. **Portable `< 950 KB` HTML reports:** Agent chat UIs and sandbox viewers often cap HTML previews at `1 MB` and block relative local file paths. Inline screenshots as compressed WebP data URIs, keep total HTML under `950 KB`, and apply `flex-shrink: 0` on zoomed images so lightbox previews remain crisp at 300% zoom.
 5. **Thin stdio MCP servers & single-spawn fleet checks:** Ten tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp` with slim `5.9 KB` `tools/list`, `bbrain mcp --db PATH`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, `bcode mcp`, `bcloud mcp`, `bedit mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`). Use `bloodtools versions --json` for a `< 5 ms` warm single-spawn version & SHA-256 inventory of the entire installed fleet.
-6. **Adversarial torture gates (`552/552` in `v0.6.6`):** `bview` (`38/38`), `btest` (`42/42` + `50/50` mutate), `bssh 1.5.1` (`37/37`), `bbrain` (`38/38`), `bcomp` (`17/17`), `bsynth` (`15/15`), `bdiff-live` (`12/12`), `bmerge` (`9/9`), `bgit` (`27/27`), `bcode` (`31/31`), `bsap` (`18/18`), `blint` (`20/20`), `bguard` (`68/68`), `bcloud` (`11/11`), `bproxy` (`24/24`), `bsandbox` (`69/69`), `bedit` (`35/35`) and `bjq` (`41/41`) — plus `broute 1.5.2` (`113/113` unit tests).
+6. **Adversarial torture gates (`660/660` in `v0.6.7`):** `bview` (`40/40`), `btest` (`44/44` + `50/50` mutate), `bssh 1.5.2` (`39/39`), `bbrain` (`44/44`), `bcomp` (`19/19`), `bsynth` (`17/17`), `bdiff-live` (`17/17`), `bmerge` (`13/13`), `bgit` (`27/27`), `bcode` (`38/38`), `bsap` (`22/22`), `blint` (`33/33`), `bguard` (`79/79`), `bcloud` (`11/11`), `bproxy` (`27/27`), `bsandbox` (`103/103`), `bedit` (`42/42`) and `bjq` (`45/45`) — plus `broute 1.5.3` (`123/123` unit tests).
 
 ---
 
@@ -201,7 +201,7 @@ blood check                           # zero type/effect errors
 blood lint                            # 0 warnings/findings
 bcomp run -- blood test               # compresses by default even in non-TTY shells (--raw/--verbatim for raw; --boundary tool-result still supported)
 bsynth scan --repo . --json           # exits 1 on any hazard (including HIGH); triage findings cleanly (or use bsynth pr-check --fail-on critical)
-./<tool> torture-check --all --json   # adversarial torture suite passing (552/552 across v0.6.6 + 113/113 broute unit tests)
+./<tool> torture-check --all --json   # adversarial torture suite passing (660/660 across v0.6.7 + 123/123 broute unit tests)
 blood build --release -o <tool>       # verify < 30 s & < 4 GiB cold RSS
 ```
 

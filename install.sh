@@ -2,7 +2,7 @@
 set -eu
 
 REPO="vilmerfrost/bloodtools"
-DEFAULT_VERSION="v0.6.6"
+DEFAULT_VERSION="v0.6.7"
 ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq"
 
 PREFIX="${PREFIX:-$HOME/.local/bin}"
@@ -30,7 +30,7 @@ Options:
   --uninstall         Remove unchanged suite binaries and links recorded in the prefix
   --list-tools        Print the 20 release CLI names
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
-  --version TAG       Release tag to install (default: v0.6.6)
+  --version TAG       Release tag to install (default: v0.6.7)
   --base-url URL      HTTPS release mirror or file:/// fixture (requires a pin)
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
   --with-bpython      Include the optional Python runtime and its stdlib/ (build if missing with Blood + git, unless pinned)
