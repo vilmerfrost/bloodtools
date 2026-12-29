@@ -169,7 +169,23 @@ These historical measurements come from Blood release builds on macOS arm64 and 
 | Encrypted remote shell + PTY resume | Mac `arm64` <-> Linux `x86_64` | `bssh 1.5.0` | **`39 µs`** RTT · **`0.49 ms`** PTY resume · **`3.91 MB`** idle RAM · **`99.92%`** log cut · `32/32` torture |
 | Pure-quality multi-account routing | Multi-provider fleet + T3 SQLite | `broute 1.5.0` | **`453 µs`** warm pick (**0% cost penalty**) · `quota --remote` + burn-rate ETA · `73/73` tests |
 | Speculative batch merge + split/CAS | `8–16` parallel branches | `bmerge` | **`47 ms`** 8-branch fold · `--overlap-strategy split` + `verify-remote` CAS · **`315 ms`** apply · `9/9` torture |
+| Native Git staging & commit (zero hooks) | 1,200-file repo, 1–5 files | `bgit 2.5.0` | **`2.9–4.4 ms`** `add` · **`3.7–5.5 ms`** `commit` (**`3.5x`** faster than C `git` on Mac) · 100% `git fsck --full --strict` |
+| HTTP/SSE & MCP wiretap + loop breaker | Local loopback & stdio MCP | `bproxy 1.0.0` | **`7–19 µs`** HTTP overhead · **`1 µs`** MCP own time · `22/22` secrets scrubbed · `24/24` torture |
+| Dual-OS kernel sandbox | macOS Seatbelt + Linux Landlock v4/seccomp | `bsandbox 1.0.0` | **`1.13 ms`** Linux startup · **`2.6 MiB`** RSS · `64/64` escape torture on both OSes |
 | Cold `--release` compiler memory | Large multi-module Blood CLI | Blood compiler | **`41.7 GiB` -> `2.90 GiB`** (`< 30 s`) after `<= 450`-line split |
+
+---
+
+## 7b. Hard-Won `v0.6.0` Optimization & Agent-Contract Lessons (20 Repos on Blood `0.0.26`)
+
+After upgrading all 20 repositories to Blood `0.0.26` and running six independent cross-provider audits against 101 live agent feedback items, six recurring lessons separated "fast prototype" from "zero-friction daily driver":
+
+1. **Correctness and clear errors beat extra milliseconds:** A tool that silently exits `0` on an unknown flag, drops a second `--module`, or returns `count: 0` on a 10,000-char line wastes 100× more agent time than a 5 ms slower tool. Enforce exit `2` naming the bad flag + one working command across every CLI and subcommand.
+2. **Never scan cold stores on warm reads:** `broute pick` jumped from `669 ms -> 5.28 ms` (`126x`, `0.45 ms` cached) once warm picks stopped re-opening a 48,000-run SQLite database when the cached matrix was already on disk.
+3. **Skip work the active mode doesn't need:** Skipping SQLite init on clean uncached `btest` runs cut peak RSS `-28%` (`8.2 -> 5.9 MiB`); skipping printable policy formatting on Linux execution trimmed `bsandbox` startup; skipping hashing/redaction in quota-only mode kept `bproxy` at `7–19 µs`.
+4. **Never lie with placeholders or hidden state:** Show `(from cache)` on cached test passes, print index age on search answers, account for every skipped item (`active + stale + clean = total`), drop guessed caps/ETAs when a live provider quota reading exists, and emit `null` / `"unknown"` (never `0.0`) when a quota probe is unavailable.
+5. **Single-pass multiline parsers prevent false alarms:** Tracking multiline quotes and heredocs across lines in `blint`'s `UNQUOTED_GLOB` rule eliminated `28/31` real-repo false positives while cutting scan time `2.5x` (`26.0 -> 10.5 ms`).
+6. **Blood `0.0.26` migration checklist:** Declare direct `Dep` edges (`#8925`, removing redundant `Grant` rows on direct deps), drop `.to_owned()` on scalar `Map.get_view()` values (`#9371`), use direct `for x in move vec` instead of `@inline std.Vec.drain_with` when early-returning with `?`, and set `BLOOD_CC` when building on Linux hosts without a global `clang`.
 
 ---
 

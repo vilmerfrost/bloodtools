@@ -199,19 +199,36 @@ broute watch --live
   bpython --btest-worker
   ```
   Install it with `install.sh --with-bpython`. It needs its `stdlib/` directory beside the binary: `bpython --version` works without it, `import json` does not. `bloodtools doctor` checks the import.
-- **`bloodtools`** — unified hub CLI with warm `< 5 ms` `bloodtools versions --json` (`doctor`, `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`):
+- **`bproxy 1.0.0`** (`24/24` torture) — transparent HTTP/SSE (`7–19 µs` overhead) & MCP stdio (`1 µs`) flight recorder, secret scrubber (`22/22`), loop circuit breaker, offline byte-for-byte replay, and atomic `0600` schema-1 quota feed into `broute` (`BPROXY_OFF=1`: `mcp` passes through, `http` exits `78`).
+- **`bsandbox 1.0.0`** (`64/64` torture Mac & Linux) — dual-OS kernel sandbox (**macOS Seatbelt** + **Linux Landlock ABI v4 + BPF seccomp**) behind one unified CLI & TOML policy (`1.13 ms` Linux startup, `2.6 MiB` RSS; `BSANDBOX_OFF=1` exits `78` fail-closed).
+- **`bloodtools`** — unified hub CLI with warm `< 1 ms` `bloodtools versions --json`, instant `294`-token `bloodtools guide` (`1.2 ms`), `doctor [--pin FILE]`, `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`:
   ```sh
+  bloodtools guide
   bloodtools versions --json
-  bloodtools doctor
+  bloodtools doctor --pin config/bloodtools-pin.json
   ```
   Pin a release download with `install.sh --sha256 HEX` (or `BLOODTOOLS_SHA256`). A pin disables source builds.
   Run `bloodtools update --check --json` before `bloodtools update`. The updater always checks `SHA256SUMS` and also requires a match for any `--sha256 HEX` pin.
   The `v0.6.0` hub includes `bloodtools sync --pin bloodtools-pin.json --check --json`. Add `--host NAME` or `--all` to check remotes, then omit `--check` to apply the verified pin. See the [pin format](../../README.md#sync-a-pinned-release-across-hosts).
 
-### 6. Extra Blood `0.0.26` Habits That Save Hours
+### 6. Extra Blood `0.0.26` Habits, Optimization Patterns & Agent-First CLI Contract
 - **Linear resources (`linear struct`):** Always pass `move x` explicitly and consume/close on every branch (e.g. sockets, `PgConn`, file descriptors).
 - **Separate pure logic from host I/O:** Keep parsing, diffing, scoring, and HTML/JSON rendering free of `needs { std.sys.Fs, std.sys.Net }` so `blood test` runs in milliseconds.
 - **Zero force pushes:** On non-fast-forward remote updates, run `git pull --rebase origin main` and push cleanly.
+- **Blood `0.0.26` compiler/FFI lessons (20-repo upgrade):**
+  - Declare direct `Dep` edges whenever importing a transitive package (`#8925`), and remove redundant `Grant` rows for direct deps.
+  - Drop `.to_owned()` on scalar `Map.get_view()` hits (`#9371` peels `i64`/`u64`/`f32`/`f64` automatically).
+  - Prefer direct `for x in move vec` over `@inline std.Vec.drain_with` when the body uses `?`.
+  - On Linux hosts without a global `clang`, point `BLOOD_CC` at a local/temporary Clang 16+ toolchain; on ext4 filesystems, treat `FICLONE` `EOPNOTSUPP` (exit `5`) honestly instead of silently claiming CoW savings.
+- **Measured optimization patterns (`v0.6.0`):**
+  - **Never scan SQLite on warm reads:** `broute pick` dropped `669 ms -> 5.28 ms` (`126x`, `0.45 ms` cached) by reading cached matrix JSON instead of re-opening T3 SQLite on every call.
+  - **Skip unused setup on hot paths:** `btest` cut uncached pytest peak RSS `-28%` (`8.2 -> 5.9 MiB`) by skipping SQLite init on clean passes; `bsandbox` skipped printable policy formatting on Linux execution; `bproxy` skipped hashing/redaction in quota-only mode.
+  - **Binary search & single-pass scanners:** `bgit` cut 4,000-conflict staging (`263 -> 246 ms`) via binary search; `blint` cut star-heavy shell scanning `26.0 -> 10.5 ms` (`2.5x`) with single-pass multiline quote/heredoc tracking.
+- **Agent-first CLI contract (101 live agent lessons):**
+  - **Never exit `0` on bad input:** unknown flags, repeated value flags, and missing targets exit `2`, naming the offending flag/value (never echoing secret values!) and showing one working command.
+  - **Every subcommand accepts `--help` (exit `0`)** and leads with *"Use this instead of X"* + copy-paste examples.
+  - **Never hide data silently:** window long lines around matches instead of returning `count: 0`, always emit `total` + `truncated` (even in `files_only`), show `(from cache)` / index age / exact skipped-item counts (`active + stale + clean = total`), drop guessed caps/ETA when live quota exists, and report unavailable accounts as `null`/`unknown` (never `0.0`).
+  - **When a Blood tool can't do a job, name the next Blood tool** (e.g. `bgit --help` -> `bsap` for worktrees) instead of letting agents fall back to stock tools.
 
 ---
 
