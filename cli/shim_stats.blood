@@ -19,8 +19,15 @@ priv struct BloodCall { ts: i64, us: u64, project: str, rejected: bool = false }
 priv struct ShimTally { calls: Vec<BloodCall> = [], other_calls: u64 = 0, fallbacks: u64 = 0 }
 
 /// Whether a shim runs this command of a Blood tool and may then reject the answer.
-priv fn is_shim_probe(tool: str, cmd: str) -> bool {
-    match tool { "git" => cmd == "status" || cmd == "changed-files", "pytest" => cmd == "pytest", "jq" => cmd == "query", _ => cmd == "search" }
+priv fn is_shim_probe(tool: str, e: btelemetry.TelemetryEvent) -> bool {
+    if tool == "git" {
+        return match e.cmd {
+            "status" | "changed-files" => true,
+            "init" | "rev-parse" | "add" => git_retry(e.cmd, e.exit, e.out_bytes == 0),
+            _ => false,
+        }
+    }
+    may_retry(tool, e.exit) && match tool { "pytest" => e.cmd == "pytest", "jq" => e.cmd == "query", _ => e.cmd == "search" }
 }
 
 // Successful queries and test runs cannot be the failed attempt behind a later fallback.
@@ -64,7 +71,9 @@ priv fn tally_shims(path: str, since: i64, until: i64, project: str, mut tallies
                 tallies[i].fallbacks += 1
                 reject_probe(mut tallies[i].calls, e)
             } else if e.tool == blood_tool(name) {
-                if is_shim_probe(name, e.cmd) && may_retry(name, e.exit) { tallies[i].calls.push(BloodCall { ts: e.ts, us: e.us, project: e.project.clone() }) }
+                if is_shim_probe(name, e) {
+                    tallies[i].calls.push(BloodCall { ts: e.ts, us: e.us, project: e.project.clone() })
+                }
                 else { tallies[i].other_calls += 1 }
             }
         }

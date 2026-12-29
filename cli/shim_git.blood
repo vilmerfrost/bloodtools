@@ -1,7 +1,93 @@
 namespace bloodtools
 
-// The Git calls that bgit answers byte for byte. bgit prints its own form of `log`, `show` and `diff`
-// and has no `rev-parse`, so those stay with Git.
+// bgit 2.5.2 answers init, rev-parse and add directly. Status and diff --name-only need
+// translation below. Git keeps log, show and patches.
+
+/// Permit one global -C. A -c override or any other global option belongs to Git.
+priv fn git_verb(args: Vec<str>) -> str {
+    if args.is_empty() { return "" }
+    if args[0] != "-C" { return args[0].clone() }
+    if args.len() < 3 || args[1].is_empty() { return "" }
+    args[2].clone()
+}
+
+/// Keep bgit-only switches (especially --no-fence) out of Git's option space.
+/// A word after add -- is always a path, even if it looks like a switch.
+priv fn git_native(args: Vec<str>) -> bool {
+    let verb = git_verb(args)
+    if verb != "init" && verb != "rev-parse" && verb != "add" { return false }
+    let i: u64 = if args[0] == "-C" { 3 } else { 1 }
+    let stage = false
+    let paths = false
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        if verb == "add" {
+            if a.starts_with(":") || a.is_empty() { return false }
+            if paths { stage = true; continue }
+            match a {
+                "--" => paths = true,
+                "-A" | "--all" | "-u" | "--update" => stage = true,
+                "-f" | "--force" => (),
+                _ => {
+                    if a.starts_with("-") { return false }
+                    stage = true
+                },
+            }
+        } else if verb == "init" {
+            match a {
+                "-q" | "--quiet" | "--bare" => (),
+                "-b" | "--initial-branch" => { if i >= args.len() { return false }; i += 1 },
+                _ => if a.starts_with("-") && !a.starts_with("--initial-branch=") && !a.starts_with("-b") { return false },
+            }
+        } else if a.starts_with("-") {
+            match a {
+                "--show-toplevel" | "--git-dir" | "--absolute-git-dir" | "--git-common-dir" | "--is-inside-work-tree" |
+                "--is-bare-repository" | "--abbrev-ref" | "--symbolic-full-name" | "--short" | "--verify" | "-q" | "--quiet" => (),
+                _ => if !a.starts_with("--short=") { return false },
+            }
+        }
+    }
+    verb != "add" || stage
+}
+
+/// Recognize a simple [init] entry. Git handles includes or unusual spellings we cannot prove.
+priv fn sets_initial_branch(path: str) -> bool needs { std.sys.Fs } {
+    let data = std.sys.Fs.read_regular_bounded_nofollow(path, 1_048_576) ?? return false
+    let init = false
+    for row in std.text.from_utf8_lossy(data.view_of()).lines() {
+        let line = std.text.ascii_lower_str(row.trim())
+        if line.starts_with("[") { init = line == "[init]" }
+        if init && line.starts_with("defaultbranch") && line["defaultbranch".len()..].trim().starts_with("=") { return true }
+    }
+    false
+}
+
+/// bgit omits Git's version-dependent branch advice. Decide before creating anything:
+/// retrying a successful init would print a reinitialization notice.
+priv fn init_may_hint(args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let base = if args[0] == "-C" { args[1].clone() } else { "." }
+    let dir = base.clone()
+    let bare = false
+    let start: u64 = if args[0] == "-C" { 3 } else { 1 }
+    for i in start..args.len() {
+        let a = args[i]
+        if a == "--bare" { bare = true }
+        else if a.starts_with("-") { return false } // Other accepted options set a branch or quiet mode.
+        else { dir = if a.starts_with("/") { a.clone() } else { std.path.join(base, a) } }
+    }
+    if !is_missing(std.path.join(dir, if bare { "HEAD" } else { ".git/HEAD" })) { return false }
+    if std.sys.Env.var("GIT_CONFIG_GLOBAL") is .Some(path) { return !sets_initial_branch(path) }
+    let home = std.sys.Env.var_non_empty("HOME") ?? return true
+    let xdg = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "$home/.config"
+    !sets_initial_branch("$home/.gitconfig") && !sets_initial_branch("$xdg/git/config")
+}
+
+/// Exit 3 on add is a refusal, even with -f. Retrying it can stage a fenced file.
+/// Only init refuses a conversion to bare that Git can perform. rev-parse 1 and 128 are final.
+priv fn git_retry(verb: str, code: u8, empty: bool) -> bool {
+    (verb == "init" && code == 3) || (empty && (code == 2 || code == 4))
+}
 
 @derive(Copy, Eq)
 priv enum GitForm {
@@ -92,8 +178,9 @@ priv const GIT_UNFINISHED: [str; 9] = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT
 
 priv fn plain_language(v: str) -> bool { v.is_empty() || v == "C" || v == "POSIX" || v.starts_with("C.") || v.starts_with("en") }
 
-priv fn git_env_plain(form: GitForm) -> bool needs { std.sys.Env } {
+priv fn git_env_plain(form: GitForm, native: bool) -> bool needs { std.sys.Env } {
     for (k, v) in std.sys.Env.vars() {
+        if native && (k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_NOSYSTEM" || k == "GIT_CONFIG_SYSTEM") { continue }
         if k.starts_with("GIT_") && !(for h in GIT_HARMLESS { if k == h { break true } } else { false }) { return false }
         if form == .Long && (k == "LANG" || k == "LANGUAGE" || k == "LC_ALL" || k == "LC_MESSAGES") && !plain_language(v) { return false }
     }
@@ -228,15 +315,22 @@ priv fn names_text(text: str, renames: bool) -> Option<str> {
 }
 
 priv fn route_git(call: ShimCall) -> Option<u8>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, ShimSys }
 {
+    if git_native(call.args) {
+        if !git_env_plain(.Long, true) || git_verb(call.args) == "init" && init_may_hint(call.args) { return .None }
+        for i in 0..call.raw.len() {
+            if call.raw[i].view_of() != std.bytes.of_str(call.args[i]).view_of() { return .None }
+        }
+        return probe_shim(call, find_blood("bgit", call.self_path)?, [], next_env(call), false)
+    }
     if !call.args.is_empty() && call.args[0] == "commit" {
         if !is_on("BLOODTOOLS_SHIM_GIT_COMMIT") || !commit_fits(call.args) { return .None }
         return .Some(become(find_blood("bgit", call.self_path)?, call.args, next_env(call)))
     }
     let plan = git_plan(call.args)?
     // On a terminal Git adds colours and a pager.
-    if std.sys.Stdio.is_tty(1) || !git_env_plain(plan.form) || !git_repo_plain() { return .None }
+    if std.sys.Stdio.is_tty(1) || !git_env_plain(plan.form, false) || !git_repo_plain() { return .None }
     // Git refuses a word that is a revision and a file.
     for r in plan.revs { if !is_missing(r) { return .None } }
     let bgit = find_blood("bgit", call.self_path)?

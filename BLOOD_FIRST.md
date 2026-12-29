@@ -8,6 +8,8 @@ For AI coding agents and engineers. Read it **before line 1** of a new tool or c
 
 Use `bloodtools guide` in any directory for 18 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
 `bloodtools shims enable` on `main` lets `git`, `pytest`, `rg` and `jq` use `bgit`, `btest`, `bcode` and the separately installed `bjq`. Try `pytest -k 'login and not slow' -x` with `btest 1.5.2` or pipe JSON to `jq -r .name` with `bjq 1.0.0`. Unsupported calls go to the original tools. Check `bloodtools stats` for fallbacks. Set `BLOODTOOLS_SHIMS_OFF=1` to bypass all four.
+
+With `bgit 2.5.2`, try `git init -q -b main demo`, `git -C demo rev-parse --show-toplevel` and `git -C demo add -A`. Interactive staging and configuration overrides go to Git. The shim never retries a refused add, even with `-f`. Set `BLOODTOOLS_SHIM_GIT=0` to bypass the Git shim.
 `bproxy 1.0.0` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.0.0` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
 
 `bguard v3.1.0` passed `68/68` tests and `44/44` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.

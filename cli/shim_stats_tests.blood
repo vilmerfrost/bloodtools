@@ -87,6 +87,13 @@ test "a rejected Blood answer is a fallback and not a hit" {
         let hit = log_row("bgit", "status", "demo", 101, 4000)
         std.sys.write_text(path, "$hit$hit$fell$hit")?
         assert shim_rates_text(shim_rates(path, 0, "", 1000)) == "Shims: git 2 Blood / 1 fallback (67%)\n"
+        for (verb, code, retry) in [("init", 0u8, false), ("init", 3, true), ("init", 4, true), ("rev-parse", 1, false),
+            ("rev-parse", 128, false), ("rev-parse", 2, true), ("add", 0, false), ("add", 3, false), ("add", 4, true)] {
+            let event = log_row("bgit", verb, "demo", 101, 4000).replace("\"exit\":0", "\"exit\":$code")
+            std.sys.write_text(path, "$event$fell")?
+            let rates = shim_rates(path, 0, "", 1000)
+            assert rates[0].fallback_calls == 1 && rates[0].blood_calls == if retry { 0u64 } else { 1u64 }
+        }
         let query = log_row("bjq", "query", "demo", 100, 300)
         let retry = query.replace("\"exit\":0", "\"exit\":3")
         let fallback = log_row("bshim", "jq-fallback", "demo", 100, 1200)

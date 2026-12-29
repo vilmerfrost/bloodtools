@@ -53,7 +53,11 @@ priv fn probe_shim(call: ShimCall, path: str, lead: Vec<str>, env: std.sys.EnvMa
     }
     let done = try std.sys.run_raw_inherit(cmd, opts)
     let code = match done { .Ok(exit) => exit_byte(exit), .Err(_) => 78u8 }
-    if may_retry(call.tool, code) {
+    let retry = if call.tool == "git" {
+        let empty = (try std.sys.Fs.lstat(out)) is .Ok(st) && st.len == 0
+        git_retry(git_verb(call.args), code, empty)
+    } else { may_retry(call.tool, code) }
+    if retry {
         if stdin {
             reset_input(input) ?? return .Some(2)
         }

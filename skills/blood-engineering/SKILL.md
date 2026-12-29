@@ -207,6 +207,8 @@ broute watch --live
   bloodtools versions --json
   bloodtools doctor --pin config/bloodtools-pin.json
   ```
+  Test with `bgit 2.5.2` for `git init`, `git rev-parse` and noninteractive `git add`, including `-C DIR`. Leave fresh init with Git when it may print branch advice. Compare both streams, status and staged object IDs. Retry exits 2 and 4 on empty stdout and exit 3 only for init. Keep add refusals and rev-parse exits 1 and 128 final. Check one `git-fallback` per retry in `bloodtools stats`. Use `BLOODTOOLS_SHIM_GIT=0` to bypass bgit.
+
   For shims, test in a scratch directory with `sh cli/shims_e2e.sh`. Use `btest 1.5.2` for `-k EXPR`, `-x` and `--exitfirst`. Use pytest when settings affect selection or a flag is unsupported. Install `bjq 1.0.0` separately for JSON and JSONL queries. Check both streams, stdin replay, exit status, and one `jq-fallback` row for each retry. `BJQ_OFF=1` or `BLOODTOOLS_SHIM_JQ=0` bypasses bjq.
   Pin a release download with `install.sh --sha256 HEX` (or `BLOODTOOLS_SHA256`). A pin disables source builds.
   Run `bloodtools update --check --json` before `bloodtools update`. The updater always checks `SHA256SUMS` and also requires a match for any `--sha256 HEX` pin.

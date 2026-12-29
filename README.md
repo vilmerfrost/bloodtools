@@ -136,7 +136,7 @@ Each shim is a symlink to `bloodtools`. There are no wrapper scripts and `enable
 
 | You type | Goes to Blood | Goes to the real tool |
 |---|---|---|
-| `git` | `status`, `status --short` / `--porcelain` with `-b`, `-u*` or `--no-renames`, and `diff --name-only [--cached] [REV [REV]]` | Everything else, including `log`, `rev-parse`, patches and all commands that write |
+| `git` | `init`, `rev-parse` and noninteractive `add` with `bgit 2.5.2`, plus `status`, `status --short` / `--porcelain` with `-b`, `-u*` or `--no-renames`, and `diff --name-only [--cached] [REV [REV]]` | Configuration overrides, interactive staging, unsupported flags, `log`, `show`, patches and other commands |
 | `pytest` | `btest pytest` with supported flags, including `-k 'login and not slow'`, `-x` and `--exitfirst` in 1.5.2. A selection with no matches exits 5 | `--tb`, `--cov`, parametrized node IDs, settings that select tests or change verdicts (`addopts`, `testpaths`, `filterwarnings` and similar), and exits 2 or 78 from `btest` |
 | `rg` | A literal pattern in one named file, with `-i -F -l -n -A -B -C` | Regular expressions, directories, stdin, no match, and all other flags |
 | `jq` | `bjq` for common JSON and JSONL filters, files and pipes with `-r -c -s -n -e -S`, their long forms, `--tab`, `--arg`, `--argjson` and `-f FILE` | Terminal output, color flags, raw input, streaming mode, modules, YAML or TOML filenames, unsupported options, a missing bjq or a rejected query |
@@ -145,9 +145,15 @@ Install [bjq 1.0.0](https://github.com/vilmerfrost/bjq) separately beside the hu
 
 The shim saves piped JSON in a private temporary directory and waits for the query to finish before printing results. This lets jq reread the input after a failed attempt. Use `BLOODTOOLS_SHIM_JQ=0` for a continuous feed. The shim also holds btest output until it knows whether to retry with pytest.
 
-`git` calls go to `bgit` only at the top of a checkout. Git keeps the call when output is a terminal, for a file added next to one deleted (a possible rename), conflicts, submodules, detached heads, a branch behind its upstream, other languages, and settings that change the output. `bgit` prints its own form of `log`, `show` and `diff` and has no `rev-parse`. `rg` keeps a file whose folder also holds folders or links, because `bcode` would walk them.
+The three new Git routes accept a leading `-C DIR`. Use [bgit 2.5.2](https://github.com/vilmerfrost/bgit/tree/090c138441d6fc452c3d79cf1eb1896d80f45ac7) beside the hub or on PATH. The shim holds both streams until bgit answers. An unsupported request (exit 2 or 4 with empty stdout) goes to Git with its original arguments and one `git-fallback` row. A global `-c`, `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` goes straight to Git.
 
-- **Off switches:** `BLOODTOOLS_SHIMS_OFF=1` for all shims, or `BGIT_OFF=1`, `BTEST_OFF=1`, `BCODE_OFF=1` and `BJQ_OFF=1` for one. `BLOODTOOLS_SHIM_JQ=0` also bypasses bjq.
+- `git init` takes `-b` / `--initial-branch`, `--bare`, `-q` / `--quiet` and a directory. Git handles templates, shared repositories, separate Git directories, object formats and conversion of a checkout's Git directory to bare (bgit exit 3). A fresh, non-quiet init stays with Git when it might print default branch advice. Use `-q`, `-b` or a global `init.defaultBranch` to use bgit for new repositories. bgit creates no sample hooks.
+- `git rev-parse` resolves revisions and reports repository paths, including in linked worktrees. Git handles ranges, `HEAD:file`, `@{u}` and `--`. Exit 128 and a quiet verification failure (1) are final answers.
+- `git add` supports files, folders, `--`, `-A`, `-u` and `-f`. An explicit fence refusal (exit 3) is final, even with `-f`. For broad selections bgit lists withheld files. Git handles interactive options, alternate indexes and unsupported filters.
+
+Only the `status` and `diff --name-only` translations require the top of a checkout. Git keeps those calls for terminal output, possible renames, conflicts, submodules, detached heads, a branch behind its upstream, other languages and settings that change the output. `rg` keeps a file whose folder also holds folders or links, because `bcode` would walk them.
+
+- **Off switches:** `BLOODTOOLS_SHIMS_OFF=1` for all shims, or `BGIT_OFF=1`, `BTEST_OFF=1`, `BCODE_OFF=1` and `BJQ_OFF=1` for one. `BLOODTOOLS_SHIM_GIT=0` bypasses bgit and `BLOODTOOLS_SHIM_JQ=0` bypasses bjq.
 - **`BLOODTOOLS_SHIM_RG_DIRS=1`** also sends directory searches to `bcode`. **It skips files that `rg` shows:** binary files, files over 2 MiB, hard links and names that look like secrets. It also ignores `.ignore` files. That is why it is off by default.
 - **`BLOODTOOLS_SHIM_GIT_COMMIT=1`** sends `git commit -m` to `bgit`, which runs **no Git hooks**. Off by default.
 - **No loops:** the search for the real binary skips every shim directory and every path that leads back to `bloodtools`. `BLOODTOOLS_SHIM_DEPTH` counts nested calls: from 2 a shim runs the real tool, `/usr/bin` first, and at 8 it stops with exit 126.

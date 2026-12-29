@@ -1,12 +1,12 @@
 #!/bin/sh
-# Run after building ./bloodtools in cli/. Needs git, rg, jq, bgit, bcode, bjq and btest 1.5.2+ on PATH.
+# Build the hub first. Needs git, rg, jq, bgit 2.5.2+, bcode, bjq and btest 1.5.2+ on PATH.
 # Compares every shim call with the real tool, in a temporary directory. Nothing outside it changes.
 set -eu
 cd "$(dirname "$0")"
 tmp=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/real" "$tmp/home"
-cp ./bloodtools "$tmp/bin/bloodtools"
+cp "${BLOODTOOLS_BIN:-./bloodtools}" "$tmp/bin/bloodtools"
 log="$tmp/log"
 # Each tool runs behind a script that notes its name, so the log shows the route.
 note() { printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$1" "$log" "$3" > "$2/$1"; chmod +x "$2/$1"; }
@@ -16,7 +16,7 @@ printf '#!/bin/sh\necho pytest >> "%s"\necho "pytest got $*"\ncase "$*" in *boom
 chmod +x "$tmp/real/pytest"
 hub="$tmp/bin/bloodtools"
 shims="$tmp/shims"
-unset BJQ_OFF BLOODTOOLS_SHIM_JQ BLOODTOOLS_NO_TELEMETRY PYTEST_ADDOPTS BLOODTOOLS_SHIMS_OFF BGIT_OFF BTEST_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_SHIM_GIT_COMMIT BLOODTOOLS_SHIM_RG_DIRS RIPGREP_CONFIG_PATH || true
+unset BJQ_OFF BLOODTOOLS_SHIM_JQ BLOODTOOLS_NO_TELEMETRY PYTEST_ADDOPTS BLOODTOOLS_SHIMS_OFF BGIT_OFF BLOODTOOLS_SHIM_GIT BTEST_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_SHIM_GIT_COMMIT BLOODTOOLS_SHIM_RG_DIRS RIPGREP_CONFIG_PATH || true
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 export HOME="$tmp/home" BLOODTOOLS_TELEMETRY=0 LC_ALL=C TMPDIR="$tmp"
 unset XDG_CONFIG_HOME || true
@@ -63,7 +63,101 @@ code=0; "$hub" shims enable --dir "$tmp/bin" 2> /dev/null || code=$?
 [ "$code" = 2 ] || die "enable accepted the directory of the hub"; ok
 echo "PASS enable, status and refusals"
 
-# git.
+# git init. Use the same path twice so the notices have to match byte for byte.
+cd "$tmp"
+git config --global init.defaultBranch main
+fresh_init() {
+  want=$1; shift
+  mkdir init-case
+  git -C init-case init "$@" > a.out 2> a.err
+  git -C init-case symbolic-ref HEAD > a.head
+  rm -rf init-case; mkdir init-case; : > "$log"
+  PATH="$shims:$plain" git -C init-case init "$@" > b.out 2> b.err
+  [ "$(route)" = "$want" ] || die "init $*: went to $(route)"
+  git -C init-case symbolic-ref HEAD > b.head
+  for stream in out err head; do diff "a.$stream" "b.$stream" || die "init $*: $stream"; done
+  rm -rf init-case; ok
+}
+fresh_init bgit
+fresh_init bgit -q -b trunk
+fresh_init bgit --bare
+mkdir templates; echo custom > templates/description
+fresh_init git --template="$tmp/templates"
+git config --global init.templateDir "$tmp/templates"
+fresh_init git
+[ "$(head -1 "$log")" = bgit ] || die "init.templateDir did not retry"
+git config --global --unset init.templateDir
+export GIT_DIR="$tmp/init-case/custom"
+fresh_init git -q
+unset GIT_DIR
+git config --global --unset init.defaultBranch
+fresh_init git
+fresh_init git --bare
+fresh_init bgit -q
+fresh_init bgit -b main
+PATH="$shims:$plain" git init --quiet --initial-branch main stage
+[ "$(route)" = bgit ] || die "git init DIR"; ok
+same bgit git -C stage init
+same bgit git -C stage init -b ignored
+same bgit git -C stage rev-parse HEAD
+[ "$b" = 128 ] || die "unborn HEAD"
+same bgit git -C stage rev-parse --verify -q HEAD
+[ "$b" = 1 ] || die "quiet verification"
+same git git -c init.defaultBranch=main -C stage init
+# An older bgit rejects both commands without stdout. Only Git's answer escapes.
+mv "$tmp/bin/bgit" "$tmp/bgit.kept"
+printf '#!/bin/sh\necho bgit >> "%s"\necho unsupported >&2\nexit 2\n' "$log" > "$tmp/bin/bgit"
+chmod +x "$tmp/bin/bgit"
+same git git -C stage init -q
+same git git -C stage rev-parse --git-dir
+mv "$tmp/bgit.kept" "$tmp/bin/bgit"
+git init -q conversion; : > "$log"
+PATH="$shims:$plain" git init --bare conversion/.git > b.out 2> b.err
+[ "$(cat "$log")" = "$(printf 'bgit\ngit')" ] && [ ! -s b.err ] && [ "$(git --git-dir=conversion/.git config core.bare)" = true ] || die "bare conversion"
+ok
+echo "PASS git init"
+
+# Compare the staged paths, modes and object IDs from the same starting index.
+cd stage
+mkdir sub; echo test > sub/a; echo other > other; git read-tree --empty
+stage_same() {
+  expect=$1; shift
+  index=${GIT_INDEX_FILE:-.git/index}
+  cp "$index" "$tmp/base"
+  git "$@" > "$tmp/a.out" 2> "$tmp/a.err" < /dev/null
+  git ls-files --stage > "$tmp/a.index"
+  cp "$tmp/base" "$index"; : > "$log"
+  PATH="$shims:$plain" git "$@" > "$tmp/b.out" 2> "$tmp/b.err" < /dev/null
+  [ "$(route)" = "$expect" ] || die "$*: went to $(route)"
+  git ls-files --stage > "$tmp/b.index"
+  for stream in out err index; do diff "$tmp/a.$stream" "$tmp/b.$stream" || die "$*: $stream"; done
+  ok
+}
+stage_same bgit add other
+stage_same bgit -C sub add a
+echo new > new; rm other; echo changed >> sub/a
+stage_same bgit add -u
+stage_same bgit add -A
+stage_same git add -p
+stage_same git -c core.filemode=false add new
+export GIT_INDEX_FILE="$tmp/alternate"; git read-tree --empty
+stage_same git add new
+unset GIT_INDEX_FILE
+echo 'filtered filter=demo' > .gitattributes; echo data > filtered
+stage_same git add filtered
+# Inert empty fixtures exercise both the name and hard-link fences.
+: > dummy.pem; : > linked; ln linked alias
+for fenced in dummy.pem linked; do
+  for opt in '' -f; do
+    : > "$log"; code=0
+    PATH="$shims:$plain" git add ${opt:+"$opt"} "$fenced" > "$tmp/out" 2> "$tmp/err" || code=$?
+    [ "$code" = 3 ] && [ "$(cat "$log")" = bgit ] && grep -q 'refused:' "$tmp/err" && [ -z "$(git ls-files "$fenced")" ] || die "add $opt bypassed the fence"
+    ok
+  done
+done
+echo "PASS git add and fence"
+
+# git status, diff and rev-parse.
 repo="$tmp/repo"
 git init -q --bare "$tmp/up.git"
 git init -q "$repo"; cd "$repo"
@@ -91,10 +185,18 @@ rm b; same bgit git status
 same bgit git diff --name-only
 for f in "status --ignored" "status --porcelain=v2" "status -z" "status -sz" "status --renames" "status -- a" "log -n 2" "log --oneline -n 2" "log --format=%H" \
   "log --stat" "log --graph --oneline" "log -p -1" "diff" "diff --cached" "diff --stat" "diff --name-status" "diff --name-only -z" "diff --name-only HEAD~1...HEAD" \
-  "diff --name-only no-such-rev" "rev-parse HEAD" "rev-parse --show-toplevel" "rev-parse --abbrev-ref HEAD" "worktree list" "stash list" "config user.name" "no-such-command" "--version" "push --help-me"; do
+  "diff --name-only no-such-rev" "rev-parse HEAD:a" "rev-parse @{u}" "rev-parse HEAD~1..HEAD" "rev-parse --unknown-option" "rev-parse --" "worktree list" "stash list" "config user.name" "no-such-command" "--version" "push --help-me"; do
   # shellcheck disable=SC2086
   same git git $f
 done
+for f in HEAD "--short HEAD" "--short=10 HEAD" "--abbrev-ref HEAD" "--symbolic-full-name HEAD" "--verify --quiet HEAD" \
+  --show-toplevel --git-dir --absolute-git-dir --git-common-dir --is-inside-work-tree --is-bare-repository; do
+  # shellcheck disable=SC2086
+  same bgit git rev-parse $f
+done
+same bgit git -C d rev-parse --git-dir --show-toplevel HEAD
+same bgit git -C "$tmp/up.git" rev-parse --is-bare-repository
+export BLOODTOOLS_SHIM_GIT=0; same git git rev-parse HEAD; unset BLOODTOOLS_SHIM_GIT
 # A state that bgit describes otherwise belongs to Git.
 git rm -q --cached d/c; git mv a moved; same git git status; same git git status --porcelain; same bgit git status --porcelain --no-renames
 same git git diff --name-only --cached; same bgit git diff --name-only --cached --no-renames
@@ -109,6 +211,7 @@ export LC_ALL=sv_SE.UTF-8; same git git status; export LC_ALL=C
 export GIT_DIR="$repo/.git"; same git git status; unset GIT_DIR
 git checkout -q --detach; same git git status; git checkout -q main
 git worktree add -q "$tmp/tree" -b side; cd "$tmp/tree"; echo w >> a; same bgit git status; same bgit git diff --name-only; git commit -qam side; cd "$repo"
+same bgit git -C "$tmp/tree" rev-parse --show-toplevel --git-dir --git-common-dir HEAD
 echo x >> a; git commit -qam x; git merge -q side > /dev/null 2>&1 || true
 same git git status; same git git status --porcelain; same git git diff --name-only; git merge --abort
 git init -q nested; (cd nested && git config user.name T && git config user.email t@example.com && git commit -q --allow-empty -m n); git add nested 2> /dev/null
@@ -270,7 +373,7 @@ none() { code=0; "$@" > "$tmp/b.out" 2> "$tmp/b.err" < /dev/null || code=$?; }
 none env PATH="$shims" "$shims/pytest" --tb=short
 if [ -x /usr/bin/pytest ]; then ok; else [ "$code" = 2 ] || die "only shims on PATH: exit $code"; ok; fi
 ln -s "$shims" "$tmp/alias"; mkdir "$tmp/other"; ln -s "$hub" "$tmp/other/git"
-: > "$log"; PATH="$shims:$tmp/alias:$tmp/other:$plain" git rev-parse HEAD > /dev/null; [ "$(cat "$log")" = git ] || die "a second shim directory was used"; ok
+: > "$log"; PATH="$shims:$tmp/alias:$tmp/other:$plain" git log -1 > /dev/null; [ "$(cat "$log")" = git ] || die "a second shim directory was used"; ok
 for d in one two; do mkdir "$tmp/$d"; cp "$hub" "$tmp/$d/git"; cp "$hub" "$tmp/$d/rg"; done
 none env PATH="$tmp/one:$tmp/two" git rev-parse HEAD; [ "$code" = 0 ] && [ "$(cat "$tmp/b.out")" = "$(git rev-parse HEAD)" ] || die "copies of the hub: exit $code"; ok
 mkdir "$tmp/wrap"; printf '#!/bin/sh\necho again >> "%s"\nexec pytest "$@"\n' "$log" > "$tmp/wrap/pytest"; chmod +x "$tmp/wrap/pytest"
@@ -308,7 +411,18 @@ echo "got \$*"
 exit 5
 END
 cd "$repo"
-falls git repo 0 log --grep=PRIVATE; falls git repo 0 rev-parse --verify no-such-PRIVATE; (cd d && falls git repo 0 status)
+falls git repo 0 log --grep=PRIVATE; falls git repo 0 rev-parse HEAD:no-such-PRIVATE; (cd d && falls git repo 0 status)
+falls git repo 0 rev-parse --unknown-PRIVATE
+falls git repo 0 init --template="$tmp/templates" -q "$tmp/templated"
+falls git repo 0 add -p
+same bgit git -C "$tmp/stage" init -q
+same bgit git add a
+same bgit git rev-parse --short HEAD
+same bgit git rev-parse --verify -q missing
+same bgit git rev-parse missing
+same git git rev-parse HEAD:a
+BLOODTOOLS_TELEMETRY=0 "$hub" stats --file "$events" --json | jq -e '.shims[] | select(.name=="git" and .blood_calls==5 and .fallback_calls==1)' || die "git probe counted twice"
+rm "$events"; ok
 # The shim waits for a call with bytes that are not UTF-8, so the row holds the real exit status.
 falls git repo 128 rev-parse "$bad"
 for v in BGIT_OFF BLOODTOOLS_SHIMS_OFF; do export "$v=1"; falls git repo 0 status; unset "$v"; done

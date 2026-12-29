@@ -2,7 +2,30 @@ namespace bloodtools
 
 // The routes run against the real tools in shims_e2e.sh.
 
-test "git routes only the calls that bgit answers exactly" {
+test "git init, rev-parse and add pass only compatible words to bgit" {
+    for line in ["init", "-C dir init -q -b main", "init --bare --initial-branch=main d", "init --initial-branch main",
+        "rev-parse HEAD", "-C d rev-parse --short=9 HEAD", "rev-parse --verify -q ref", "rev-parse HEAD:file", "rev-parse @{u}",
+        "add file", "add -A", "add --update", "-C dir add -u .", "add -f -- --no-fence"] {
+        assert git_native(line.split(" "))
+    }
+    for line in ["", "-C", "-C path", "-C d -C e init", "-c a.b=x init", "init -c x.y=z", "init --template=d", "init --shared",
+        "init --object-format=sha256", "init --separate-git-dir d", "init --json", "init -b", "rev-parse --", "rev-parse --version",
+        "rev-parse --help", "rev-parse --json", "rev-parse -C d", "add", "add --", "-c a.b=c add a", "add --no-fence file",
+        "add -p", "add --patch", "add -i", "add --interactive", "add -e", "add --edit", "add --renormalize .", "add --chmod=+x f",
+        "add -N f", "add --intent-to-add f", "add --sparse f", "add -C d file", "add --json a"] {
+        assert !git_native(line.split(" "))
+    }
+}
+
+test "git retries only unanswered calls and never an add refusal" {
+    for verb in ["init", "rev-parse", "add"] {
+        for code in [2u8, 4] { assert git_retry(verb, code, true) && !git_retry(verb, code, false) }
+        for code in [0u8, 1, 128] { assert !git_retry(verb, code, true) }
+        assert git_retry(verb, 3, true) == (verb == "init")
+    }
+}
+
+test "git status and diff translation plans" {
     for line in ["status", "status --porcelain", "status --porcelain=v1 -b", "status -sb -uall", "status --short --no-renames",
         "diff --name-only", "diff --staged --name-only HEAD~2 HEAD", "diff --name-only main..topic"] {
         assert git_plan(line.split(" ")).is_some()

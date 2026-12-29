@@ -24,14 +24,17 @@ bloodtools stats shows how many calls Blood answered and how many ran the real t
   --tools CSV        names to link (default git,pytest,rg,jq)
 
 Blood answers only what it can answer exactly like the real tool. The rest runs the real tool:
-  git     bgit: status (plain, --short, --porcelain) and diff --name-only at the top of a repository
+  git     bgit 2.5.2: init, rev-parse and noninteractive add (also with -C DIR).
+          Git handles fresh init when it may print default branch advice.
+          A refused add stays refused, even with -f. Git handles overrides and interactive staging.
+          Also status (plain, --short, --porcelain) and diff --name-only at the top of a repository.
   pytest  btest: -k EXPR, -x or --exitfirst with btest 1.5.2+, unless settings such as addopts apply
   rg      bcode: a literal pattern in one named file
   jq      bjq: JSON and JSONL queries, including -rcsneS, --tab, --arg, --argjson and -f
           Install bjq separately. Terminal output and unsupported options go to jq.
 
 Off:  BLOODTOOLS_SHIMS_OFF=1 (all), BGIT_OFF=1, BTEST_OFF=1, BCODE_OFF=1, BJQ_OFF=1,
-      BLOODTOOLS_SHIM_JQ=0
+      BLOODTOOLS_SHIM_GIT=0, BLOODTOOLS_SHIM_JQ=0
 More: BLOODTOOLS_SHIM_GIT_COMMIT=1 sends git commit to bgit, which runs NO Git hooks.
       BLOODTOOLS_SHIM_RG_DIRS=1 sends rg directory searches to bcode, which skips binary files,
       files over 2 MiB, hard links and files that look like secrets.
@@ -241,7 +244,7 @@ priv fn route_pytest(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, 
 
 priv fn shim_off(name: str) -> bool needs { std.sys.Env } {
     match name {
-        "git" => is_on("BGIT_OFF"),
+        "git" => is_on("BGIT_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_GIT") == .Some("0"),
         "pytest" => is_on("BTEST_OFF"),
         "jq" => is_on("BJQ_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_JQ") == .Some("0"),
         _ => is_on("BCODE_OFF"),
