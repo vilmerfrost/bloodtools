@@ -43,7 +43,7 @@ priv fn parse_sync(args: Vec<str>) -> SyncOptions fails { CliError } {
     let i = 1u64
     while i < args.len() {
         let flag = args[i]
-        if flag != "--host" && seen.contains(flag) {
+        if seen.contains(flag) {
             fail CliError.InvalidArgs { detail: "duplicate flag: $flag" }
         }
         seen.push(flag.clone())

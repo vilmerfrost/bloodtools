@@ -2,8 +2,8 @@
 set -eu
 
 REPO="vilmerfrost/bloodtools"
-DEFAULT_VERSION="v0.5.7"
-ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud"
+DEFAULT_VERSION="v0.6.0"
+ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox"
 
 PREFIX="${PREFIX:-$HOME/.local/bin}"
 SRC_DIR="${SRC_DIR:-$HOME/.local/share/bloodtools}"
@@ -19,18 +19,18 @@ SELECTED_TOOLS=""
 
 usage() {
   cat <<'EOF'
-bloodtools installer — pure-Blood 0.0.26 suite (16 CLIs including bloodtools)
+bloodtools installer — pure-Blood 0.0.26 suite (18 CLIs including bloodtools)
 
 Usage:
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- [OPTIONS] [TOOL...]
 
 Options:
-  --single-file       Install the 1-file BLDTLS01 bundle + symlinks for 15 tools
+  --single-file       Install the 1-file BLDTLS01 bundle + symlinks for 17 tools
   --uninstall         Remove unchanged suite binaries and links recorded in the prefix
-  --list-tools        Print the 16 release CLI names
+  --list-tools        Print the 18 release CLI names
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
-  --version TAG       Release tag to install (default: v0.5.7)
+  --version TAG       Release tag to install (default: v0.6.0)
   --base-url URL      HTTPS release mirror or file:/// fixture (requires a pin)
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
   --with-bpython      Include the optional Python runtime and its stdlib/ (build if missing with Blood + git, unless pinned)
@@ -39,7 +39,7 @@ Options:
   -h, --help          Show this help message
 
 Tools (the bloodtools hub is always installed):
-  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud
+  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox
 Shared libraries: bsafe and bcow (source dependencies, no commands).
 EOF
 }
@@ -184,6 +184,7 @@ if [ -n "$SELECTED_TOOLS" ]; then
 else
   TOOLS="$ALL_TOOLS"
   case "$VERSION:$FROM_SOURCE" in
+    v0.5.*:0) TOOLS="${ALL_TOOLS%% bproxy *}" ;;
     v0.[0-4].*:0) TOOLS="${ALL_TOOLS%% bgit *}" ;;
   esac
 fi

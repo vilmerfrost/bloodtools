@@ -50,6 +50,7 @@ pub struct DoctorReport {
     pub deps: Vec<DoctorDepCheck>,
     pub healthy_tools: u64,
     pub total_tools: u64,
+    pub pin_warning: str = "",
 }
 
 pub struct LinkResult {
@@ -83,7 +84,7 @@ pub fn render_list_output(
     if json_mode {
         out.push_str("{\"version\":\"${VERSION}\",\"bundled\":")
         out.push_str(if manifest is .Some(_) { "true" } else { "false" })
-        out.push_str(",\"tools\":[")
+        out.push_str(",\"breakdown\":${std.json.encode(BREAKDOWN)},\"tools\":[")
         let first = true
         for t in tools {
             let info = resolve_tool_info(t.name, self_path, argv0_dir, manifest)
@@ -100,7 +101,7 @@ pub fn render_list_output(
         return std.text.from_utf8_lossy(out.view_of())
     }
     let mode_tag = if manifest is .Some(_) { "single-file bundle" } else { "hub" }
-    out.push_str("bloodtools ${VERSION} (${mode_tag})\n\n")
+    out.push_str("bloodtools ${VERSION} (${mode_tag})\n${BREAKDOWN}\n\n")
     out.push_str("${pad_right("TOOL", 12u64)} ${pad_right("STATUS", 11u64)} ${pad_right("SIZE", 10u64)} PATH\n")
     out.push_str("${pad_right("----", 12u64)} ${pad_right("------", 11u64)} ${pad_right("----", 10u64)} ----\n")
     for t in tools {
@@ -158,9 +159,12 @@ priv fn probe_command(program: str, args: Vec<str>) -> (bool, str) needs { std.s
 /// Health of an installed tool. `bpython --version` works even without `stdlib/` beside the
 /// executable, so for bpython a real import has to succeed as well.
 priv fn probe_tool(name: str, exec_path: str) -> (bool, str) needs { std.sys.Process } {
-    if name == "blint" || name == "bguard" { return probe_command(exec_path, ["--help"]) }
-    let (ok_v, det_v) = probe_command(exec_path, ["--version"])
-    let (ok, det) = if ok_v { (true, det_v) } else { probe_command(exec_path, ["--help"]) }
+    let (ok, det) = probe_command(exec_path, ["--version"])
+    if ok && name != "bpython" {
+        let prefix = "${name} "
+        if det.starts_with(prefix) && valid_tag("v${det[prefix.len()..det.len()]}") { return (true, det) }
+        return (false, "unexpected --version output from $name")
+    }
     if !ok || name != "bpython" {
         return (ok, det)
     }
@@ -269,6 +273,21 @@ priv fn probe_dep_binary(label: str, bin: str, arg: str) -> DoctorDepCheck needs
     }
 }
 
+priv fn doctor_pin_warning(explicit: str) -> str needs { std.sys.Fs } fails { CliError } {
+    let path = if explicit.is_empty() { "./config/bloodtools-pin.json" } else { explicit.clone() }
+    if explicit.is_empty() && !((try { std.sys.Fs.exists(path)? }) is .Ok(true)) { return "" }
+    let pin = load_sync_pin(path)?
+    if pin.version == "v$VERSION" { return "" }
+    let safe = true
+    for i in 0..path.len() {
+        let c = path.byte(i)
+        if !(std.text.is_ascii_digit(c) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) ||
+            c == 45 || c == 46 || c == 47 || c == 95) { safe = false }
+    }
+    let arg = if !safe { "'${path.replace("'", "'\\''")}'" } else { path.clone() }
+    "pin mismatch: installed v$VERSION, expected ${pin.version}. Run bloodtools sync --pin $arg"
+}
+
 pub fn run_doctor(
     self_path: str,
     argv0_dir: str,
@@ -349,6 +368,7 @@ pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
         out.push_str(if rep.on_path { "true" } else { "false" })
         out.push_str(",\"bundled\":")
         out.push_str(if rep.bundled { "true" } else { "false" })
+        out.push_str(",\"pin_warning\":${std.json.encode(rep.pin_warning)}")
         out.push_str(",\"healthy_tools\":${rep.healthy_tools},\"total_tools\":${rep.total_tools},\"tools\":[")
         let i: u64 = 0u64
         while i < rep.tools.len() {
@@ -374,6 +394,7 @@ pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
     }
     let path_badge = if rep.on_path { "PASS" } else { "WARN" }
     out.push_str("bloodtools doctor (${VERSION})\n")
+    if !rep.pin_warning.is_empty() { out.push_str("[WARN] ${rep.pin_warning}\n") }
     out.push_str("  install dir : ${rep.install_dir}\n")
     out.push_str("  on PATH     : [${path_badge}] ")
     if rep.on_path {
@@ -484,6 +505,13 @@ priv fn mcp_entry_json(name: str, bbrain_db: str) -> Option<str> {
 }
 
 pub fn render_mcp_config(target: str) -> str needs { std.sys.Env } fails { CliError } {
+    // Both tools wrap a real stdio server. Leave them opt-in to avoid
+    // spawning duplicate servers when a client imports "all".
+    if target == "bproxy" || target == "bsandbox" {
+        let args: Vec<str> = if target == "bproxy" { ["mcp", "--", "bcode", "mcp"] }
+            else { ["run", "--no-net", "--", "bcode", "mcp"] }
+        return "{\"mcpServers\":{\"${target}\":{\"command\":\"${target}\",\"args\":${std.json.encode(args)}}}}\n"
+    }
     let bbrain_db = default_bbrain_db_path()
     let names: Vec<str> = []
     for t in suite_tools() {

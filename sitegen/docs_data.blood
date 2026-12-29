@@ -91,7 +91,7 @@ pub fn all_field_laws() -> Vec<FieldLaw> {
         tag: "AGENT-FIRST CLI",
         title: "--json, --compact, honest exits & < 950 KB WebP reports",
         metric: "-98.8% tokens",
-        summary: "Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bcomp: 1; bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back to stock python3/pytest/bash for run/pytest/selftests (shard, canary or a missing runner: 78); BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 or BDIFF_LIVE_OFF=1 claim-check (valid JSON under --json)/MCP only; BMERGE_OFF=1 apply/rollback report REFUSED_OFF and exit 0; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports < 950 KB with inline WebP and flex-shrink: 0.",
+        summary: "Expose --json, compact summaries, and doctor --cleanup for zero leaked daemons. Usage errors exit 2 (bbrain DB errors: 2). Kill switches vary: BVIEW_OFF=1 exits 78 (--version/doctor run); BSSH_OFF=1 exits 78 on exec/up/run/ping (status/doctor run); BTEST_OFF=1 falls back to stock python3/pytest/bash for run/pytest/selftests (shard, canary or a missing runner: 78); BSYNTH_OFF=1 pr-check/nightwatch/MCP only; BDIFF_OFF=1 or BDIFF_LIVE_OFF=1 claim-check (valid JSON under --json)/MCP only; BMERGE_OFF=1 apply/rollback report REFUSED_OFF and exit 0; BROUTE_OFF=1 pick/MCP only; BCOMP_OFF=1 passthrough; BBRAIN_OFF=1 MCP only; bpython none. Keep HTML reports < 950 KB with inline WebP and flex-shrink: 0.",
         code: "bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json",
     })
     out
@@ -275,7 +275,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "btest",
         name: "btest",
         category: "Testing & QA",
-        summary: "Detect .venv or choose --python PATH. In auto mode, stock pytest confirms failed files when available. Set attributes on config, session and request. Test pgvector, roles, settings and RLS in the simulator or use native psycopg over TCP. 85/85 unit tests, 33/33 torture and 50/50 mutations.",
+        summary: "Version 1.5.0 changes the cache key. --compact prints only the summary and rerun: preserves flags. Detect .venv or choose --python PATH. In auto mode, stock pytest confirms failed files when available. Set attributes on config, session and request. Test pgvector, roles, settings and RLS in the simulator or use native psycopg over TCP. 93/93 unit tests, 34/34 torture and 50/50 mutations.",
         commands: "btest --version\nbtest pytest --help\nbtest pytest tests/ --cache-shared --changed-from main --progress-jsonl --compact\nbtest cache merge --from shard1.db --from shard2.db --to shared.db\nbtest run --repo . --flake-check --strict-blood",
         flags_note: "--python PATH, --cache-shared, --changed-from <ref>, --progress-jsonl, cache merge, --engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict/--flake-only, --pg-pool, --pg-tx-rollback, --chaos, --json",
         exit_json: "Exit 0 pass · 1 failure · 2 usage · 4/5 pytest empty/usage · BTEST_OFF=1: run/pytest/selftests use stock python3/pytest/bash with real exit code; shard, canary or missing runner exit 78 · --json & --progress-jsonl",
@@ -299,7 +299,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "bssh",
         name: "bssh",
         category: "Remote & Fleet",
-        summary: "Tap Paste on the first mobile keybar. HTTPS uses the Clipboard API and HTTP opens a paste prompt. bssh 1.1 (32/32 torture) supports 39 µs encrypted exec, 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, non-TTY stdin EOF, --policy <toml> (exit 77), outbound phone relay / Face ID Passkey, and zero-bloat Red & Black Web/PWA UI.",
+        summary: "Tap Paste on the first mobile keybar. HTTPS uses the Clipboard API and HTTP opens a paste prompt. bssh 1.5.0 (32/32 torture) supports 39 µs encrypted exec, 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, non-TTY stdin EOF, --policy <toml> (exit 77), outbound phone relay / Face ID Passkey, and zero-bloat Red & Black Web/PWA UI.",
         commands: "bssh service install --os macos --background --dry-run\nbssh exec <host> --cwd <repo> --timeout 5m -- sh -c 'export PATH=\"$$HOME/.local/bin:/opt/homebrew/bin:$$PATH\"; blood test'\nbssh offload <host> --back --policy ./bssh.toml -- cargo test\nbssh upgrade @all && bssh mirror ./src <host>:/tmp/src",
         flags_note: "--cwd PATH (before --), --timeout 500ms|30s|5m|1h (exit 124), --policy <toml> (exit 77), offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, --group, --auto-pick, --filter, --fallback-ssh, --json, mcp",
         exit_json: "Mirrors remote exit code · 124 on --timeout · 77 on --policy deny · 2 usage · BSSH_OFF=1: exec/up/run/ping exit 78 (status and doctor still run) · --json & stdio MCP",
@@ -311,7 +311,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "bsynth",
         name: "bsynth",
         category: "Bug Hunting",
-        summary: "Static + deterministic chaos prover (13/13 torture) scanning 8 ecosystems (VS Code 3.15M LOC in 566 ms) at 2.41M timelines/sec, with whole-file default pr-check, opt-in --changed-lines-only, and audited non-CRITICAL # bsynth-ok: <reason> suppressions.",
+        summary: "Static + deterministic chaos prover (14/14 torture) scanning 8 ecosystems (VS Code 3.15M LOC in 566 ms) at 2.41M timelines/sec, with whole-file default pr-check, opt-in --changed-lines-only, and audited non-CRITICAL # bsynth-ok: <reason> suppressions.",
         commands: "bsynth scan --repo . --json\nbsynth pr-check --repo . --prove --sarif\nbsynth pr-check --repo . --changed-lines-only --json",
         flags_note: "--prove, --sarif, --changed-lines-only (opt-in; whole-file default on pr-check), # bsynth-ok: <reason> (audited non-CRITICAL only), --fail-on critical|high|none, --include-dirty, --json, mcp",
         exit_json: "scan exits 1 on any hazard including HIGH (pr-check defaults whole-file and supports --fail-on) · 2 usage · BSYNTH_OFF=1: pr-check/nightwatch/MCP only (does NOT stop scan) · --json / SARIF 2.1.0 · 40 µs MCP",
@@ -323,7 +323,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "bbrain",
         name: "bbrain",
         category: "Code & Context",
-        summary: "Offline < 5 ms codebase memory (19/19 torture; 1M+ Linux symbols in 3.19 ms, 12.2 MB RAM) with < 50 ms git-watermark refresh (--full), capped top-level \"warnings\" (+ warnings_omitted), --workspace-config, REMOVED detection, and ~/ expansion.",
+        summary: "Offline < 5 ms codebase memory (20/20 torture; 1M+ Linux symbols in 3.19 ms, 12.2 MB RAM) with < 50 ms git-watermark refresh (--full), capped top-level \"warnings\" (+ warnings_omitted), --workspace-config, REMOVED detection, and ~/ expansion.",
         commands: "bbrain index --db /tmp/repo.bbrain.db --repo . --json\nbbrain query --db /tmp/repo.bbrain.db --workspace-config ./ws.json \"auth middleware\" --json\nbbrain index --db /tmp/repo.bbrain.db --jsonl notes.jsonl --json",
         flags_note: "--db PATH (~/ expanded), --repo PATH, --full (bypass < 50 ms git-watermark refresh), --workspace-config PATH, --jsonl PATH|-, --repo-filter, --max N, --budget-lines N, --json (top-level warnings + warnings_omitted), mcp --db PATH",
         exit_json: "Exit 0 ok · 1 error · 2 usage/DB error · BBRAIN_OFF=1 disables MCP only · --json includes top-level warnings, warnings_omitted & REMOVED status · 0.35 ms MCP",
@@ -335,10 +335,10 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "bcomp",
         name: "bcomp",
         category: "Code & Context",
-        summary: "Redacts tokens even in short, non-verbatim output. 1.28 GB/s dynamic context-window compiler (16/16 torture) with native domain compressors (vitest/jest, tsc/vue-tsc, gh CI job headers, docker/psql, blood), --session <id> delta (-98.7%), pack --slices, and NDJSON/NUL bypass.",
+        summary: "Redacts tokens even in short, non-verbatim output. 1.28 GB/s dynamic context-window compiler (17/17 torture) with native domain compressors (vitest/jest, tsc/vue-tsc, gh CI job headers, docker/psql, blood), --session <id> delta (-98.7%), pack --slices, and NDJSON/NUL bypass.",
         commands: "bcomp run --session s1 -- vitest run\nbcomp run -- blood test\nbcomp pack --repo . --task \"fix parser\" --slices --json",
         flags_note: "--session <id> (-98.7% delta), pack --slices, --raw/--verbatim, --boundary auto|tool-result|pipeline, --kind auto|test|git|build|json|snapshot|search|mcp|generic, --force-compress (JSON, NDJSON & NUL bypass by default), --max-capture-bytes N, --json, mcp",
-        exit_json: "Preserves wrapped command exit code (usage errors exit 1; BCOMP_OFF=1 passes through) · native vitest/jest/tsc/vue-tsc/gh/docker/psql/blood filters · a read-only TMPDIR only skips the raw log · --json",
+        exit_json: "Preserves wrapped command exit code (usage errors exit 2; BCOMP_OFF=1 passes through) · native vitest/jest/tsc/vue-tsc/gh/docker/psql/blood filters · a read-only TMPDIR only skips the raw log · --json",
         repo_url: "https://github.com/vilmerfrost/bcomp",
         attribution: "",
     })
@@ -371,7 +371,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "broute",
         name: "broute",
         category: "Remote & Fleet",
-        summary: "broute 1.3.0 (68/68 unit tests) collects usage from local providers and loopback endpoints. Picks read a schema 1 snapshot with resets_at and shared account pools. Warm pick: 453 µs, 682 B JSON (86% smaller).",
+        summary: "broute 1.5.0 (73/73 unit tests) collects usage from local providers and loopback endpoints. Picks read a schema 1 snapshot with resets_at and shared account pools. Warm pick: 453 µs, 682 B JSON (86% smaller).",
         commands: "broute quota --live --json\nbroute watch --live\nbroute pick --usage-snapshot usage.json --task \"review PR\" --json\nbroute spin-check --hours 2 --json",
         flags_note: "--live, --usage-snapshot PATH, --live-quota, --task STR (453 µs pure-quality skill routing, 0% cost penalty), --policy PATH, --pin-model ID, quota --remote, --merge-quota FILE1,FILE2, --cache PATH/--no-cache (0600), burn-rate ETA, claude-fable-* exclusion, --json, mcp",
         exit_json: "Exit 0 route picked · 1 error · 2 usage · BROUTE_OFF=1: pick & MCP only (does NOT stop spin-check/quota) · --json failover, burn-rate ETA & stdio MCP (broute mcp)",
@@ -388,7 +388,9 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
             "blint" => ("--base REF, --diff PATCH or - for stdin, --config FILE", "Choose --format text, json or sarif."),
             "bguard" => ("--policy FILE, --policy-dir DIR (repeatable), --escalate-cmd PATH, --escalate-arg ARG (repeatable)", "Valid calls pass by default, including # comments, globs, if/for/while, inline environment variables, $(...), git, gh, npm, pnpm and POSIX tools. Review host permissions before upgrading. Group A covers secret paths, forced or deleting Git pushes, gh pr merge --admin, gh auth, gh secret, gh ssh-key, gh gpg-key and catastrophic operations such as removing root. Explicit denies and deferrals still block calls. Load trusted global rules before project rules. Scope a key argument to one executable with match_exec and allow_secret_globs. Readers, shells, redirects, file events and linked paths cannot use this exception. Invalid input or policy fails closed."),
             "bcloud" => ("pg schema, docker ps, env-audit FILE, bicep audit, mcp", "Exit 0 on success, 1 for findings or errors, 2 for usage."),
-            _ => ("--no-cache, doctor, list, pack, verify, unpack, mcp-config all", "Versions returns 17 rows including optional bpython. Use doctor to test execution."),
+            "bproxy" => ("http, mcp, stats, inspect, --replay FILE, --quota-out FILE", "Use bloodtools mcp-config bproxy to record bcode mcp. Usage errors exit 2."),
+            "bsandbox" => ("run, check, doctor, --ro PATH, --rw DIR, --no-net", "Use bloodtools mcp-config bsandbox to run bcode mcp without network access."),
+            _ => ("guide --json, versions --no-cache, doctor --pin FILE, list, pack, verify, unpack, mcp-config all", "Versions returns 19 rows including optional bpython. Doctor checks ./config/bloodtools-pin.json by default. Unknown or repeated flags exit 2."),
         }
         out.push(ToolDocEntry {
             index: t.index.clone(), slug: t.slug.clone(), name: t.name.clone(),
@@ -398,7 +400,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         })
     }
     out.push(ToolDocEntry {
-        index: "17",
+        index: "19",
         slug: "bpython",
         name: "bpython (optional)",
         category: "Runtime & VM",

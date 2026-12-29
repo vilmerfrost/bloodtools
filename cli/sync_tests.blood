@@ -2,7 +2,7 @@ namespace bloodtools
 
 test "sync rejects unsafe or contradictory selectors and reuses update validation" {
     let bad: Vec<Vec<str>> = [
-        ["sync"], ["sync", "--pin"], ["sync", "--pin", "p", "--remote-only"],
+        ["sync", "--pin", "p", "--host", "a", "--host", "b"], ["sync"], ["sync", "--pin"], ["sync", "--pin", "p", "--remote-only"],
         ["sync", "--pin", "p", "--host", "@group"], ["sync", "--pin", "p", "--hosts", "a,,b"],
         ["sync", "--pin", "p", "--host", "local"], ["sync", "--pin", "p", "--host", "a;echo"],
         ["sync", "--pin", "p", "--all", "--host", "a"], ["sync", "--pin", "p", "--version", "v2.0.0"],
@@ -10,10 +10,10 @@ test "sync rejects unsafe or contradictory selectors and reuses update validatio
         ["sync", "--pin", "p", "--base-url", "http://example.org"], ["sync", "--pin", "p", "--pin", "q"],
     ]
     for argv in bad { assert (try { parse_sync(argv)? }) is .Err(_) }
-    let opts = parse_sync(["sync", "--pin", "p", "--host", "a", "--host", "b", "--hosts", "a,c"])?
+    let opts = parse_sync(["sync", "--pin", "p", "--host", "a", "--hosts", "b,a,c"])?
     assert opts.hosts.len() == 3 && opts.hosts[2] == "c"
-    for old in ["", "v0.0.1", "v0.4.99", "v0.5.0"] { assert !supports_update(old) }
-    for modern in ["v0.5.1", "v0.5.10", "v0.10.0", "v1.0.0"] { assert supports_update(modern) }
+    for old in ["", "v0.0.1", "v0.4.99", "v0.5.0", "v0.5.1", "v0.5.10"] { assert !supports_update(old) }
+    for modern in ["v0.6.0", "v0.10.0", "v1.0.0"] { assert supports_update(modern) }
 }
 
 priv fn fixture_pin(tag: str, hash: str) -> SyncPin {
@@ -39,7 +39,7 @@ test "sync refuses invalid pins before any local install, including check and eq
     }
 }
 
-test "sync checks all sixteen executable paths without consulting a mirror" {
+test "sync checks all eighteen executable paths without consulting a mirror" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sync-current-")?
         defer std.r#test.TempDir.close(move tmp)?

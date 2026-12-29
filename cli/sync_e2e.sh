@@ -114,14 +114,14 @@ MOCK
 chmod +x "$tmp/bssh"
 mkdir -p "$tmp/modern/.local/bin" "$tmp/old/.local/bin" "$tmp/fresh"
 cp ./bloodtools "$tmp/modern/.local/bin/bloodtools"
-printf '#!/bin/sh\necho bloodtools 0.5.0\n' > "$tmp/old/.local/bin/bloodtools"
+printf '#!/bin/sh\necho bloodtools 0.5.5\n' > "$tmp/old/.local/bin/bloodtools"
 chmod +x "$tmp/old/.local/bin/bloodtools"
 remote_sync() {
   ./bloodtools sync --remote-only --pin "$pin" --base-url "file://$tmp" --bssh-bin "$tmp/bssh" --json "$@"
 }
 expect 1 remote_sync --all --check
 test ! -e "$tmp/events" && test ! -e "$tmp/fresh/.local"
-expect 0 remote_sync --host modern --hosts fresh,old --host modern
+expect 0 remote_sync --host modern --hosts fresh,old,modern
 grep -q '"all_ok":true' "$tmp/result"
 grep -q 'warning: old bssh upgrade' "$tmp/log"
 grep -qx 'update modern' "$tmp/events"
