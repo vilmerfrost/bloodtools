@@ -1,14 +1,14 @@
 namespace bloodtools
 
-// The share of git, pytest and rg calls that Blood answered. A shim logs only the calls that it
+// The share of git, pytest, rg and jq calls that Blood answered. A shim logs only the calls that it
 // passes on, as tool `bshim`. The Blood tools log their own calls, so no call is logged as a hit twice.
 
 /// Constant labels, so no argument or path can reach the log.
 priv fn fallback_label(tool: str) -> str {
-    match tool { "git" => "git-fallback", "pytest" => "pytest-fallback", _ => "rg-fallback" }
+    match tool { "git" => "git-fallback", "pytest" => "pytest-fallback", "jq" => "jq-fallback", _ => "rg-fallback" }
 }
 
-priv fn blood_tool(name: str) -> str { match name { "git" => "bgit", "pytest" => "btest", _ => "bcode" } }
+priv fn blood_tool(name: str) -> str { match name { "git" => "bgit", "pytest" => "btest", "jq" => "bjq", _ => "bcode" } }
 
 @derive(std.Json)
 priv struct ShimRate { name: str, blood_tool: str, blood_calls: u64, fallback_calls: u64, hit_rate_pct: f64 }
@@ -20,7 +20,16 @@ priv struct ShimTally { calls: Vec<BloodCall> = [], other_calls: u64 = 0, fallba
 
 /// Whether a shim runs this command of a Blood tool and may then reject the answer.
 priv fn is_shim_probe(tool: str, cmd: str) -> bool {
-    match tool { "git" => cmd == "status" || cmd == "changed-files", "pytest" => cmd == "pytest", _ => cmd == "search" }
+    match tool { "git" => cmd == "status" || cmd == "changed-files", "pytest" => cmd == "pytest", "jq" => cmd == "query", _ => cmd == "search" }
+}
+
+// Successful queries and test runs cannot be the failed attempt behind a later fallback.
+priv fn may_retry(name: str, code: u8) -> bool {
+    match name {
+        "jq" => code != 0 && code != 1 && code != 4,
+        "pytest" => code == 2 || code == 78,
+        _ => true,
+    }
 }
 
 /// A shim can run Blood, reject the answer and then call the real tool. That is one call with two rows.
@@ -55,7 +64,7 @@ priv fn tally_shims(path: str, since: i64, until: i64, project: str, mut tallies
                 tallies[i].fallbacks += 1
                 reject_probe(mut tallies[i].calls, e)
             } else if e.tool == blood_tool(name) {
-                if is_shim_probe(name, e.cmd) { tallies[i].calls.push(BloodCall { ts: e.ts, us: e.us, project: e.project.clone() }) }
+                if is_shim_probe(name, e.cmd) && may_retry(name, e.exit) { tallies[i].calls.push(BloodCall { ts: e.ts, us: e.us, project: e.project.clone() }) }
                 else { tallies[i].other_calls += 1 }
             }
         }

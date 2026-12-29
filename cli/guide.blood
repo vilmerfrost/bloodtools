@@ -26,7 +26,7 @@ priv fn render_guide(json: bool) -> str {
             Tip { instead_of: "manual Bicep review", command: "bcloud bicep audit ." },
             Tip { instead_of: "symbol hunting", command: "bbrain index && bbrain query retry" },
             Tip { instead_of: "raw logs", command: "bcomp run -- git status" },
-            Tip { instead_of: "pytest", command: "btest pytest tests/ --compact" },
+            Tip { instead_of: "pytest", command: "btest pytest tests/ -k login -x" },
             Tip { instead_of: "manual race checks", command: "bsynth scan --repo ." },
             Tip { instead_of: "comparing worktrees", command: "bdiff-live scan" },
             Tip { instead_of: "manual merge plans", command: "bmerge plan --base main --branches topic --gate-cmd 'blood test'" },
@@ -37,7 +37,7 @@ priv fn render_guide(json: bool) -> str {
             Tip { instead_of: "raw shell", command: "bsandbox run --no-net -- /usr/bin/true" },
             Tip { instead_of: "python3 (optional)", command: "bpython -c 'print(42)'" },
         ],
-        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for local usage and bloodtools shims enable to let git, pytest and rg try Blood first.",
+        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for local usage and bloodtools shims enable to let git, pytest, rg and jq (optional bjq) try Blood first.",
     }
     if json { return "${std.json.encode(card)}\n" }
     let out = ""

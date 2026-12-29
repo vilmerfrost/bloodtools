@@ -56,7 +56,25 @@ test "rg routes literal patterns with known flags" {
 
 test "pytest routes only flags that btest has" {
     assert btest_knows([]) && btest_knows(["-q", "tests/test_a.py::test_x", "--jobs", "4", "--compact"])
-    for line in ["-k x", "-x", "--tb=short", "-n auto", "--cov", "-vv", "a.py::t[1]", "--jobs"] { assert !btest_knows(line.split(" ")) }
+    assert btest_knows(["-k", "login and not slow", "-x", "tests/"]) && btest_knows(["--exitfirst"])
+    for line in ["-k", "--tb=short", "-n auto", "--cov", "-vv", "a.py::t[1]", "--jobs"] { assert !btest_knows(line.split(" ")) }
+}
+
+test "jq accepts only complete query arguments" {
+    for flags in ["-rcsneS", "--raw-output --compact-output", "--slurp --null-input --sort-keys --exit-status", "--tab"] {
+        let args = flags.split(" ")
+        args.push(".")
+        assert jq_plan(args).is_some()
+    }
+    assert jq_plan(["--arg", "x", "-i", "--argjson", "y", "2", "$$x"]) is .Some(p) && p.stdin
+    assert jq_plan(["-n", "."]) is .Some(n) && !n.stdin
+    assert jq_plan(["-f", "filter", "in.json", "in.jsonl"]) is .Some(f) && f.program == "filter" && !f.stdin
+    assert jq_plan(["--from-file", "filter", "-"]) is .Some(s) && s.stdin
+    for line in ["", "-r", "-f", "-f -", "-f a -f b", "--arg x", "--argjson x 2", ". -i", "-ci .", "schema a", "help", "builtins",
+        "modulemeta", "input", ". a.YML", ". a.toml", ". a.yaml", ". -C", "-M .", "--indent 2 .", "-L lib .", "--rawfile x f .",
+        "--argfile x f .", "--slurpfile x f .", "--stream .", "--seq .", "-R .", "-j .", "-a .", "--unbuffered .", "--tab -c ."] {
+        assert jq_plan(line.split(" ")).is_none()
+    }
 }
 
 test "shims enable, status and disable touch only their own links" {

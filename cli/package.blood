@@ -2,7 +2,7 @@ Package {
     name: "bloodtools"
     version: "0.6.0"
     entry: "bloodtools.main"
-    ffi: Ffi {}
+    ffi: Ffi { symbols: ["dup2"] }
     deps: [
         Dep {
             name: "btelemetry"

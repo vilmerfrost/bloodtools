@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run after building ./bloodtools in cli/. Needs git, rg, bgit, bcode and btest on PATH.
+# Run after building ./bloodtools in cli/. Needs git, rg, jq, bgit, bcode, bjq and btest 1.5.2+ on PATH.
 # Compares every shim call with the real tool, in a temporary directory. Nothing outside it changes.
 set -eu
 cd "$(dirname "$0")"
@@ -10,13 +10,13 @@ cp ./bloodtools "$tmp/bin/bloodtools"
 log="$tmp/log"
 # Each tool runs behind a script that notes its name, so the log shows the route.
 note() { printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$1" "$log" "$3" > "$2/$1"; chmod +x "$2/$1"; }
-for t in bgit bcode btest; do note "$t" "$tmp/bin" "$(command -v "$t")"; done
-for t in git rg; do note "$t" "$tmp/real" "$(command -v "$t")"; done
+for t in bgit bcode btest bjq; do note "$t" "$tmp/bin" "$(command -v "$t")"; done
+for t in git rg jq; do note "$t" "$tmp/real" "$(command -v "$t")"; done
 printf '#!/bin/sh\necho pytest >> "%s"\necho "pytest got $*"\ncase "$*" in *boom*) exit 5 ;; *term*) kill -TERM $$ ;; esac\n' "$log" > "$tmp/real/pytest"
 chmod +x "$tmp/real/pytest"
 hub="$tmp/bin/bloodtools"
 shims="$tmp/shims"
-unset BLOODTOOLS_SHIMS_OFF BGIT_OFF BTEST_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_SHIM_GIT_COMMIT BLOODTOOLS_SHIM_RG_DIRS RIPGREP_CONFIG_PATH || true
+unset BJQ_OFF BLOODTOOLS_SHIM_JQ BLOODTOOLS_NO_TELEMETRY PYTEST_ADDOPTS BLOODTOOLS_SHIMS_OFF BGIT_OFF BTEST_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_SHIM_GIT_COMMIT BLOODTOOLS_SHIM_RG_DIRS RIPGREP_CONFIG_PATH || true
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 export HOME="$tmp/home" BLOODTOOLS_TELEMETRY=0 LC_ALL=C TMPDIR="$tmp"
 unset XDG_CONFIG_HOME || true
@@ -46,7 +46,7 @@ same() {
 [ ! -e "$shims/git" ] || die "--tools rg linked git"; ok
 "$hub" shims enable --dir "$shims" | grep -Fqx "export PATH=\"$shims:\$PATH\""; ok
 [ "$(readlink "$shims/git")" = "$hub" ] || die "git is not a link to the hub"; ok
-"$hub" shims enable --dir "$shims" --json | grep -q '"kept":\["git","pytest","rg"\]'; ok
+"$hub" shims enable --dir "$shims" --json | grep -q '"kept":\["git","pytest","rg","jq"\]'; ok
 PATH="$shims:$plain" "$hub" shims status --dir "$shims" --json > "$tmp/state"
 grep -q '"on_path":true,"ahead_of_usr_bin":true' "$tmp/state"; ok
 grep -Fq "\"real_path\":\"$tmp/real/git\"" "$tmp/state"; ok
@@ -162,6 +162,61 @@ unset BLOODTOOLS_SHIM_RG_DIRS
 for v in BCODE_OFF BLOODTOOLS_SHIMS_OFF; do export "$v=1"; same rg rg needle sub/f.txt; unset "$v"; done
 echo "PASS rg"
 
+# jq. Compare bytes and exit status, including failures after a pipe has been read.
+mkdir "$tmp/json"; cd "$tmp/json"
+echo '{"z":false,"a":"hello"}' > one.json
+printf '{"id":1}\n{"id":2}\n' > many.jsonl
+echo '.id' > field.jq
+same bjq jq . one.json
+same bjq jq -r .a one.json
+same bjq jq -c '.id' many.jsonl
+same bjq jq -s 'map(.id)' many.jsonl
+same bjq jq -n --arg name "-C" --argjson count 3 '{name:$name,count:$count}'
+same bjq jq --tab -S . one.json
+same bjq jq -e .z one.json
+same bjq jq -e empty one.json
+same bjq jq -f field.jq many.jsonl
+same bjq jq --from-file field.jq many.jsonl
+same bjq jq --compact-output --sort-keys . one.json many.jsonl
+same bjq jq --raw-output --slurp '.[0].id' many.jsonl
+same bjq jq --null-input --exit-status false
+for flag in -C -M --color-output --stream -R -j -a --seq --unbuffered; do same jq jq "$flag" . one.json; done
+same jq jq --indent 3 . one.json
+same jq jq -n builtins
+same jq jq -i . one.json
+cp one.json input.yml; same jq jq . input.yml
+for v in BJQ_OFF BLOODTOOLS_SHIMS_OFF; do export "$v=1"; same jq jq . one.json; unset "$v"; done
+export BLOODTOOLS_SHIM_JQ=0
+same jq jq . one.json
+"$hub" shims status --dir "$shims" --json | jq -e '.shims[3] | .installed and .switched_off and .blood_tool=="bjq"' > /dev/null; ok
+unset BLOODTOOLS_SHIM_JQ
+piped() {
+  want=$1; shift
+  a=0; cat many.jsonl | jq "$@" > "$tmp/a.out" 2> "$tmp/a.err" || a=$?
+  : > "$log"
+  b=0; cat many.jsonl | PATH="$shims:$plain" jq "$@" > "$tmp/b.out" 2> "$tmp/b.err" || b=$?
+  [ "$(route)" = "$want" ] && [ "$a" = "$b" ] && cmp "$tmp/a.out" "$tmp/b.out" && cmp "$tmp/a.err" "$tmp/b.err" || die "jq pipe $* via $(route), exit $b vs $a"
+  ok
+}
+piped bjq -rc .id
+piped jq -R .
+piped jq 'not_a_function'
+piped jq '.['
+# A real terminal makes jq add colors automatically.
+: > "$log"
+case $(uname -s) in
+  Darwin) PATH="$shims:$plain" script -q /dev/null jq -n true < /dev/null > /dev/null ;;
+  Linux) PATH="$shims:$plain" script -qec 'jq -n true' /dev/null < /dev/null > /dev/null ;;
+esac
+[ "$(route)" = jq ] || die "terminal used bjq"; ok
+mv "$tmp/bin/bjq" "$tmp/bjq.kept"
+piped jq .
+printf '#!/bin/sh\necho bjq >> "%s"\ncat\necho rejected >&2\nexit 78\n' "$log" > "$tmp/bin/bjq"; chmod +x "$tmp/bin/bjq"
+piped jq -c .
+[ "$(head -1 "$log")" = bjq ] || die "missing bjq retry"; ok
+mv "$tmp/bjq.kept" "$tmp/bin/bjq"
+echo "PASS jq"
+
 # pytest.
 mkdir "$tmp/py"; cd "$tmp/py"
 printf 'def test_ok():\n    assert 1 + 1 == 2\n' > test_ok.py; printf 'def test_no():\n    assert 1 == 2\n' > test_no.py
@@ -170,7 +225,22 @@ py() { want=$1; code=$2; shift 2; : > "$log"; got=0; PATH="$shims:$plain" pytest
 py btest 0 test_ok.py
 py btest 0 -q test_ok.py::test_ok
 py btest 1 test_no.py --compact
-py pytest 0 -k ok test_ok.py; grep -Fqx 'pytest got -k ok test_ok.py' "$tmp/b.out"; ok
+printf 'def test_login(): assert True\ndef test_login_slow(): assert False\ndef test_other(): assert False\n' > test_select.py
+py btest 0 -k "login and not slow" test_select.py
+py btest 5 -k absent test_select.py
+for flag in -x --exitfirst; do
+  py btest 1 test_select.py "$flag"
+  grep -Fq 'test_login_slow' "$tmp/b.err" && ! grep -Fq 'test_other' "$tmp/b.err" || die "$flag did not stop"; ok
+done
+for cfg in pytest.ini setup.cfg pyproject.toml; do
+  case $cfg in
+    pytest.ini) echo '[pytest]' ;;
+    setup.cfg) echo '[tool:pytest]' ;;
+    pyproject.toml) echo '[tool.pytest.ini_options]' ;;
+  esac > "$cfg"
+  echo 'addopts = "-m smoke"' >> "$cfg"
+  same pytest pytest -k login -x test_select.py; rm "$cfg"
+done
 py pytest 0 -x --tb=short; py pytest 0 'test_ok.py::test_ok[1]'; py pytest 5 --boom
 for v in BTEST_OFF BLOODTOOLS_SHIMS_OFF; do export "$v=1"; py pytest 0 test_ok.py; unset "$v"; done
 same pytest pytest --term
@@ -183,6 +253,11 @@ py pytest 0 test_ok.py
 printf '#!/bin/sh\necho btest >> "%s"\nexit 78\n' "$log" > "$tmp/bin/btest"; chmod +x "$tmp/bin/btest"
 py pytest 0 test_ok.py
 [ "$(head -1 "$log")" = btest ] || die "78 did not come from btest"; ok
+printf '#!/bin/sh\necho btest >> "%s"\necho rejected >&2\necho junk\nexit 2\n' "$log" > "$tmp/bin/btest"
+for flag in -k -x --exitfirst; do
+  same pytest pytest "$flag" login
+  [ "$(head -1 "$log")" = btest ] || die "missing btest retry"; ok
+done
 # The child of the shim sees no shims.
 printf '#!/bin/sh\necho btest >> "%s"\ncommand -v git\n' "$log" > "$tmp/bin/btest"
 py btest 0 test_ok.py; grep -Fqx "$tmp/real/git" "$tmp/b.out"; ok
@@ -192,7 +267,7 @@ echo "PASS pytest"
 # Loops.
 cd "$repo"
 none() { code=0; "$@" > "$tmp/b.out" 2> "$tmp/b.err" < /dev/null || code=$?; }
-none env PATH="$shims" "$shims/pytest" -k x
+none env PATH="$shims" "$shims/pytest" --tb=short
 if [ -x /usr/bin/pytest ]; then ok; else [ "$code" = 2 ] || die "only shims on PATH: exit $code"; ok; fi
 ln -s "$shims" "$tmp/alias"; mkdir "$tmp/other"; ln -s "$hub" "$tmp/other/git"
 : > "$log"; PATH="$shims:$tmp/alias:$tmp/other:$plain" git rev-parse HEAD > /dev/null; [ "$(cat "$log")" = git ] || die "a second shim directory was used"; ok
@@ -200,12 +275,17 @@ for d in one two; do mkdir "$tmp/$d"; cp "$hub" "$tmp/$d/git"; cp "$hub" "$tmp/$
 none env PATH="$tmp/one:$tmp/two" git rev-parse HEAD; [ "$code" = 0 ] && [ "$(cat "$tmp/b.out")" = "$(git rev-parse HEAD)" ] || die "copies of the hub: exit $code"; ok
 mkdir "$tmp/wrap"; printf '#!/bin/sh\necho again >> "%s"\nexec pytest "$@"\n' "$log" > "$tmp/wrap/pytest"; chmod +x "$tmp/wrap/pytest"
 if [ ! -x /usr/bin/pytest ]; then
-  : > "$log"; none env PATH="$shims:$tmp/wrap:/usr/bin:/bin" pytest -k x
+  : > "$log"; none env PATH="$shims:$tmp/wrap:/usr/bin:/bin" pytest --tb=short
   [ "$code" = 126 ] && [ "$(wc -l < "$log" | tr -d ' ')" -le 8 ] && grep -q 'keeps calling itself' "$tmp/b.err" || die "wrapper loop: exit $code"; ok
 fi
 : > "$log"; none env BLOODTOOLS_SHIM_DEPTH=2 PATH="$shims:$plain" git status; [ "$code" = 0 ] && [ ! -s "$log" ] || die "depth 2 did not use /usr/bin/git"; ok
 none env BLOODTOOLS_SHIM_DEPTH=8 PATH="$shims:$plain" git status; [ "$code" = 126 ] || die "depth 8 ran"; ok
-printf '#!/bin/sh\nyes | head -1\n(yes; echo "yes $?" >&2) | head -1\n' > "$tmp/real/pytest"; same '' pytest -k pipe
+printf '#!/bin/sh\nyes | head -1\n(yes; echo "yes $?" >&2) | head -1\n' > "$tmp/real/pytest"; same '' pytest --tb=short pipe
+none env BLOODTOOLS_SHIM_DEPTH=8 PATH="$shims:$plain" jq -n true; [ "$code" = 126 ] || die "jq depth 8"; ok
+: > "$log"; none env BLOODTOOLS_SHIM_DEPTH=2 PATH="$shims:$plain" jq -n true
+[ "$code" = 0 ] && [ "$(route)" != bjq ] || die "nested jq used bjq"; ok
+: > "$log"; PATH="$shims:$tmp/alias:$plain" jq -nC true > /dev/null
+[ "$(cat "$log")" = jq ] || die "a second jq shim was used"; ok
 echo "PASS loop guard, nested calls and signals"
 
 # Telemetry: one row for each call that a shim passes on, with constant labels only.
@@ -236,17 +316,33 @@ cd "$tmp/src"
 falls rg src 0 'need.e|PRIVATE' sub/f.txt; falls rg src 0 absent-PRIVATE sub/f.txt; falls rg src 0 'top needle' .
 export BCODE_OFF=1; falls rg src 0 needle sub/f.txt; unset BCODE_OFF
 cd "$tmp/py"
-falls pytest py 0 -k PRIVATE; export BTEST_OFF=1; falls pytest py 0 test_ok.py; unset BTEST_OFF
+falls pytest py 0 --tb=short -k PRIVATE; export BTEST_OFF=1; falls pytest py 0 test_ok.py; unset BTEST_OFF
 printf '[pytest]\naddopts = -q\n' > pytest.ini; falls pytest py 0 test_ok.py; rm pytest.ini
 mv "$tmp/bin/btest" "$tmp/btest.kept"; printf '#!/bin/sh\nexit 78\n' > "$tmp/bin/btest"; chmod +x "$tmp/bin/btest"
-falls pytest py 0 test_ok.py; mv "$tmp/btest.kept" "$tmp/bin/btest"
+falls pytest py 0 test_ok.py
+printf '#!/bin/sh\necho rejected >&2\nexit 2\n' > "$tmp/bin/btest"
+falls pytest py 0 -k PRIVATE -x
+mv "$tmp/btest.kept" "$tmp/bin/btest"
+cd "$tmp/json"
+falls jq json 0 -C --arg x PRIVATE . one.json
+falls jq json 0 --stream . one.json
+falls jq json 0 -R . one.json
+falls jq json 0 '.[' one.json
+# A successful query and a rejected probe in the same project and second.
+PATH="$shims:$plain" jq -r .a one.json > /dev/null
+PATH="$shims:$plain" jq '.[' one.json > /dev/null 2>&1 || [ "$?" = 3 ]
+BLOODTOOLS_TELEMETRY=0 "$hub" stats --file "$events" --json | jq -e '.shims[] | select(.name=="jq" and .blood_calls==1 and .fallback_calls==1)' > /dev/null || die "jq probe counted twice"; ok
+rm "$events"
+export BLOODTOOLS_SHIM_JQ=0; falls jq json 0 . one.json; unset BLOODTOOLS_SHIM_JQ
+same bjq jq -r .a one.json
 # Blood logs its own hits.
 cd "$repo"; same bgit git status --porcelain; cd "$tmp/src"; same bcode rg needle sub/f.txt; cd "$tmp/py"; py btest 0 test_ok.py
 [ ! -e "$events" ] || ! grep -q bshim "$events" || die "a hit wrote a bshim row"; ok
 rm -f "$events"
 cd "$repo"
 for v in BLOODTOOLS_TELEMETRY=0 BLOODTOOLS_NO_TELEMETRY=1; do
-  export "${v?}"; same git git log -n 1; same pytest pytest -k x; same rg rg need.e "$tmp/src/sub/f.txt"
+  export "${v?}"; same git git log -n 1; same pytest pytest --tb=short; same rg rg need.e "$tmp/src/sub/f.txt"
+  same jq jq -nC true
   [ ! -e "$events" ] || die "$v wrote a row"; ok
   unset "${v%%=*}"
 done
@@ -256,21 +352,24 @@ echo "PASS telemetry"
 
 now=$(date +%s)
 blood_row() { printf '{"ts":%s,"tool":"%s","cmd":"%s","project":"repo","us":9000,"rss_kb":2048,"out_bytes":4,"est_tokens":1,"exit":0}\n' "$now" "$1" "$2" >> "$events"; }
-blood_row bgit log; blood_row bgit log; blood_row bgit log; blood_row btest pytest; blood_row bcode read
+blood_row bgit log; blood_row bgit log; blood_row bgit log; blood_row btest pytest; blood_row bcode read; blood_row bjq query
 stats() { BLOODTOOLS_TELEMETRY=0 "$hub" stats --file "$events" "$@"; }
 stats > "$tmp/before"; ! grep -q Shims "$tmp/before" || die "stats shows shims without fallbacks"; ok
 ! stats --json | grep -q shims || die "stats --json shows shims without fallbacks"; ok
 PATH="$shims:$plain" git log -n 1 > /dev/null
 for _ in 1 2 3; do PATH="$shims:$plain" rg need.e "$tmp/src/sub/f.txt" > /dev/null; done
-stats | tail -1 | grep -Fqx 'Shims: git 3 Blood / 1 fallback (75%) · pytest 1 Blood / 0 fallback (100%) · rg 1 Blood / 3 fallback (25%)' || die "stats: $(stats)"; ok
+PATH="$shims:$plain" jq -nC true > /dev/null
+stats | tail -1 | grep -Fqx 'Shims: git 3 Blood / 1 fallback (75%) · pytest 1 Blood / 0 fallback (100%) · rg 1 Blood / 3 fallback (25%) · jq 1 Blood / 1 fallback (50%)' || die "stats: $(stats)"; ok
 stats --json | grep -Fq '"shims":[{"name":"git","blood_tool":"bgit","blood_calls":3,"fallback_calls":1,"hit_rate_pct":75' || die "stats --json: $(stats --json)"; ok
 stats --json | grep -Fq '{"name":"rg","blood_tool":"bcode","blood_calls":1,"fallback_calls":3,"hit_rate_pct":25' || die "stats --json: $(stats --json)"; ok
 unset BLOODTOOLS_TELEMETRY_FILE; export BLOODTOOLS_TELEMETRY=0
+stats --json | jq -e '[.shims[].name] == ["git","pytest","rg","jq"] and (.shims[3] == {name:"jq",blood_tool:"bjq",blood_calls:1,fallback_calls:1,hit_rate_pct:50})' > /dev/null || die "stats --json"; ok
+stats | tail -1
 echo "PASS stats"
 
 rm "$shims/git"; ln -s /usr/bin/env "$shims/git"; echo keep > "$shims/keep"
 "$hub" shims disable --dir "$shims" --json > "$tmp/state"
-grep -q '"removed":\["pytest","rg"\],"left":\["git"\]' "$tmp/state" && [ -L "$shims/git" ] && [ -f "$shims/keep" ] && [ ! -e "$shims/rg" ] || die "disable: $(cat "$tmp/state")"; ok
+grep -q '"removed":\["pytest","rg","jq"\],"left":\["git"\]' "$tmp/state" && [ -L "$shims/git" ] && [ -f "$shims/keep" ] && [ ! -e "$shims/rg" ] || die "disable: $(cat "$tmp/state")"; ok
 "$hub" shims disable --dir "$tmp/none" | grep -q 'No shims'; ok
 [ ! -e "$HOME/.local" ] || die "the default directory was touched"; ok
 echo "PASS disable. $checks checks"

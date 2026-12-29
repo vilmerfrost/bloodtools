@@ -201,12 +201,13 @@ broute watch --live
   Install it with `install.sh --with-bpython`. It needs its `stdlib/` directory beside the binary: `bpython --version` works without it, `import json` does not. `bloodtools doctor` checks the import.
 - **`bproxy 1.0.0`** (`24/24` torture) — transparent HTTP/SSE (`7–19 µs` overhead) & MCP stdio (`1 µs`) flight recorder, secret scrubber (`22/22`), loop circuit breaker, offline byte-for-byte replay, and atomic `0600` schema-1 quota feed into `broute` (`BPROXY_OFF=1`: `mcp` passes through, `http` exits `78`).
 - **`bsandbox 1.0.0`** (`64/64` torture Mac & Linux) — dual-OS kernel sandbox (**macOS Seatbelt** + **Linux Landlock ABI v4 + BPF seccomp**) behind one unified CLI & TOML policy (`1.13 ms` Linux startup, `2.6 MiB` RSS; `BSANDBOX_OFF=1` exits `78` fail-closed).
-- **`bloodtools`** — unified hub CLI with warm `< 1 ms` `bloodtools versions --json`, instant `294`-token `bloodtools guide` (`1.2 ms`), `doctor [--pin FILE]`, `shims enable|disable|status` (drop-in `git`, `pytest` and `rg`, on `main` after `v0.6.0`), `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`:
+- **`bloodtools`** — unified hub CLI with warm `< 1 ms` `bloodtools versions --json`, compact `bloodtools guide`, `doctor [--pin FILE]`, `shims enable|disable|status` (drop-in `git`, `pytest`, `rg` and `jq`, on `main` after `v0.6.0`), `list --json`, `pack` / `unpack` / `verify`, `install-links`, `mcp-config`:
   ```sh
   bloodtools guide
   bloodtools versions --json
   bloodtools doctor --pin config/bloodtools-pin.json
   ```
+  For shims, test in a scratch directory with `sh cli/shims_e2e.sh`. Use `btest 1.5.2` for `-k EXPR`, `-x` and `--exitfirst`. Use pytest when settings affect selection or a flag is unsupported. Install `bjq 1.0.0` separately for JSON and JSONL queries. Check both streams, stdin replay, exit status, and one `jq-fallback` row for each retry. `BJQ_OFF=1` or `BLOODTOOLS_SHIM_JQ=0` bypasses bjq.
   Pin a release download with `install.sh --sha256 HEX` (or `BLOODTOOLS_SHA256`). A pin disables source builds.
   Run `bloodtools update --check --json` before `bloodtools update`. The updater always checks `SHA256SUMS` and also requires a match for any `--sha256 HEX` pin.
   The `v0.6.0` hub includes `bloodtools sync --pin bloodtools-pin.json --check --json`. Add `--host NAME` or `--all` to check remotes, then omit `--check` to apply the verified pin. See the [pin format](../../README.md#sync-a-pinned-release-across-hosts).

@@ -1,18 +1,18 @@
 namespace bloodtools
 
-// PATH-first shims. `git`, `pytest` and `rg` in the shim directory are symlinks to this binary.
+// PATH-first shims. `git`, `pytest`, `rg` and `jq` in the shim directory are symlinks to this binary.
 // A call goes to a Blood tool only when its answer is the one the real tool gives. Every other
 // call becomes the real tool through execve, so streams, signals and the exit status stay its own.
 
-priv const SHIM_TOOLS: [str; 3] = ["git", "pytest", "rg"]
+priv const SHIM_TOOLS: [str; 4] = ["git", "pytest", "rg", "jq"]
 priv const DEPTH_VAR: str = "BLOODTOOLS_SHIM_DEPTH"
 // From this depth on a shim never starts a Blood tool.
 priv const DIRECT_DEPTH: u64 = 2
 // A wrapper that calls its own name through PATH ends here.
 priv const MAX_DEPTH: u64 = 8
 
-priv const SHIMS_HELP: str = r#"Use this to make git, pytest and rg try Blood tools first.
-  bloodtools shims enable [--dir DIR] [--bin-dir BIN_DIR] [--tools git,pytest,rg] [--json]
+priv const SHIMS_HELP: str = r#"Use this to make git, pytest, rg and jq try Blood tools first.
+  bloodtools shims enable [--dir DIR] [--bin-dir BIN_DIR] [--tools git,pytest,rg,jq] [--json]
   bloodtools shims disable [--dir DIR] [--json]
   bloodtools shims status [--dir DIR] [--json]
 
@@ -21,14 +21,17 @@ disable removes only those links. status shows which binary each name reaches.
 bloodtools stats shows how many calls Blood answered and how many ran the real tool.
   --dir DIR          shim directory (default ~/.local/share/bloodtools/shims)
   --bin-dir BIN_DIR  directory of the bloodtools binary to link (default: this binary)
-  --tools CSV        names to link (default git,pytest,rg)
+  --tools CSV        names to link (default git,pytest,rg,jq)
 
 Blood answers only what it can answer exactly like the real tool. The rest runs the real tool:
   git     bgit: status (plain, --short, --porcelain) and diff --name-only at the top of a repository
-  pytest  btest: every call whose flags btest knows, without settings such as addopts
+  pytest  btest: -k EXPR, -x or --exitfirst with btest 1.5.2+, unless settings such as addopts apply
   rg      bcode: a literal pattern in one named file
+  jq      bjq: JSON and JSONL queries, including -rcsneS, --tab, --arg, --argjson and -f
+          Install bjq separately. Terminal output and unsupported options go to jq.
 
-Off:  BLOODTOOLS_SHIMS_OFF=1 (all), BGIT_OFF=1, BTEST_OFF=1, BCODE_OFF=1
+Off:  BLOODTOOLS_SHIMS_OFF=1 (all), BGIT_OFF=1, BTEST_OFF=1, BCODE_OFF=1, BJQ_OFF=1,
+      BLOODTOOLS_SHIM_JQ=0
 More: BLOODTOOLS_SHIM_GIT_COMMIT=1 sends git commit to bgit, which runs NO Git hooks.
       BLOODTOOLS_SHIM_RG_DIRS=1 sends rg directory searches to bcode, which skips binary files,
       files over 2 MiB, hard links and files that look like secrets.
@@ -112,13 +115,18 @@ priv fn exit_byte(e: std.sys.Exit) -> u8 {
     }
 }
 
-/// Runs `path` with the caller's own arguments and streams, and waits.
-priv fn run_inherit(path: str, lead: Vec<str>, raw: Vec<std.bytes.Bytes>, env: std.sys.EnvMap) -> u8 needs { std.sys.Process, std.sys.Stdio } {
+/// Keep non-UTF-8 arguments intact for both inherited and buffered runs.
+priv fn shim_command(path: str, lead: Vec<str>, raw: Vec<std.bytes.Bytes>, env: std.sys.EnvMap) -> std.sys.RawCommand {
     let argv: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(path))]
     for word in lead { argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(word))) }
     for word in raw { argv.push(word.clone()) }
     let cmd = std.sys.RawCommand.new(move argv)
     cmd.env = .Some(env.clone())
+    move cmd
+}
+
+priv fn run_inherit(path: str, lead: Vec<str>, raw: Vec<std.bytes.Bytes>, env: std.sys.EnvMap) -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    let cmd = shim_command(path, lead, raw, env)
     let opts = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: false }
     let done = std.sys.run_raw_inherit(cmd, opts) catch {
         e => { std.sys.Stdio.eprintln("bloodtools shim: cannot run $path: ${e.kind.message()}"); return 126 }
@@ -165,14 +173,14 @@ priv fn blood_answer(path: str, args: Vec<str>) -> Option<str> needs { std.sys.P
     if out.status is .Code { code: 0 } && out.stderr.is_empty() { .Some(out.stdout.clone()) } else { .None }
 }
 
-priv const BTEST_VALUES: [str; 17] = ["--repo", "--changed-from", "--jobs", "-j", "--platform", "--engine", "--bpython-bin", "--python",
+priv const BTEST_VALUES: [str; 18] = ["-k", "--repo", "--changed-from", "--jobs", "-j", "--platform", "--engine", "--bpython-bin", "--python",
     "--ledger", "--progress-jsonl", "--cache-dir", "--pg-dsn", "--pg-url", "--migrations-dir", "--pg-template-name", "--pg-init-sql",
     "--pg-image-digest"]
-priv const BTEST_SWITCHES: [str; 20] = ["--noconftest", "--no-conftest", "--flake-only", "--verify-parity", "--quiet", "-q", "--no-fallback",
+priv const BTEST_SWITCHES: [str; 22] = ["-x", "--exitfirst", "--noconftest", "--no-conftest", "--flake-only", "--verify-parity", "--quiet", "-q", "--no-fallback",
     "--strict-blood", "--compact", "--summary-only", "--verbose", "-v", "--json", "--no-cache", "--cache-shared", "--flake-check",
     "--flake-strict", "--pg-pool", "--pg-tx-rollback", "--no-pg-tx-rollback"]
 
-/// Whether `btest pytest` knows every flag. `-k`, `-x`, `--tb` and the flags of plugins need pytest itself.
+/// Whether `btest pytest` knows every flag. `--tb` and the flags of plugins need pytest itself.
 priv fn btest_knows(args: Vec<str>) -> bool {
     let i: u64 = 0
     while i < args.len() {
@@ -183,7 +191,7 @@ priv fn btest_knows(args: Vec<str>) -> bool {
         let known = for s in BTEST_SWITCHES { if a == s { break true } } else { false }
         if known { continue }
         let valued = for s in BTEST_VALUES { if a == s { break true } } else { false }
-        if !valued || i >= args.len() { return false }
+        if !valued || i >= args.len() || a == "-k" && (args[i].is_empty() || args[i].starts_with("-")) { return false }
         i += 1
     }
     true
@@ -198,7 +206,11 @@ priv const PYTEST_SETTINGS: [str; 10] = ["addopts", "testpaths", "python_files",
 priv fn pytest_settings_plain(args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env } {
     if std.sys.Env.var_non_empty("PYTEST_ADDOPTS").is_some() { return false }
     let starts: Vec<str> = [real_or(".")]
-    for a in args { if !a.starts_with("-") { let file = a.split("::")[0].clone(); starts.push(real_or(file)) } }
+    for i in 0..args.len() {
+        let a = args[i]
+        if a.starts_with("-") || i > 0 && args[i - 1] == "-k" { continue }
+        starts.push(real_or(a.split("::")[0]))
+    }
     let seen = Set.new<str>()
     for start in starts {
         let dir = start.clone()
@@ -215,7 +227,7 @@ priv fn pytest_settings_plain(args: Vec<str>) -> bool needs { std.sys.Fs, std.sy
     true
 }
 
-priv fn route_pytest(call: ShimCall) -> Option<u8> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+priv fn route_pytest(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
     let btest = find_blood("btest", call.self_path)?
     let has_real = find_real("pytest", call.self_path, call.depth).is_some()
     // Without a real pytest, btest names the flag that it does not know.
@@ -223,12 +235,21 @@ priv fn route_pytest(call: ShimCall) -> Option<u8> needs { std.sys.Fs, std.sys.E
     let env = next_env(call)
     // Tests and the stock runner of btest must reach real tools.
     let clean = std.sys.EnvMap.set(move env, "PATH", path_without_shims(call.self_path)) catch { std.Malformed { .. } => return .None }
-    let code = run_inherit(btest, ["pytest"], call.raw, clean)
-    if code == 78 && has_real { .None } else { .Some(code) }
+    if has_real { return probe_shim(call, btest, ["pytest"], clean, false) }
+    .Some(run_inherit(btest, ["pytest"], call.raw, clean))
+}
+
+priv fn shim_off(name: str) -> bool needs { std.sys.Env } {
+    match name {
+        "git" => is_on("BGIT_OFF"),
+        "pytest" => is_on("BTEST_OFF"),
+        "jq" => is_on("BJQ_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_JQ") == .Some("0"),
+        _ => is_on("BCODE_OFF"),
+    }
 }
 
 pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path: str) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, btelemetry.TelemetrySys }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, ShimSys, btelemetry.TelemetrySys }
 {
     let span = btelemetry.begin("bshim", fallback_label(tool))
     // An unreadable depth counts as nested.
@@ -238,9 +259,9 @@ pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path:
         return 126
     }
     let call = ShimCall { tool: tool.clone(), args: args.clone(), raw: raw.clone(), self_path: self_path.clone(), depth }
-    let own_switch = match tool { "git" => "BGIT_OFF", "pytest" => "BTEST_OFF", _ => "BCODE_OFF" }
-    if depth < DIRECT_DEPTH && !is_on("BLOODTOOLS_SHIMS_OFF") && !is_on(own_switch) {
-        let answer = match tool { "git" => route_git(call), "pytest" => route_pytest(call), _ => route_rg(call) }
+
+    if depth < DIRECT_DEPTH && !is_on("BLOODTOOLS_SHIMS_OFF") && !shim_off(tool) {
+        let answer = match tool { "git" => route_git(call), "pytest" => route_pytest(call), "jq" => route_jq(call), _ => route_rg(call) }
         if answer is .Some(code) { return code }
     }
     passthrough(call, span)
@@ -267,7 +288,7 @@ priv fn shims_options(args: Vec<str>) -> ShimsOptions needs { std.sys.Env } fail
         if flag == "--bin-dir" { opts.bin_dir = move value; continue }
         opts.tools = []
         for name in value.split(",") {
-            if !is_shim_name(name) { fail CliError.InvalidArgs { detail: "unknown tool '$name' for --tools. Use git, pytest or rg" } }
+            if !is_shim_name(name) { fail CliError.InvalidArgs { detail: "unknown tool '$name' for --tools. Use git, pytest, rg or jq" } }
             if !opts.tools.contains(name) { opts.tools.push(name.clone()) }
         }
     }
@@ -351,9 +372,9 @@ priv fn shims_state(dir: str, self_path: str) -> ShimsState needs { std.sys.Fs, 
         let installed = is_owned_link(link, self_path) && is_executable_file(link).is_some()
         let first = for d in dirs { if is_executable_file(std.path.join(d, name)).is_some() { break real_or(d) == here } } else { false }
         let blood = blood_tool(name)
-        let own_switch = match name { "git" => "BGIT_OFF", "pytest" => "BTEST_OFF", _ => "BCODE_OFF" }
+
         state.shims.push(ShimState {
-            name: name.clone(), installed, first_on_path: installed && first, switched_off: state.switched_off || is_on(own_switch),
+            name: name.clone(), installed, first_on_path: installed && first, switched_off: state.switched_off || shim_off(name),
             blood_tool: blood.clone(), blood_path: find_blood(blood, self_path) ?? "", real_path: find_real(name, self_path, 0) ?? "",
         })
     }

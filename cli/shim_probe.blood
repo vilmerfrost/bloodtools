@@ -1,0 +1,65 @@
+namespace bloodtools
+
+// On a rejected query execve must see the input again, even if it came from a pipe.
+pub extern service ShimSys {
+    fn dup2(from: i32, to: i32) -> i32 fails { std.os.Errno } = "dup2"
+}
+
+priv fn spool_input(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let sink = std.sys.Fs.open(path, .CreateNew)?
+    defer std.sys.Fs.close(move sink)?
+    let chunk = std.bytes.Bytes.zeroed(0)
+    while std.sys.Stdio.read_in(mut chunk)? > 0 {
+        std.sys.Fs.write_all(sink, chunk.view_of())?
+        chunk.clear()
+    }
+}
+
+priv fn reset_input(path: str) needs { std.sys.Fs, ShimSys } fails { std.sys.IoError, std.os.Errno } {
+    let source = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close(move source)?
+    let _ = ShimSys.dup2(source.borrow().raw_fd(), 0)?
+}
+
+priv fn replay_output(path: str, err: bool) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    defer std.sys.Fs.close(move fd)?
+    let chunk = std.bytes.Bytes.zeroed(0)
+    while std.sys.Fs.read_some(fd, mut chunk)? > 0 {
+        if err { std.sys.Stdio.write_err_bytes(chunk.view_of())? } else { std.sys.Stdio.write_out(chunk.view_of())? }
+        chunk.clear()
+    }
+}
+
+// Hold both streams until the exit status is known. A rejected probe must leave no diagnostics
+// or partial results. Disk-backed streams keep memory bounded and avoid pipe deadlocks.
+priv fn probe_shim(call: ShimCall, path: str, lead: Vec<str>, env: std.sys.EnvMap, stdin: bool) -> Option<u8>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ShimSys }
+{
+    let tmp = std.r#test.TempDir.with_prefix("bshim") ?? return .None
+    defer { let _ = try std.r#test.TempDir.close(move tmp) }
+    let out = tmp.join("out") ?? return .None
+    let err = tmp.join("err") ?? return .None
+    let input = tmp.join("in") ?? return .None
+    if stdin {
+        try { spool_input(input)?; reset_input(input)? } catch {
+            _ => { std.sys.Stdio.eprintln("bloodtools shim: cannot save stdin"); return .Some(2) },
+        }
+    }
+    let cmd = shim_command(path, lead, call.raw, env)
+    let opts = std.sys.SpawnOptions {
+        stdin: if stdin || call.tool == "pytest" { .Inherit } else { .Null }, stdout: .File { path: out.clone() }, stderr: .File { path: err.clone() },
+        own_group: false, reset_sigpipe: false,
+    }
+    let done = try std.sys.run_raw_inherit(cmd, opts)
+    let code = match done { .Ok(exit) => exit_byte(exit), .Err(_) => 78u8 }
+    if may_retry(call.tool, code) {
+        if stdin {
+            reset_input(input) ?? return .Some(2)
+        }
+        return .None
+    }
+    replay_output(out, false) ?? return .Some(1)
+    replay_output(err, true) ?? return .Some(1)
+    .Some(code)
+}

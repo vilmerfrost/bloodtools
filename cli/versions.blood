@@ -120,7 +120,7 @@ priv fn load_versions(path: str) -> Vec<CachedTool> needs { std.sys.Fs } {
 }
 
 priv fn version_key(name: str, path: str, st: std.sys.Stat) -> str {
-    "v3:${name}:${st.dev}:${st.inode}:${st.len}:${st.modified.ns}:${st.changed.ns}:${path}"
+    "v4:${name}:${st.dev}:${st.inode}:${st.len}:${st.modified.ns}:${st.changed.ns}:${path}"
 }
 
 // Recognize usage-only blint and legacy bguard builds. Prefer the binary
@@ -130,9 +130,10 @@ priv fn release_version(name: str, data: [u8]) -> str {
     // also link other versioned components. Require both exact literals.
     if name == "btest" || name == "bbrain" || name == "bcomp" {
         let marker = std.bytes.of_str("${name} ")
-        let release = std.bytes.of_str("\01.5.0\0")
-        if std.bytes.find(data, 0, data.len(), marker) < data.len() &&
-            std.bytes.find(data, 0, data.len(), release) < data.len() { return "1.5.0" }
+        if std.bytes.find(data, 0, data.len(), marker) == data.len() { return "" }
+        // btest 1.5.2 still stores the version apart from the name.
+        if name == "btest" && std.bytes.find(data, 0, data.len(), std.bytes.of_str("\01.5.2\0")) < data.len() { return "1.5.2" }
+        if std.bytes.find(data, 0, data.len(), std.bytes.of_str("\01.5.0\0")) < data.len() { return "1.5.0" }
     }
     let help = if name == "blint" { "blint v2\n  review [--repo DIR]" }
         else if name == "bguard" { "bguard check [--provider NAME] [--policy FILE] [--audit LOG.jsonl] [--stream] [--json]" }
