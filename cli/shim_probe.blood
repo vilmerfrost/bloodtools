@@ -31,9 +31,33 @@ priv fn replay_output(path: str, err: bool) needs { std.sys.Fs, std.sys.Stdio } 
     }
 }
 
+// Git needs no replayable input. Capture the original bytes without temporary files.
+priv fn probe_git(call: ShimCall, path: str, args: Vec<str>, words: Vec<str>) -> Option<u8>
+    needs { std.sys.Process, std.sys.Env, std.sys.Stdio }
+{
+    let cmd = std.sys.command(path)
+    cmd.args = args.clone()
+    let env: Vec<str> = []
+    for entry in std.sys.EnvMap.entries_bytes(next_env(call)) {
+        let key = entry.key.to_str() ?? return .None
+        let value = entry.value.to_str() ?? return .None
+        env.push("$key=$value")
+    }
+    cmd.env = .Some(move env)
+    let result = std.sys.run_bytes(cmd, 0) ?? return .None
+    if result.truncated { return .Some(1) }
+    let code = exit_byte(result.status)
+    if git_retry(words[0], code, result.stdout.is_empty()) { return .None }
+    if words[0] == "add" && code == 3 && result.stdout.is_empty() &&
+        ignored_add(words, std.text.from_utf8_lossy(result.stderr.view_of())) { return .None }
+    std.sys.Stdio.write_out(result.stdout.view_of()) ?? return .Some(1)
+    std.sys.Stdio.write_err_bytes(result.stderr.view_of()) ?? return .Some(1)
+    .Some(code)
+}
+
 // Hold both streams until the exit status is known. A rejected probe must leave no diagnostics
 // or partial results. Disk-backed streams keep memory bounded and avoid pipe deadlocks.
-priv fn probe_shim(call: ShimCall, path: str, lead: Vec<str>, env: std.sys.EnvMap, stdin: bool) -> Option<u8>
+priv fn probe_shim(call: ShimCall, path: str, lead: Vec<str>, env: std.sys.EnvMap, stdin: bool, explicit_halt: bool) -> Option<u8>
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ShimSys }
 {
     let tmp = std.r#test.TempDir.with_prefix("bshim") ?? return .None
@@ -53,11 +77,8 @@ priv fn probe_shim(call: ShimCall, path: str, lead: Vec<str>, env: std.sys.EnvMa
     }
     let done = try std.sys.run_raw_inherit(cmd, opts)
     let code = match done { .Ok(exit) => exit_byte(exit), .Err(_) => 78u8 }
-    let retry = if call.tool == "git" {
-        let empty = (try std.sys.Fs.lstat(out)) is .Ok(st) && st.len == 0
-        git_retry(git_verb(call.args), code, empty)
-    } else { may_retry(call.tool, code) }
-    if retry {
+    // halt_error can deliberately return any status, including a usage or retry code.
+    if (!explicit_halt || done is .Err(_)) && may_retry(call.tool, code) {
         if stdin {
             reset_input(input) ?? return .Some(2)
         }

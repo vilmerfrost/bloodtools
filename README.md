@@ -30,7 +30,7 @@ Fourteen tools and the hub have new versions. Run `bloodtools update` from `v0.6
 
 Use `bloodtools guide` in any directory for 20 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
 
-`bloodtools doctor` verifies each installed tool's version and runs an offline smoke check in a temporary directory. It checks a test graph, scans C source, edits and reads text, queries JSON and initializes a Git repo. Tools that need external services or heavier setup get a help check. Doctor locates Blood, Chrome and Docker without starting them. It removes its scratch files and writes no telemetry.
+`bloodtools doctor` verifies each installed tool's version and runs an offline smoke check in a temporary directory. It checks a test graph, scans C source, edits and reads text, queries JSON and initializes a Git repo. Tools that need external services or heavier setup get a help check. Doctor locates Blood, Chrome and Docker without starting them. It removes its scratch files and writes no telemetry. The probe waves share a five-second deadline for cold starts. `bloodtools doctor --json` includes the executable path in `tools[].path` and the total duration in `elapsed_ms`.
 
 An installed tool that fails either check makes doctor exit 1. The report names the command and shows its exit code or signal and a short error when available. JSON keeps `tools[].ok` and adds `smoke` (`passed`, `failed` or `skipped`) and `optional`. An absent `bpython` is omitted from the totals. An installed copy must import `json`.
 
@@ -136,13 +136,13 @@ The hub records completed calls, including stats queries, except for doctor. Eac
 
 Project basenames can identify sensitive work. Set `BLOODTOOLS_TELEMETRY=0` or `BLOODTOOLS_NO_TELEMETRY=1` to disable recording. Set `BLOODTOOLS_TELEMETRY_FILE` to a dedicated file in a trusted directory. Otherwise the log is `$XDG_CACHE_HOME/bloodtools/telemetry.jsonl` or `~/.cache/bloodtools/telemetry.jsonl`. The writer rotates at 10 MiB and retains one backup.
 
-When a shim passes calls on, `stats` compares Blood calls with fallbacks and lists up to three reasons per tool.
+`stats` reads the rotated and current logs once each. It handles legacy Python and shim labels in memory. When a shim passes calls on, `stats` compares Blood calls with fallbacks and lists up to three reasons per tool.
 
 ```text
 Shims: git 12 Blood / 3 fallback (80%) · pytest 8 Blood / 1 fallback (89%) · rg 5 Blood / 2 fallback (71%) · jq 3 Blood / 1 fallback (75%)
 ```
 
-JSON then also holds `shims`, with `name`, `blood_tool`, `blood_calls`, `fallback_calls`, `hit_rate_pct` and `top_fallbacks` (each with `reason` and `calls`) for each tool. Without fallbacks in the log both outputs stay as they were. The Blood numbers count every logged `bgit`, `btest`, `bcode` and `bjq` call, so direct calls are in them too. When Blood ran inside a shim call and the shim then passed that call on, it counts only as a fallback. `stats` finds these pairs by project, command and time, so a direct call in the same second can rarely be taken for one. The breakdown follows `--days` and `--project`, and `--tool` leaves it out unless the tool is `bshim`.
+JSON then also holds `shims`, with `name`, `blood_tool`, `blood_calls`, `fallback_calls`, `hit_rate_pct` and `top_fallbacks` (each with `reason` and `calls`) for each tool. Without fallbacks in the log both outputs stay as they were. The Blood numbers count every logged `bgit`, `btest`, `bcode` and `bjq` call, so direct calls are in them too. When Blood ran inside a shim call and the shim then passed that call on, it counts only as a fallback. `stats` groups retry candidates by project and route, then checks the time and duration. Legacy entries lack a reason and use log order. A direct call to the same command in the same second can still match. The breakdown follows `--days` and `--project`, and `--tool` leaves it out unless the tool is `bshim`.
 
 `--file PATH` selects a log for reading or reset. Filters intersect. JSON always includes `by_tool` and `by_project`. Each group shows calls, nonzero exits, p50 and p95 wall time in ms, median and maximum peak RSS in MiB, total stdout bytes and estimated tokens. Each call contributes one estimated token per four bytes, rounded up. Projects with the same basename share a group.
 
@@ -163,24 +163,28 @@ Each shim is a symlink to `bloodtools`. There are no wrapper scripts and `enable
 
 | You type | Goes to Blood | Goes to the real tool |
 |---|---|---|
-| `git` | `init`, `rev-parse` and noninteractive `add` with `bgit 2.5.3`, plus `status`, `status --short` / `--porcelain` with `-b`, `-u*` or `--no-renames`, `merge-base A B`, `branch --show-current`, simple `diff --stat` and `diff --name-only [--cached] [REV [REV]]` | Configuration overrides, interactive staging, unsupported flags, `log`, `show`, patches and other commands |
+| `git` | `init`, `rev-parse` and noninteractive `add` with `bgit 2.5.4`, plus `status`, `status --short` / `--porcelain` with `-b`, `-u*` or `--no-renames`, `merge-base A B`, `branch --show-current`, simple `diff --stat` and `diff --name-only [--cached] [REV [REV]]` | Configuration overrides, interactive staging, unsupported flags, `log`, `show`, patches and other commands |
 | `pytest` | `btest pytest` with supported flags, including `-k 'login and not slow'`, `-x` and `--exitfirst`. A selection with no matches exits 5 | `--tb`, `--cov`, parametrized node IDs, settings that select tests or change verdicts (`addopts`, `testpaths`, `filterwarnings` and similar), and exits 2 or 78 from `btest` |
-| `grep` | A literal in one named text file with `-n -i -F -l -H -h -c` | stdin, regexes, multiple files, binary data, files over 2 MiB, links and unsupported flags |
-| `python3` | Noninteractive `-m pytest` with the pytest guards or `-m unittest` with modules or `tests/test_*.py`, `-v`, `-f` or `--failfast`. Test output uses the btest reporter. | Scripts, inline code, other modules, discovery, custom `PYTHONPATH`, conftest hooks for pytest and ambiguous `-k` selectors. Only digits and underscores share unittest and btest matching rules. |
+| `grep` | A literal in one named text file in a directory of regular files with `-n -i -F -l -H -h -c` | stdin, regexes, multiple files, binary data, files over 2 MiB, links and unsupported flags |
+| `python3` | Optional `-u` and `-B` before noninteractive `-m pytest` with the pytest guards or `-m unittest` with modules or `tests/test_*.py`, `-v`, `-f` or `--failfast`. Test output uses the btest reporter. | Scripts, inline code, other modules, discovery, custom `PYTHONPATH`, conftest hooks for pytest and ambiguous `-k` selectors. Only digits and underscores share unittest and btest matching rules. |
 | `rg` | A literal pattern in one named file, with `-i -F -l -n -A -B -C` | Regular expressions, directories, stdin, no match, and all other flags |
-| `jq` | `bjq` for common JSON and JSONL filters, files and pipes with `-r -c -s -n -e -S`, their long forms, `--tab`, `--arg`, `--argjson` and `-f FILE` | Terminal output, color flags, raw input, streaming mode, modules, YAML or TOML filenames, unsupported options, a missing bjq or a rejected query |
+| `jq` | `bjq 1.0.1` for JSON, JSONL and raw input, `-rcsneSMjRa`, `--raw-output0`, `--tab`, `--indent`, `--arg`, `--argjson`, `--rawfile`, `--slurpfile`, `--args`, `--jsonargs`, `--` and `-f FILE` | Terminal output, color requests, streaming mode, modules, YAML or TOML filenames, editing or schema commands, unsupported options and rejected queries |
 
 The suite installs `bgit`, `btest`, `bcode` and [bjq](https://github.com/vilmerfrost/bjq) beside the hub. Keep real git, pytest, rg, jq, grep and python3 on PATH too. Use `bloodtools versions --json` to check for `btest` 1.5.2 or later and `bloodtools shims status` to locate `bjq`. Use `--tools git,pytest,rg` to enable only the original three in a new directory.
 
 The shim saves piped JSON in a private temporary directory and waits for the query to finish before printing results. This lets jq reread the input after a failed attempt. Use `BLOODTOOLS_SHIM_JQ=0` for a continuous feed. The shim also holds btest output until it knows whether to retry with pytest.
 
-Git routes accept one `-C DIR` and `--no-optional-locks` in either order. Use [bgit 2.5.3](https://github.com/vilmerfrost/bgit/tree/533d808f301002e74de595c351d8aaa311f2d894) beside the hub or on PATH. The shim holds both streams until bgit answers. An unsupported request (exit 2 or 4 with empty stdout) goes to Git with its original arguments and one `git-fallback:<verb>` row. A global `-c`, `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` goes straight to Git.
+Git routes accept repeated `-C DIR`, `--no-pager` / `-P` and `--no-optional-locks`. Use [bgit 2.5.4](https://github.com/vilmerfrost/bgit/tree/ef7b404780fc278a5047e5b477b8fc9da34c45cb) beside the hub or on PATH. The shim holds both streams until bgit answers. An unsupported request (exit 2 or 4 with empty stdout) goes to Git with its original arguments and one `git-fallback:<verb>` row. A global `-c`, `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` goes straight to Git.
 
 - `git init` takes `-b` / `--initial-branch`, `--bare`, `-q` / `--quiet` and a directory. Git handles templates, shared repositories, separate Git directories, object formats and conversion of a checkout's Git directory to bare (bgit exit 3). A fresh, non-quiet init stays with Git when it might print default branch advice. Use `-q`, `-b` or a global `init.defaultBranch` to use bgit for new repositories. bgit creates no sample hooks.
-- `git rev-parse` resolves revisions and reports repository paths, including in linked worktrees. Git handles ranges, `HEAD:file`, `@{u}` and `--`. Exit 128 and a quiet verification failure (1) are final answers.
-- `git add` supports files, folders, `--`, `-A`, `-u` and `-f`. An explicit fence refusal (exit 3) is final, even with `-f`. For broad selections bgit lists withheld files. Git handles interactive options, alternate indexes and unsupported filters.
+- `git rev-parse` resolves revisions and reports repository paths, including in linked worktrees. Use `--path-format=absolute`, repeated `--git-path PATH`, `--show-prefix`, `--show-cdup`, `--is-inside-git-dir`, `HEAD:file`, `@{u}` or `@{upstream}`. Git handles ranges, reflogs and `--`. Exit 128 and a quiet verification failure (1) are final answers.
+- `git add` supports files, folders, `--`, `-A`, `-u` and `-f`. Git reports an explicitly ignored single file with exit 1. Fence refusals and mixed or forced add refusals stay final. For broad selections bgit lists withheld files. Git handles interactive options, alternate indexes and unsupported filters.
 
-The translated Git reads require a checkout root. Settings that affect output, possible renames, conflicts and submodules can force a fallback. The shim follows `[include]` and matching `gitdir:` or `gitdir/i:` includes through four levels. Missing includes, unknown conditions and deeper chains go to Git. `diff --stat` handles empty diffs and a single short modified path with at most 24 additions or deletions in one direction. Git handles other graphs and chooses the abbreviation length for `log --oneline`.
+Porcelain status, diff names, simple stats, the current branch and merge bases work from subdirectories. Long and short status still require a checkout root. The shim accepts automatic color and leaves forced color to Git. Settings that affect output, possible renames, conflicts and submodules can force a fallback. The shim follows `[include]` and matching `gitdir:` or `gitdir/i:` includes through four levels. Missing includes, unknown conditions and deeper chains go to Git. `diff --stat` handles empty diffs and a single short modified path with at most 24 additions or deletions in one direction. Git handles other graphs and chooses the abbreviation length for `log --oneline`.
+
+jq filters can use interpolation, comments, formatting, regex flags `m` and `l`, reductions and error handling. Use `-` among input files to read stdin. The shim saves piped data for retries, including `-n` with `input` or `inputs`. Under `-e`, explicit `halt_error` codes take precedence. Embedded NUL in `--raw-output0` exits 5.
+
+`shims status --json` names the active switch in `shims[].off_by`. `shims enable` reports when its directory is already first on PATH.
 
 - **Off switches** include `BLOODTOOLS_SHIMS_OFF=1`, `BGIT_OFF=1`, `BTEST_OFF=1`, `BCODE_OFF=1` and `BJQ_OFF=1`. For a single command use `BLOODTOOLS_SHIM_GIT=0`, `BLOODTOOLS_SHIM_JQ=0`, `BLOODTOOLS_SHIM_GREP=0` or `BLOODTOOLS_SHIM_PYTHON=0`.
 - `BLOODTOOLS_SHIM_GREP_DIRS=1` permits `-r` or `-R` for a directory with a single regular leaf. As with `rg`, grep confirms misses, including files skipped by the bcode fence.
@@ -373,8 +377,11 @@ bloodtools list                  # status table for 19 commands and installed bp
 bloodtools doctor                # verify PATH, tool versions and offline smoke checks
 bloodtools verify                # verify SHA-256 of every embedded binary in a packed bundle
 bloodtools unpack --prefix DIR   # extract & verify all embedded binaries from a single-file bundle
+bloodtools mcp-config bcode,bedit,bbrain
 bloodtools mcp-config [all|bview|bbrain|bsynth|bcomp|bdiff-live|bssh|broute|bcode|bcloud|bedit|bproxy|bsandbox]
 ```
+
+Use `bloodtools COMMAND --help` for command-specific examples. `mcp-config` accepts a comma-separated subset and lists valid names on an error. Name the bproxy and bsandbox wrappers explicitly. For `pack`, supply standalone tools. A link back to the hub aborts the pack before it can replace the output.
 
 ## License
 

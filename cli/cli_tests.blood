@@ -440,6 +440,13 @@ test "doctor checks actual results after a valid banner, isolates probes and rep
                 assert std.sys.Fs.list(tmp.path())?.len() == 2
             }
         }
+        // Simulate a first launch longer than the old 440 ms deadline.
+        write_fake_tool(query, "#!/bin/sh\nif [ \"$1\" = --version ]; then /bin/sleep 0.6; echo bjq-1.0.1; else echo 1; fi\n")?
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("PATH", bin)
+            let rep = run_doctor(hub, tmp.path())?
+            assert rep.tools[18].ok && rep.tools[18].path == query && rep.elapsed_ms >= 500
+        }
         // Optional PATH companion is probed even if the hub has no sibling bpython.
         write_fake_tool(std.path.join(bin, "bpython"), "#!/bin/sh\necho Python 3.12\n")?
         provide { std.sys.Env.Test } {

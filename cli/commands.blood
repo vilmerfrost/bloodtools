@@ -9,7 +9,7 @@ priv fn run_versions_cmd(args: Vec<str>, self_path: str, argv0_dir: str) -> u8
         if args[i] == "--json" { json = true }
         else if args[i] == "--no-cache" { fresh = true }
         else {
-            std.sys.Stdio.eprintln("versions accepts --json and --no-cache")
+            std.sys.Stdio.eprintln("bloodtools versions: accepts --json and --no-cache")
             return 2u8
         }
     }
@@ -33,6 +33,7 @@ pub struct DoctorToolCheck {
     pub status: str,
     pub detail: str,
     pub ok: bool,
+    pub path: str = "",
     pub smoke: str = "skipped",
     pub optional: bool = false,
 }
@@ -52,6 +53,7 @@ pub struct DoctorReport {
     pub deps: Vec<DoctorDepCheck>,
     pub healthy_tools: u64,
     pub total_tools: u64,
+    pub elapsed_ms: u64 = 0,
     pub pin_warning: str = "",
 }
 
@@ -241,6 +243,7 @@ pub fn run_doctor(
     self_path: str,
     argv0_dir: str,
 ) -> DoctorReport needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let started = std.sys.Clock.now()
     let manifest = read_bundle_manifest(self_path)?
     let bundled = manifest is .Some(_)
     let tmp = try { std.r#test.TempDir.with_prefix("bloodtools-doctor-")? } catch {
@@ -301,9 +304,9 @@ pub fn run_doctor(
         let program = if exec_path.starts_with("/") { exec_path.clone() } else {
             std.path.join(std.sys.Fs.resolve(".") ?? ".", exec_path)
         }
-        programs.push(move program)
+        programs.push(program.clone())
         tool_checks.push(DoctorToolCheck {
-            name: t.name.clone(), status: origin_label(info.origin), detail: "", ok: false, optional: t.optional,
+            name: t.name.clone(), path: move program, status: origin_label(info.origin), detail: "", ok: false, optional: t.optional,
         })
     }
     doctor_probes(mut tool_checks, programs, root)?
@@ -321,6 +324,7 @@ pub fn run_doctor(
         deps,
         healthy_tools: healthy,
         total_tools: total,
+        elapsed_ms: std.sys.Clock.now().saturating_sub(started) / 1_000_000,
     }
 }
 
@@ -331,7 +335,7 @@ pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
         out.push_str(if rep.on_path { "true" } else { "false" })
         out.push_str(",\"bundled\":")
         out.push_str(if rep.bundled { "true" } else { "false" })
-        out.push_str(",\"pin_warning\":${std.json.encode(rep.pin_warning)}")
+        out.push_str(",\"elapsed_ms\":${rep.elapsed_ms},\"pin_warning\":${std.json.encode(rep.pin_warning)}")
         out.push_str(",\"healthy_tools\":${rep.healthy_tools},\"total_tools\":${rep.total_tools},\"tools\":[")
         let i: u64 = 0u64
         while i < rep.tools.len() {
@@ -339,7 +343,7 @@ pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
             let tc = rep.tools[i]
             out.push_str("{\"name\":\"${json_escape(tc.name)}\",\"status\":\"${json_escape(tc.status)}\",\"ok\":")
             out.push_str(if tc.ok { "true" } else { "false" })
-            out.push_str(",\"detail\":${std.json.encode(tc.detail)},\"smoke\":${std.json.encode(tc.smoke)},\"optional\":${tc.optional}}")
+            out.push_str(",\"path\":${std.json.encode(tc.path)},\"detail\":${std.json.encode(tc.detail)},\"smoke\":${std.json.encode(tc.smoke)},\"optional\":${tc.optional}}")
             i = i + 1u64
         }
         out.push_str("],\"deps\":[")
@@ -470,6 +474,11 @@ priv fn default_bbrain_db_path() -> str needs { std.sys.Env } {
 }
 
 priv fn mcp_entry_json(name: str, bbrain_db: str) -> Option<str> {
+    if name == "bproxy" || name == "bsandbox" {
+        let args: Vec<str> = if name == "bproxy" { ["mcp", "--", "bcode", "mcp"] }
+            else { ["run", "--no-net", "--", "bcode", "mcp"] }
+        return .Some("    \"$name\":{\"command\":\"$name\",\"args\":${std.json.encode(args)}}")
+    }
     for tool in suite_tools() {
         if tool.name == name && tool.has_mcp {
             let args = if name == "bbrain" { "\"mcp\", \"--db\", \"${json_escape(bbrain_db)}\"" } else { "\"mcp\"" }
@@ -480,20 +489,21 @@ priv fn mcp_entry_json(name: str, bbrain_db: str) -> Option<str> {
 }
 
 pub fn render_mcp_config(target: str) -> str needs { std.sys.Env } fails { CliError } {
-    // Both tools wrap a real stdio server. Leave them opt-in to avoid
-    // spawning duplicate servers when a client imports "all".
-    if target == "bproxy" || target == "bsandbox" {
-        let args: Vec<str> = if target == "bproxy" { ["mcp", "--", "bcode", "mcp"] }
-            else { ["run", "--no-net", "--", "bcode", "mcp"] }
-        return "{\"mcpServers\":{\"${target}\":{\"command\":\"${target}\",\"args\":${std.json.encode(args)}}}}\n"
-    }
     let bbrain_db = default_bbrain_db_path()
-    let names: Vec<str> = []
-    for t in suite_tools() {
-        if t.has_mcp && (target.is_empty() || target == "all" || target == t.name) { names.push(t.name.clone()) }
-    }
-    if names.is_empty() {
-        fail CliError.InvalidArgs { detail: "unknown MCP server '${target}' (see bloodtools --help)" }
+    let names = [t.name.clone() for t in suite_tools() if t.has_mcp && t.name != "bproxy" && t.name != "bsandbox"]
+    // Wrappers start another server. Include them only by explicit name.
+    if target != "all" {
+        let valid = names.clone()
+        valid.push("bproxy")
+        valid.push("bsandbox")
+        names.clear()
+        for part in target.split(",") {
+            let name = part.trim()
+            if !valid.contains(name) {
+                fail CliError.InvalidArgs { detail: "unknown MCP server '$name'. Use all or a comma-separated list of ${std.text.join(valid, ", ")}" }
+            }
+            if !names.contains(name) { names.push(move name) }
+        }
     }
     let out = std.bytes.Bytes.with_capacity(768u64)
     out.push_str("{\n  \"mcpServers\": {\n")

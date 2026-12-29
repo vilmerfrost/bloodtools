@@ -54,7 +54,25 @@ priv fn git_matches(condition: str, dir: str, gitdir: str) -> Option<bool> needs
     .Some(matched[parts.len()])
 }
 
-priv const GIT_SETTINGS: [str; 9] = ["[status", "[advice", "[color", "[column", "[diff", "[submodule", "sparse", "quotepath", "renames"]
+// Compare section and key names. A remote URL or alias can contain any of these words.
+priv fn changes_git_output(section: str, line: str) -> bool {
+    let at = line.find("=") ?? line.len()
+    let key = line[..at].trim()
+    match section {
+        "color" => {
+            if at == line.len() { return false }
+            let value = line[at + 1..].trim().replace("\"", "")
+            value.starts_with("always") || value.contains("\\")
+        },
+        "core" => key == "quotepath" || key.starts_with("sparsecheckout"),
+        "diff" => match key {
+            "tool" | "guitool" | "colormoved" | "colormovedws" | "mnemonicprefix" | "noprefix" => false,
+            _ => true,
+        },
+        "status" | "advice" | "column" | "submodule" => true,
+        _ => false,
+    }
+}
 
 /// Missing top-level settings are normal. A required include must exist and be readable.
 /// Unsupported syntax (including continuations and onbranch) always leaves Git in charge.
@@ -64,6 +82,7 @@ priv fn git_settings_plain(path: str, gitdir: str, depth: u64) -> bool needs { s
     let data = std.sys.Fs.read_regular_bounded_nofollow(path, 1_048_576) ?? return false
     let raw = std.text.from_utf8_slice(data.view_of()) ?? return false
     let dir = std.path.parent(path) ?? "."
+    let section = ""
     let include = false
     let active = true
     for row in raw.lines() {
@@ -73,6 +92,9 @@ priv fn git_settings_plain(path: str, gitdir: str, depth: u64) -> bool needs { s
         let lower = std.text.ascii_lower_str(line)
         if line.starts_with("[") {
             if !line.ends_with("]") { return false }
+            let heading = lower[1..lower.len() - 1].trim().replace("\t", " ")
+            if heading.is_empty() { return false }
+            section = heading.split(" ")[0].split(".")[0].clone()
             active = true
             include = lower == "[include]"
             if lower.starts_with("[includeif ") {
@@ -91,9 +113,7 @@ priv fn git_settings_plain(path: str, gitdir: str, depth: u64) -> bool needs { s
             else if value.contains("#") || value.contains(";") { return false }
             let next = config_path(value, dir) ?? return false
             if !git_settings_plain(next, gitdir, depth + 1) { return false }
-        } else {
-            for key in GIT_SETTINGS { if lower.contains(key) { return false } }
-        }
+        } else if !line.starts_with("[") && changes_git_output(section, lower) { return false }
     }
     true
 }

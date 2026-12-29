@@ -1,10 +1,11 @@
 namespace bloodtools
 
 // The same closed vocabulary protects both the writer and reports from imported logs.
-priv const GIT_REASONS: [str; 28] = ["status", "diff", "log", "show", "branch", "rev-parse", "rev-list", "commit",
+priv const GIT_REASONS: [str; 42] = ["status", "diff", "log", "show", "branch", "rev-parse", "rev-list", "commit",
     "add", "init", "push", "fetch", "pull", "checkout", "switch", "merge",
     "rebase", "worktree", "config", "remote", "tag", "stash", "ls-files", "check-ignore",
-    "symbolic-ref", "for-each-ref", "cat-file", "other"]
+    "symbolic-ref", "for-each-ref", "cat-file", "merge-base", "reset", "restore", "show-ref", "update-ref",
+    "ls-remote", "ls-tree", "clean", "rm", "mv", "clone", "describe", "blame", "cherry-pick", "other"]
 
 priv fn safe_reason(tool: str, reason: str) -> str {
     if tool == "git" {
@@ -16,7 +17,7 @@ priv fn safe_reason(tool: str, reason: str) -> str {
         "grep" => "regex stdin dir flags",
         "pytest" => "flags config",
         "jq" => "tty flags retry",
-        "python3" => "script inline module",
+        "python3" => "script inline module version",
         _ => "",
     }
     for word in allowed.split(" ") { if word == reason { return word.clone() } }

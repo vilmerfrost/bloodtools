@@ -4,11 +4,13 @@ namespace bloodtools
 
 test "git init, rev-parse and add pass only compatible words to bgit" {
     for line in ["init", "-C dir init -q -b main", "init --bare --initial-branch=main d", "init --initial-branch main",
-        "rev-parse HEAD", "-C d rev-parse --short=9 HEAD", "rev-parse --verify -q ref", "rev-parse HEAD:file", "rev-parse @{u}",
+        "-C d -C e init", "--no-pager -C d -P -C e rev-parse --git-path HEAD --git-path index",
+        "rev-parse --path-format=absolute --git-dir --show-prefix --show-cdup --is-inside-git-dir",
+        "rev-parse @{upstream}", "rev-parse --abbrev-ref=loose HEAD", "rev-parse HEAD", "-C d rev-parse --short=9 HEAD", "rev-parse --verify -q ref", "rev-parse HEAD:file", "rev-parse @{u}",
         "add file", "add -A", "add --update", "-C dir add -u .", "add -f -- --no-fence"] {
         assert git_native(line.split(" "))
     }
-    for line in ["", "-C", "-C path", "-C d -C e init", "-c a.b=x init", "init -c x.y=z", "init --template=d", "init --shared",
+    for line in ["", "-C", "-C path", "rev-parse HEAD..main", "rev-parse @{1}", "rev-parse :a", "rev-parse --git-path", "rev-parse --git-path --json", "-c a.b=x init", "init -c x.y=z", "init --template=d", "init --shared",
         "init --object-format=sha256", "init --separate-git-dir d", "init --json", "init -b", "rev-parse --", "rev-parse --version",
         "rev-parse --help", "rev-parse --json", "rev-parse -C d", "add", "add --", "-c a.b=c add a", "add --no-fence file",
         "add -p", "add --patch", "add -i", "add --interactive", "add -e", "add --edit", "add --renormalize .", "add --chmod=+x f",
@@ -17,7 +19,11 @@ test "git init, rev-parse and add pass only compatible words to bgit" {
     }
 }
 
-test "git retries only unanswered calls and never an add refusal" {
+test "git retries unanswered calls and only an explicit ignored add refusal" {
+    let ignored = "bgit: refused: file: the ignore rules leave it out (--force stages it all the same). Nothing was staged\n"
+    assert ignored_add(["add", "file"], ignored)
+    assert !ignored_add(["add", "-f", "file"], ignored) && !ignored_add(["add", "--force", "file"], ignored)
+    assert !ignored_add(["add", "file"], ignored.replace("file:", "behind the fence:"))
     for verb in ["init", "rev-parse", "add"] {
         for code in [2u8, 4] { assert git_retry(verb, code, true) && !git_retry(verb, code, false) }
         for code in [0u8, 1, 128] { assert !git_retry(verb, code, true) }
@@ -26,11 +32,11 @@ test "git retries only unanswered calls and never an add refusal" {
 }
 
 test "git status and diff translation plans" {
-    for line in ["status", "-C dir status", "status --porcelain", "status --porcelain=v1 -b", "status -sb -uall", "status --short --no-renames",
+    for line in ["status", "-C dir -C d status", "-C dir status", "status --porcelain", "status --porcelain=v1 -b", "status -sb -uall", "status --short --no-renames",
         "diff --name-only", "diff --staged --name-only HEAD", "diff --name-only main..topic"] {
         assert git_plan(line.split(" ")).is_some()
     }
-    for line in ["", "status -b", "status -uno", "status --ignored", "status --porcelain=v2", "status -z", "status --renames", "status -s -- a", "-C dir -C d status",
+    for line in ["", "status -b", "status -uno", "status --ignored", "status --porcelain=v2", "status -z", "status --renames", "status -s -- a",
         "log", "log -n 2", "log --oneline", "log --format=%H", "log --graph", "log -S x", "diff", "diff --cached", "diff --stat --patch", "diff --name-only a b c",
         "diff --name-only a...b", "diff --name-only -- a", "rev-parse HEAD", "commit -m x", "push", "pull", "fetch", "rebase", "merge", "checkout", "worktree", "stash", "config", "add"] {
         assert git_plan(line.split(" ")).is_none()
@@ -90,12 +96,18 @@ test "jq accepts only complete query arguments" {
         assert jq_plan(args).is_some()
     }
     assert jq_plan(["--arg", "x", "-i", "--argjson", "y", "2", "$$x"]) is .Some(p) && p.stdin
+    for line in ["-M .", "--indent 2 .", "--rawfile x f .", "--slurpfile x f .", "-Rja .", "--raw-output0 .", "-- .", ". f - g"] {
+        assert jq_plan(line.split(" ")).is_some()
+    }
+    assert jq_plan(["-n", "inputs"]) is .Some(piped) && piped.stdin
+    assert jq_plan(["-n", r#""a\(input | @json)""#]) is .Some(interpolated) && interpolated.stdin
+    assert jq_plan([r#""a\(builtins)""#]).is_none()
     assert jq_plan(["-n", "."]) is .Some(n) && !n.stdin
     assert jq_plan(["-f", "filter", "in.json", "in.jsonl"]) is .Some(f) && f.program == "filter" && !f.stdin
     assert jq_plan(["--from-file", "filter", "-"]) is .Some(s) && s.stdin
     for line in ["", "-r", "-f", "-f -", "-f a -f b", "--arg x", "--argjson x 2", ". -i", "-ci .", "schema a", "help", "builtins",
-        "modulemeta", "input", ". a.YML", ". a.toml", ". a.yaml", ". -C", "-M .", "--indent 2 .", "-L lib .", "--rawfile x f .",
-        "--argfile x f .", "--slurpfile x f .", "--stream .", "--seq .", "-R .", "-j .", "-a .", "--unbuffered .", "--tab -c ."] {
+        "modulemeta", "include", "import", ". a.YML", ". a.toml", ". a.yaml", ". -C", "--indent 8 .", "-L lib .", "--rawfile x",
+        "--argfile x f .", "--slurpfile x", "--stream .", "--seq .", "--args --jsonargs .", "--unbuffered .", "--tab -c ."] {
         assert jq_plan(line.split(" ")).is_none()
     }
 }
@@ -114,7 +126,7 @@ test "shims enable, status and disable touch only their own links" {
             std.sys.Env.Test.set("PATH", "$dir:$root/real")
             let opts = shims_options(["shims", "enable", "--dir", dir.clone(), "--tools", "git,rg"])?
             let done = enable_shims(opts, hub)?
-            assert done.linked == ["git", "rg"] && done.path_line == "export PATH=\"$dir:$$PATH\""
+            assert done.first_on_path && done.linked == ["git", "rg"] && done.path_line == "export PATH=\"$dir:$$PATH\""
             assert enable_shims(opts, hub)?.kept == ["git", "rg"]
             let s = shims_state(dir, hub)
             assert s.on_path && s.ahead_of_usr_bin && s.shims[0].installed && s.shims[0].first_on_path && !s.shims[1].installed
@@ -149,7 +161,7 @@ test "git global options stop at the verb and keep the target directory" {
         assert git_plan(line.split(" ")).is_some()
     }
     for line in ["merge-base a b c", "merge-base --all a b", "merge-base --fork-point a", "merge-base --is-ancestor b",
-        "branch --show-current -a", "diff --stat --name-only", "diff --stat --cached a..b", "diff --staged --name-only HEAD~2 HEAD", "-C x -C y status", "--no-optional-locks --no-optional-locks status"] {
+        "branch --show-current -a", "diff --stat --name-only", "diff --stat --cached a..b", "diff --staged --name-only HEAD~2 HEAD", "--no-optional-locks --no-optional-locks status"] {
         assert git_plan(line.split(" ")).is_none()
     }
 }
@@ -168,7 +180,9 @@ test "gitdir includes follow only readable matching settings and bound cycles" {
         assert !git_settings_plain(conf, gitdir, 0)
         std.sys.write_text("$root/profile", "[user]\nname = Example\n")?
         assert git_settings_plain(conf, gitdir, 0)
-        for setting in ["[diff]", "[status]", "[core]\nquotePath = false", "[include]\npath = global"] {
+        std.sys.write_text("$root/profile", "[color]\nui=auto\n[diff]\ntool=demo\n[remote \"sparse\"]\nurl=renames/quotepath\n")?
+        assert git_settings_plain(conf, gitdir, 0)
+        for setting in ["[diff]\nrenames=false", "[status]\nshort=true", "[color]\nui=always", "[core]\nquotePath = false", "[include]\npath = global"] {
             std.sys.write_text("$root/profile", setting)?
             assert !git_settings_plain(conf, gitdir, 0)
         }
@@ -190,5 +204,32 @@ test "grep literal plans and Python runner boundaries" {
         assert unittest_args(line.split(" ")).is_none()
     }
     assert python_reason(["-m", "venv"]) == "module" && python_reason(["-c", "private"]) == "inline"
+    assert python_reason(["-W", "ignore", "-X", "dev", "-I", "-B", "-m", "private"]) == "module"
+    assert python_reason(["-u", "-c", "private"]) == "inline" && python_reason(["-V"]) == "version"
     assert python_reason(["private.py"]) == "script" && python_reason([]) == "other"
+}
+
+test "doctor fields, command help, server subsets and recursive pack" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("hub-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let hub = tmp.join("bloodtools")?
+        write_fake_tool(hub, "#!/bin/sh\n")?
+        std.sys.Fs.symlink(hub, tmp.join("bgit")?)?
+        let dest = tmp.join("bundle")?
+        assert (try pack_bundle(hub, tmp.path(), dest)) is .Err(.InvalidArgs { .. })
+        assert is_missing(dest)
+        let config = render_mcp_config("bcode,bbrain,bproxy,bcode")?
+        assert config.contains("bcode") && config.contains("bbrain") && config.contains("bproxy") && !config.contains("bview")
+        assert (try render_mcp_config("bcode,missing")) is .Err(.InvalidArgs { .. })
+        for cmd in ["pack", "unpack", "verify", "doctor", "versions", "update", "sync", "mcp-config"] {
+            let help = command_help(cmd)
+            assert help.contains("bloodtools $cmd") && help.len() < 600
+        }
+        let report = DoctorReport { install_dir: "", path_dir: "", on_path: false, bundled: false,
+            tools: [DoctorToolCheck { name: "bgit", status: "path", path: hub.clone(), detail: "", ok: true }],
+            deps: [], healthy_tools: 1, total_tools: 1, elapsed_ms: 42 }
+        let output = format_doctor_report(report, true)
+        assert output.contains("\"elapsed_ms\":42") && output.contains(std.json.encode(hub))
+    }
 }

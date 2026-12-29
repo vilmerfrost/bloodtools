@@ -66,7 +66,11 @@ priv fn route_grep(call: ShimCall) -> Option<u8> needs { std.sys.Fs, std.sys.Env
     if !is_literal(name.replace(".", "")) || name.contains("!") || name.starts_with("-") { return .None }
     let parent = std.path.parent(path) ?? ""
     let dir = if parent.is_empty() { "." } else { parent }
-    if (std.sys.Fs.list(dir) ?? return .None).len() > 4096 { return .None }
+    if !path.ends_with(name) { return .None }
+    let around = std.sys.Fs.list(dir) ?? return .None
+    if around.len() > 4096 { return .None }
+    // bcode's basename glob descends into every directory.
+    for e in around { if !(e.kind is .File) { return .None } }
     let bcode = find_blood("bcode", call.self_path)?
     let found = search_hits(bcode, p.search, dir, name, true)?
     // A skipped file looks like a miss. As with rg, ask the real program to confirm it.

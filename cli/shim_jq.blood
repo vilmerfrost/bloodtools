@@ -1,53 +1,102 @@
 namespace bloodtools
 
-// Recognize a conservative subset of jq. Field and variable names are data, so .date
-// can run even though the bjq-only function date must not. Leave interpolation, modules,
-// environment access and unrecognized builtins to jq.
-priv fn shared_filter(filter: str) -> bool {
-    if filter.trim().is_empty() { return false }
+// Check executable tokens inside interpolations too. A stack distinguishes nested
+// parentheses from the closing parenthesis that resumes a quoted string.
+@derive(Copy)
+priv struct JqFilter { reads: bool = false, halt: bool = false }
+
+priv fn shared_filter(filter: str) -> Option<JqFilter> {
+    let info = JqFilter {}
+    let strings: Vec<u64> = []
+    let depth = 0u64
+    let quoted = false
+    let seen = false
     let i = 0u64
     while i < filter.len() {
         let c = filter.byte(i)
         i += 1
-        if c == '"' {
-            while i < filter.len() && filter.byte(i) != '"' {
-                if filter.byte(i) == '\\' {
-                    i += 1
-                    if i >= filter.len() || filter.byte(i) == '(' { return false }
+        if quoted {
+            if c == '"' { quoted = false }
+            else if c == '\\' {
+                if i == filter.len() { return .None }
+                if filter.byte(i) == '(' {
+                    strings.push(depth)
+                    depth += 1
+                    quoted = false
                 }
                 i += 1
             }
-            if i == filter.len() { return false }
-            i += 1
             continue
         }
-        if c == '#' || c == '@' { return false }
+        if c == '#' {
+            while i < filter.len() && filter.byte(i) != '\n' {
+                if filter.byte(i) == '\\' && i + 1 < filter.len() && filter.byte(i + 1) == '\n' { return .None }
+                i += 1
+            }
+            continue
+        }
+        if c <= ' ' { continue }
+        seen = true
+        if c == '"' { quoted = true; continue }
+        if c == '(' { depth += 1; continue }
+        if c == ')' {
+            if depth == 0 { return .None }
+            depth -= 1
+            if !strings.is_empty() && strings[strings.len() - 1] == depth {
+                let _ = strings.pop() ?? return .None
+                quoted = true
+            }
+            continue
+        }
+        if c == '@' {
+            let at = i
+            while i < filter.len() && std.text.is_ascii_alnum(filter.byte(i)) { i += 1 }
+            match filter[at..i] {
+                "text" | "json" | "html" | "uri" | "csv" | "tsv" | "sh" | "base64" | "base64d" => (),
+                _ => return .None,
+            }
+            continue
+        }
         if !std.text.is_ascii_alpha(c) && c != '_' { continue }
         let start = i - 1
         while i < filter.len() && (std.text.is_ascii_alnum(filter.byte(i)) || filter.byte(i) == '_') { i += 1 }
         let name = filter[start..i]
         if start > 0 && filter.byte(start - 1) == '.' { continue }
         if start > 0 && filter.byte(start - 1) == '$' && name != "ENV" && name != "__loc__" { continue }
-        if i < filter.len() && filter.byte(i) == ':' { continue }
+        if i < filter.len() && filter.byte(i) == ':' {
+            if i + 1 < filter.len() && filter.byte(i + 1) == ':' { return .None }
+            continue
+        }
         match name {
             "true" | "false" | "null" | "empty" | "and" | "or" | "not" | "if" | "then" | "else" | "elif" | "end" | "as" |
             "map" | "map_values" | "select" | "length" | "keys" | "keys_unsorted" | "values" | "has" | "type" | "add" |
             "sort" | "sort_by" | "unique" | "unique_by" | "group_by" | "reverse" | "min" | "max" | "min_by" | "max_by" |
             "join" | "split" | "contains" | "startswith" | "endswith" | "ascii_downcase" | "ascii_upcase" | "tostring" |
             "tonumber" | "to_entries" | "from_entries" | "with_entries" | "first" | "last" | "any" | "all" | "flatten" => (),
-            _ => return false,
+            "del" | "test" | "match" | "sub" | "gsub" | "reduce" | "try" | "catch" | "range" | "limit" | "fromjson" | "tojson" |
+            "trim" | "ltrimstr" | "rtrimstr" | "in" | "INDEX" | "floor" | "ceil" | "round" | "abs" | "todate" | "fromdate" |
+            "arrays" | "objects" | "strings" | "numbers" => (),
+            "input" | "inputs" => info.reads = true,
+            "halt_error" => info.halt = true,
+            _ => return .None,
         }
     }
-    true
+    if !seen || quoted || depth != 0 { return .None }
+    .Some(info)
 }
 
-priv struct JqPlan { stdin: bool, files: Vec<str>, program: str }
+priv struct JqPlan { stdin: bool, files: Vec<str>, program: str, bindings: Vec<str>, halt: bool, null_input: bool }
 
 /// Parse whole option words and consume operands literally. In particular --arg may bind "-i",
 /// but -i anywhere else is a bjq edit and must never reach it.
 priv fn jq_plan(args: Vec<str>) -> Option<JqPlan> {
     let program = ""
-    let filter = ""
+    let filter = false
+    let info = JqFilter {}
+    let bindings: Vec<str> = []
+    let positional = false
+    let options = true
+    let indent = false
     let files: Vec<str> = []
     let null_input = false
     let compact = false
@@ -56,42 +105,55 @@ priv fn jq_plan(args: Vec<str>) -> Option<JqPlan> {
     while i < args.len() {
         let a = args[i]
         i += 1
-        if a == "--arg" || a == "--argjson" {
+        if options && a == "--" { options = false; continue }
+        if options && (a == "--arg" || a == "--argjson" || a == "--rawfile" || a == "--slurpfile") {
             if i + 1 >= args.len() || args[i].is_empty() { return .None }
+            if a == "--rawfile" || a == "--slurpfile" { bindings.push(args[i + 1].clone()) }
             i += 2
-        } else if a == "-f" || a == "--from-file" {
-            if !program.is_empty() || !filter.is_empty() || i >= args.len() || args[i].is_empty() || args[i].starts_with("-") { return .None }
+        } else if options && (a == "-f" || a == "--from-file") {
+            if !program.is_empty() || filter || i >= args.len() || args[i].is_empty() || args[i].starts_with("-") { return .None }
             program = args[i].clone()
             i += 1
-        } else if a.starts_with("--") {
+        } else if options && a.starts_with("--") {
             match a {
                 "--null-input" => null_input = true,
                 "--compact-output" => compact = true,
                 "--tab" => tab = true,
-                "--raw-output" | "--slurp" | "--sort-keys" | "--exit-status" => (),
+                "--indent" => {
+                    if indent || i == args.len() || args[i].len() != 1 || args[i].byte(0) < '0' || args[i].byte(0) > '7' { return .None }
+                    indent = true
+                    i += 1
+                },
+                "--args" | "--jsonargs" => {
+                    if positional || !files.is_empty() { return .None }
+                    positional = true
+                },
+                "--raw-output" | "--raw-output0" | "--slurp" | "--sort-keys" | "--exit-status" | "--monochrome-output" |
+                "--join-output" | "--raw-input" | "--ascii-output" => (),
                 _ => return .None,
             }
-        } else if a.starts_with("-") && a != "-" {
+        } else if options && a.starts_with("-") && a != "-" {
             for j in 1..a.len() {
                 match a.byte(j) {
                     'n' => null_input = true,
                     'c' => compact = true,
-                    'r' | 's' | 'S' | 'e' => (),
+                    'r' | 's' | 'S' | 'e' | 'M' | 'j' | 'R' | 'a' => (),
                     _ => return .None,
                 }
             }
-        } else if filter.is_empty() && program.is_empty() {
-            if !shared_filter(a) { return .None }
-            filter = a.clone()
-        } else {
+        } else if !filter && program.is_empty() {
+            if a == "-" || a.starts_with("-") && (a.len() < 2 || !std.text.is_ascii_digit(a.byte(1))) { return .None }
+            info = shared_filter(a)?
+            filter = true
+        } else if !positional {
             let lower = std.text.ascii_lower_str(a)
-            if a.is_empty() || lower.ends_with(".toml") || lower.ends_with(".yaml") || lower.ends_with(".yml") { return .None }
+            if a.is_empty() || a.starts_with("-") && a != "-" || lower.ends_with(".toml") || lower.ends_with(".yaml") || lower.ends_with(".yml") { return .None }
             files.push(a.clone())
         }
     }
-    if filter.is_empty() && program.is_empty() || compact && tab { return .None }
-    let stdin = !null_input && (files.is_empty() || files.contains("-"))
-    .Some(JqPlan { stdin, files, program })
+    if !filter && program.is_empty() || compact && tab || indent && tab { return .None }
+    let stdin = (!null_input || info.reads) && (files.is_empty() || files.contains("-"))
+    .Some(JqPlan { stdin, files, program, bindings, halt: info.halt, null_input })
 }
 
 priv fn route_jq(call: ShimCall, mut attempted: bool) -> Option<u8>
@@ -102,16 +164,21 @@ priv fn route_jq(call: ShimCall, mut attempted: bool) -> Option<u8>
         if call.raw[i].view_of() != std.bytes.of_str(call.args[i]).view_of() { return .None }
     }
     let plan = jq_plan(call.args)?
-    if plan.stdin && std.sys.Stdio.is_tty(0) { return .None }
     let bjq = find_blood("bjq", call.self_path)?
     // Only regular files can be opened a second time after a rejected probe.
     for file in plan.files {
         if file != "-" && !(stat_follow(file) is .Ok(st) && st.kind == .File) { return .None }
     }
+    for file in plan.bindings {
+        if !(stat_follow(file) is .Ok(st) && st.kind == .File) { return .None }
+    }
     if !plan.program.is_empty() {
         let data = std.sys.Fs.read_regular_bounded_nofollow(plan.program, 65536) ?? return .None
-        if !shared_filter(std.text.from_utf8_slice(data.view_of()) ?? "") { return .None }
+        let info = shared_filter(std.text.from_utf8_slice(data.view_of()) ?? "")?
+        plan.halt = info.halt
+        plan.stdin = (!plan.null_input || info.reads) && (plan.files.is_empty() || plan.files.contains("-"))
     }
+    if plan.stdin && std.sys.Stdio.is_tty(0) { return .None }
     attempted = true
-    probe_shim(call, bjq, [], next_env(call), plan.stdin)
+    probe_shim(call, bjq, [], next_env(call), plan.stdin, plan.halt)
 }

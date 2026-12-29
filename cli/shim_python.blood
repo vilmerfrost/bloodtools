@@ -1,10 +1,22 @@
 namespace bloodtools
 
 priv fn python_reason(args: Vec<str>) -> str {
-    if args.is_empty() { return "other" }
-    if args[0].starts_with("-c") { return "inline" }
-    if args[0].starts_with("-m") { return "module" }
-    if !args[0].starts_with("-") { return "script" }
+    let i = 0u64
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        if a == "--" { return if i < args.len() { "script" } else { "other" } }
+        if a == "-V" || a == "-VV" || a == "--version" { return "version" }
+        if a.starts_with("-c") { return "inline" }
+        if a.starts_with("-m") { return "module" }
+        if !a.starts_with("-") { return "script" }
+        if a == "-W" || a == "-X" || a == "--check-hash-based-pycs" { i += 1; continue }
+        if a.starts_with("-W") || a.starts_with("-X") { continue }
+        if a == "-" { return "other" }
+        for j in 1..a.len() {
+            if !std.text.is_ascii_alpha(a.byte(j)) || !"uBISEOsbqvdixPR".contains(a[j..j + 1]) { return "other" }
+        }
+    }
     "other"
 }
 
@@ -48,11 +60,21 @@ priv fn unittest_args(args: Vec<str>) -> Option<Vec<str>> {
 }
 
 priv fn route_python(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
-    if call.args.len() < 2 || call.args[0] != "-m" || (call.args[1] != "pytest" && call.args[1] != "unittest") { return .None }
+    let i = 0u64
+    let unbuffered = false
+    let no_bytecode = false
+    while i < call.args.len() {
+        let flag = call.args[i]
+        if flag != "-u" && flag != "-B" && flag != "-uB" && flag != "-Bu" { break }
+        unbuffered = unbuffered || flag.contains("u")
+        no_bytecode = no_bytecode || flag.contains("B")
+        i += 1
+    }
+    if i + 1 >= call.args.len() || call.args[i] != "-m" || (call.args[i + 1] != "pytest" && call.args[i + 1] != "unittest") { return .None }
     if std.sys.Stdio.is_tty(1) || std.sys.Stdio.is_tty(2) || std.sys.Env.var_non_empty("PYTHONPATH").is_some() { return .None }
-    let module = call.args[1]
+    let module = call.args[i + 1]
     if !is_missing(module) || !is_missing("$module.py") { return .None }
-    let args = call.args.slice(2, call.args.len())
+    let args = call.args.slice(i + 2, call.args.len())
     let argv = if module == "pytest" {
         // Direct pytest also accepts suite-specific switches. Never reinterpret
         // those as valid flags of Python's pytest module.
@@ -73,9 +95,11 @@ priv fn route_python(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, 
     argv.push("--python")
     argv.push(python)
     let env = std.sys.EnvMap.set(next_env(call), "PATH", path_without_shims(call.self_path)) ?? return .None
+    if unbuffered { env = std.sys.EnvMap.set(move env, "PYTHONUNBUFFERED", "1") ?? return .None }
+    if no_bytecode { env = std.sys.EnvMap.set(move env, "PYTHONDONTWRITEBYTECODE", "1") ?? return .None }
     // Record the result as btest/python3, so it cannot also count as a pytest hit.
     env = std.sys.EnvMap.set(move env, "BLOODTOOLS_TELEMETRY", "0") ?? return .None
     let probe = call.clone()
     probe.raw = []
-    probe_shim(probe, runner, argv, env, false)
+    probe_shim(probe, runner, argv, env, false, false)
 }

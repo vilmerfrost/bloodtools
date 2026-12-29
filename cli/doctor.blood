@@ -110,7 +110,7 @@ priv fn record_probe(mut check: DoctorToolCheck, step: SmokeStep, dir: str, out:
 priv fn doctor_probes(mut checks: Vec<DoctorToolCheck>, programs: Vec<str>, dir: str)
     needs { std.sys.Process, std.sys.Clock, std.sys.Fs } fails { CliError }
 {
-    let deadline = std.sys.Clock.now() + 440_000_000
+    let deadline = std.sys.Clock.now() + 5_000_000_000
     let wave = 0u64
     loop {
         let commands: Vec<std.sys.Command> = []
@@ -120,9 +120,9 @@ priv fn doctor_probes(mut checks: Vec<DoctorToolCheck>, programs: Vec<str>, dir:
         // macOS may validate each freshly extracted executable on its first launch.
         let remaining = deadline.saturating_sub(std.sys.Clock.now())
         let budget = std.num.max(1u64, match wave {
-            0 => std.num.min(remaining, 300_000_000),
-            1 => remaining.saturating_sub(25_000_000),
-            _ => remaining,
+            0 => std.num.min(remaining, 3_000_000_000),
+            1 => std.num.min(2_000_000_000, remaining.saturating_sub(500_000_000)),
+            _ => std.num.min(remaining, 1_000_000_000),
         })
         for i in 0..checks.len() {
             if programs[i].is_empty() || (wave > 0 && !checks[i].ok) { continue }

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the hub first. Needs git, rg, jq, grep, python3 with pytest, bgit 2.5.2+, bcode, bjq and btest 1.5.2+ on PATH.
+# Build the hub first. Needs git, rg, jq, grep, python3 with pytest, bgit 2.5.4+, bcode, bjq 1.0.1+ and jq 1.8.2 and btest 1.5.2+ on PATH.
 # Compares every shim call with the real tool, in a temporary directory. Nothing outside it changes.
 set -eu
 cd "$(dirname "$0")"
@@ -50,6 +50,8 @@ same() {
 [ "$(readlink "$shims/git")" = "$hub" ] || die "git is not a link to the hub"; ok
 "$hub" shims enable --dir "$shims" --json | grep -q '"kept":\["git","pytest","rg","jq","grep","python3"\]'; ok
 PATH="$shims:$plain" "$hub" shims status --dir "$shims" --json > "$tmp/state"
+PATH="$shims:$plain" "$hub" shims enable --dir "$shims" | grep -q 'already first on PATH'; ok
+BGIT_OFF=1 "$hub" shims status --dir "$shims" --json | jq -e '.shims[0].off_by=="BGIT_OFF"' >/dev/null; ok
 grep -q '"on_path":true,"ahead_of_usr_bin":true' "$tmp/state"; ok
 grep -Fq "\"real_path\":\"$tmp/real/git\"" "$tmp/state"; ok
 grep -Fq "\"blood_path\":\"$tmp/bin/bgit\"" "$tmp/state"; ok
@@ -135,6 +137,10 @@ stage_same() {
   for stream in out err index; do diff "$tmp/a.$stream" "$tmp/b.$stream" || die "$*: $stream"; done
   ok
 }
+echo '*.ign' > .gitignore; echo ignored > test.ign
+same git git add test.ign
+[ "$b" = 1 ] && [ "$(head -1 "$log")" = bgit ] && [ -z "$(git ls-files test.ign)" ] || die "ignored path"
+rm test.ign .gitignore
 stage_same bgit add other
 stage_same bgit -C sub add a
 echo new > new; rm other; echo changed >> sub/a
@@ -177,6 +183,14 @@ echo 2 >> a; git add a; git commit -qm two
 same bgit git status
 echo 3 >> a; git add a; git commit -qm three
 same bgit git status
+same bgit git --no-pager -C "$repo" -C d rev-parse --show-prefix --show-cdup --is-inside-git-dir
+same bgit git -P -C d rev-parse --path-format=absolute --git-dir --git-path HEAD --git-path index
+same bgit git rev-parse --abbrev-ref=loose HEAD
+same bgit git rev-parse HEAD:a
+same bgit git rev-parse '@{u}'
+same bgit git rev-parse '@{upstream}'
+same git git rev-parse HEAD~1..HEAD
+[ "$(cat "$log")" = git ] || die "range probed bgit"
 same bgit git -C "$repo" branch --show-current
 git tag main; same git git branch --show-current; git tag -d main > /dev/null
 same bgit git merge-base HEAD HEAD~1
@@ -197,6 +211,14 @@ same bgit git diff --name-only
 printf '[includeIf "gitdir/i:%s/"]\npath = profile\n' "$repo" >> "$HOME/.gitconfig"
 printf '[user]\nname = Example\n' > "$HOME/profile"
 (cd "$tmp" && same bgit git -C repo status --porcelain && same bgit git -C repo diff --name-only)
+printf '[color]\nui=auto\n[diff]\ntool=demo\n[alias]\nsparse=log --grep=renames\n' >> "$HOME/profile"
+same bgit git -C d status --porcelain
+same bgit git -C d diff --name-only
+same bgit git -C d diff --stat
+same bgit git -C d branch --show-current
+same bgit git -C d merge-base main origin/main
+same git git -C d status -s
+same git git -C d status
 same bgit git --no-optional-locks status
 same bgit git --no-optional-locks status -sb
 same bgit git --no-optional-locks -C "$repo" rev-parse HEAD
@@ -223,7 +245,7 @@ rm b; same bgit git status
 same bgit git diff --name-only
 for f in "status --ignored" "status --porcelain=v2" "status -z" "status -sz" "status --renames" "status -- a" "log -n 2" "log --oneline -n 2" "log --format=%H" \
   "log --stat" "log --graph --oneline" "log -p -1" "diff" "diff --cached" "diff --stat" "diff --name-status" "diff --name-only -z" "diff --name-only HEAD~1...HEAD" \
-  "diff --name-only no-such-rev" "rev-parse HEAD:a" "rev-parse @{u}" "rev-parse HEAD~1..HEAD" "rev-parse --unknown-option" "rev-parse --" "worktree list" "stash list" "config user.name" "no-such-command" "--version" "push --help-me"; do
+  "diff --name-only no-such-rev" "rev-parse HEAD~1..HEAD" "rev-parse --unknown-option" "rev-parse --" "worktree list" "stash list" "config user.name" "no-such-command" "--version" "push --help-me"; do
   # shellcheck disable=SC2086
   same git git $f
 done
@@ -272,6 +294,10 @@ mkdir -p "$tmp/literal/one"; cd "$tmp/literal"
 note grep "$tmp/real" "$grep_bin"
 printf 'needle needle\nNeedle\nn.e\nother\n' > one/sample
 for flag in -n -in -F -l -H -h -c -Hc -Hn -hn; do same bcode grep "$flag" needle one/sample; done
+mkdir one/nested; cp one/sample one/nested/sample
+same grep grep needle one/sample
+[ "$(cat "$log")" = grep ] || die "grep walked a subtree"
+rm one/nested/sample; rmdir one/nested
 same bcode grep -F n.e one/sample
 same grep grep missing one/sample
 same grep grep -c missing one/sample
@@ -352,10 +378,38 @@ same bjq jq --from-file field.jq many.jsonl
 same bjq jq --compact-output --sort-keys . one.json many.jsonl
 same bjq jq --raw-output --slurp '.[0].id' many.jsonl
 same bjq jq --null-input --exit-status false
-for flag in -C -M --color-output --stream -R -j -a --seq --unbuffered; do same jq jq "$flag" . one.json; done
-same jq jq --indent 3 . one.json
+for flag in -M -j -R -a --raw-output0; do same bjq jq "$flag" . one.json; done
+same bjq jq --indent 3 . one.json
+same bjq jq --rawfile data one.json -n '$data'
+same bjq jq --slurpfile rows many.jsonl -n '$rows'
+same bjq jq -n --args '$ARGS.positional' hello world
+same bjq jq -n --jsonargs '$ARGS.positional' 1 true
+same bjq jq -n -- '[1,2]'
+same bjq jq -r '"value=\(.a | @json)" # comment' one.json
+same bjq jq -n '"a\nb" | test("a.b";"m"), match("a|a."; "l")'
+same bjq jq -n '[range(4)] | reduce .[] as $x (0; .+$x)'
+same bjq jq -n '"hello" | sub("e";"E"), gsub("l";"L")'
+same bjq jq -n '[1,2,3] | del(.[0]) | [limit(1;.[])]'
+same bjq jq -n '[try ("x" | fromjson) catch "bad", (1 | tojson | fromjson)]'
+same bjq jq -n '"  abc " | trim | ltrimstr("a") | rtrimstr("c")'
+same bjq jq -n '0 | in([1,2])'
+same bjq jq -n 'INDEX([{"a":"x"}][]; .a)'
+same bjq jq -n '[-1.2 | floor,ceil,round,abs]'
+same bjq jq -n '0 | todate | fromdate'
+same bjq jq -n '[[],{},"a",1] | map(arrays, objects, strings, numbers)'
+same bjq jq -ne '"bye" | halt_error(7)'
+same bjq jq -ne '"bye" | halt_error(2)'
+same jq jq -n --raw-output0 '"a\u0000b"'
+[ "$b" = 5 ] && [ "$(head -1 "$log")" = bjq ] || die "raw-output0 NUL"
+for flag in -C --color-output --stream --seq --unbuffered; do same jq jq "$flag" . one.json; done
+same jq jq -L . . one.json
 same jq jq -n builtins
+same jq jq -n 'include "missing"; .'
+same jq jq -n 'import "missing" as mod; .'
+same jq jq schema one.json
+same jq jq --stream-errors . one.json
 same jq jq -i . one.json
+same jq jq --in-place . one.json
 cp one.json input.yml; same jq jq . input.yml
 for v in BJQ_OFF BLOODTOOLS_SHIMS_OFF; do export "$v=1"; same jq jq . one.json; unset "$v"; done
 export BLOODTOOLS_SHIM_JQ=0
@@ -371,7 +425,10 @@ piped() {
   ok
 }
 piped bjq -rc .id
-piped jq -R .
+piped bjq -R .
+piped bjq -n '[inputs]'
+piped bjq -n 'input'
+piped bjq -c . one.json - many.jsonl -
 piped jq 'not_a_function'
 piped jq '.['
 # A real terminal makes jq add colors automatically.
@@ -385,6 +442,9 @@ mv "$tmp/bin/bjq" "$tmp/bjq.kept"
 piped jq .
 printf '#!/bin/sh\necho bjq >> "%s"\ncat\necho rejected >&2\nexit 78\n' "$log" > "$tmp/bin/bjq"; chmod +x "$tmp/bin/bjq"
 piped jq -c .
+piped jq -n '[inputs]'
+echo 'input' > read.jq
+piped jq -n -f read.jq
 [ "$(head -1 "$log")" = bjq ] || die "missing bjq retry"; ok
 mv "$tmp/bjq.kept" "$tmp/bin/bjq"
 echo "PASS jq"
@@ -451,6 +511,8 @@ runner() {
   }
   ok
 }
+runner btest -u -B -m pytest -q test_ok.py
+runner btest -B -m unittest tests/test_good.py
 runner btest -m pytest -q test_ok.py
 runner btest -m pytest -x test_no.py
 runner btest -m unittest -v tests/test_good.py
@@ -527,7 +589,7 @@ note grep "$tmp/real" "$grep_bin"
 falls grep repo 0 'a.*PRIVATE' a
 rm "$tmp/real/grep"
 falls python3 repo 0 -c 'print("PRIVATE")'
-falls git repo 0 log --grep=PRIVATE; falls git repo 0 rev-parse HEAD:no-such-PRIVATE; (cd d && falls git repo 0 status)
+falls git repo 0 log --grep=PRIVATE; falls git repo 0 rev-parse HEAD..no-such-PRIVATE; (cd d && falls git repo 0 status)
 falls git repo 0 rev-parse --unknown-PRIVATE
 falls git repo 0 init --template="$tmp/templates" -q "$tmp/templated"
 falls git repo 0 add -p
@@ -536,7 +598,7 @@ same bgit git add a
 same bgit git rev-parse --short HEAD
 same bgit git rev-parse --verify -q missing
 same bgit git rev-parse missing
-same git git rev-parse HEAD:a
+same git git rev-parse HEAD~1..HEAD
 BLOODTOOLS_TELEMETRY=0 "$hub" stats --file "$events" --json | jq -e '.shims[] | select(.name=="git" and .blood_calls==5 and .fallback_calls==1)' || die "git probe counted twice"
 rm "$events"; ok
 # The shim waits for a call with bytes that are not UTF-8, so the row holds the real exit status.
@@ -556,7 +618,7 @@ mv "$tmp/btest.kept" "$tmp/bin/btest"
 cd "$tmp/json"
 falls jq json 0 -C --arg x PRIVATE . one.json
 falls jq json 0 --stream . one.json
-falls jq json 0 -R . one.json
+falls jq json 0 -L . . one.json
 falls jq json 0 '.[' one.json
 # A successful query and a rejected probe in the same project and second.
 PATH="$shims:$plain" jq -r .a one.json > /dev/null

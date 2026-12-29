@@ -1,5 +1,10 @@
 namespace bloodtools
 
+priv fn shim_rates(path: str, days: u64, project: str, now: i64) -> Vec<ShimRate> needs { std.sys.Fs } {
+    let (_, rates) = stats_with_reasons(StatsOptions { path: path.clone(), days, project: project.clone() }, now)
+    move rates
+}
+
 priv fn log_row(tool: str, cmd: str, project: str, ts: i64, us: u64) -> str {
     let e = btelemetry.TelemetryEvent { ts, tool: tool.clone(), cmd: cmd.clone(), project: project.clone(), us, rss_kb: 2048, out_bytes: 0, est_tokens: 0, exit: 0 }
     "${std.json.encode(e)}\n"
@@ -163,5 +168,32 @@ test "stats counts old labels and only reports known reasons for each front end"
         assert rates[0].top_fallbacks[0].reason == "log" && rates[0].top_fallbacks[0].calls == 2
         assert rates[1].name == "grep" && rates[2].name == "python3" && rates[2].blood_calls == 1
         assert !std.json.encode(rates).contains("PRIVATE") && shim_rates_text(rates).contains("log 2")
+    }
+}
+
+test "probe attribution matches the engine command across rotated logs" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("attribution-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let path = tmp.join("events")?
+        let hit = log_row("bgit", "status", "demo", 100, 300)
+        let query = log_row("bjq", "query", "demo", 100, 300).replace("\"exit\":0", "\"exit\":3")
+        std.sys.write_text("$path.1", "$hit$query")?
+        for (git, jq, hits) in [("config", "flags", 1u64), ("log", "tty", 1), ("status", "retry", 0)] {
+            let first = log_row("bshim", "git-fallback:$git", "demo", 100, 400)
+            let second = log_row("bshim", "jq-fallback:$jq", "demo", 100, 400)
+            std.sys.write_text(path, "$first$second")?
+            let (summary, rates) = stats_with_reasons(StatsOptions { path: path.clone() }, 100)
+            assert summary.total_calls == 4 && summary.malformed_lines == 0 && summary.total_errors == 1
+            assert rates.len() == 2 && rates[0].blood_calls == hits && rates[1].blood_calls == hits
+        }
+        // A successful diff between two status calls belongs to its own route.
+        let diff = log_row("bgit", "changed-files", "demo", 100, 200)
+        let missed = log_row("bshim", "git-fallback:status", "demo", 100, 400)
+        std.sys.write_text(path, "$diff$hit$missed$missed$missed")?
+        let remaining = shim_rates(path, 0, "", 100)
+        assert remaining[0].blood_calls == 1 && remaining[0].fallback_calls == 3
+        assert fallback_reason("git", ["-c", "a.b=c", "-P", "--git-dir", "private", "-C", ".", "merge-base"]) == "git-fallback:merge-base"
+        assert stats_event(log_row("bgit", "status", "../private", 100, 300)).is_none()
     }
 }

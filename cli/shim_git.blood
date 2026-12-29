@@ -9,8 +9,12 @@ priv fn git_args(args: Vec<str>) -> Option<GitArgs> {
     let i = 0u64
     while i < args.len() {
         if args[i] == "--no-optional-locks" && !locks { locks = true; i += 1 }
-        else if args[i] == "-C" && g.prefix.is_empty() && i + 1 < args.len() && !args[i + 1].is_empty() {
-            g.dir = args[i + 1].clone()
+        else if args[i] == "--no-pager" || args[i] == "-P" { i += 1 }
+        else if args[i] == "-C" && i + 1 < args.len() {
+            let next = args[i + 1]
+            if next.is_empty() { i += 2; continue }
+            // Keep .. components intact across symlink boundaries.
+            g.dir = if next.starts_with("/") || g.prefix.is_empty() { next.clone() } else { "${g.dir}/$next" }
             g.prefix = ["-C", g.dir.clone()]
             i += 2
         } else { break }
@@ -21,7 +25,22 @@ priv fn git_args(args: Vec<str>) -> Option<GitArgs> {
 }
 
 priv fn git_verb(args: Vec<str>) -> str {
-    if git_args(args) is .Some(g) { return g.words[0].clone() }
+    // Attribution can skip overrides even when routing cannot.
+    let i = 0u64
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        match a {
+            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" | "--config-env" => i += 1,
+            "-P" | "--no-pager" | "-p" | "--paginate" | "--no-optional-locks" | "--bare" | "--no-replace-objects" |
+            "--literal-pathspecs" | "--glob-pathspecs" | "--noglob-pathspecs" | "--icase-pathspecs" => (),
+            _ => {
+                if !a.starts_with("-") { return a.clone() }
+                if !a.starts_with("--git-dir=") && !a.starts_with("--work-tree=") && !a.starts_with("--namespace=") &&
+                    !a.starts_with("--config-env=") && !a.starts_with("-c") && !a.starts_with("-C") { return "" }
+            },
+        }
+    }
     ""
 }
 
@@ -31,10 +50,23 @@ priv fn git_argv(g: GitArgs, words: Vec<str>) -> Vec<str> {
     move out
 }
 
+priv fn shared_revision(word: str) -> bool {
+    if word == "@{u}" || word == "@{upstream}" { return true }
+    let at = word.find(":") ?? word.len()
+    let rev = word[..at]
+    if rev.is_empty() || rev.contains("..") || rev.contains("@{") || rev.contains("^!") || rev.contains("^@") || rev.contains("^-") || rev.starts_with("^") { return false }
+    if at == word.len() { return true }
+    let path = word[at + 1..]
+    !path.is_empty() && !path.contains(":") && !path.starts_with("/") && !path.starts_with("../") && !path.starts_with("./")
+}
+
 /// Keep bgit-only switches (especially --no-fence) out of Git's option space.
 /// A word after add -- is always a path, even if it looks like a switch.
 priv fn git_native(args: Vec<str>) -> bool {
-    let g = git_args(args) ?? return false
+    native_words(git_args(args) ?? return false)
+}
+
+priv fn native_words(g: GitArgs) -> bool {
     let verb = g.words[0]
     if verb != "init" && verb != "rev-parse" && verb != "add" { return false }
     let i: u64 = 1
@@ -63,11 +95,16 @@ priv fn git_native(args: Vec<str>) -> bool {
             }
         } else if a.starts_with("-") {
             match a {
-                "--show-toplevel" | "--git-dir" | "--absolute-git-dir" | "--git-common-dir" | "--is-inside-work-tree" |
+                "--show-toplevel" | "--git-dir" | "--absolute-git-dir" | "--git-common-dir" | "--is-inside-work-tree" => (),
+                "--git-path" => {
+                    if i >= g.words.len() || g.words[i].is_empty() || g.words[i].starts_with("-") { return false }
+                    i += 1
+                },
+                "--show-prefix" | "--show-cdup" | "--is-inside-git-dir" | "--path-format=absolute" | "--abbrev-ref=loose" |
                 "--is-bare-repository" | "--abbrev-ref" | "--symbolic-full-name" | "--short" | "--verify" | "-q" | "--quiet" => (),
-                _ => if !a.starts_with("--short=") { return false },
+                _ => if !a.starts_with("--short=") || (std.num.parse_u64(a[8..]) ?? 0) == 0 { return false },
             }
-        }
+        } else if !shared_revision(a) { return false }
     }
     verb != "add" || stage
 }
@@ -104,8 +141,17 @@ priv fn init_may_hint(args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env } 
     !sets_initial_branch("$home/.gitconfig") && !sets_initial_branch("$xdg/git/config")
 }
 
-/// Exit 3 on add is a refusal, even with -f. Retrying it can stage a fenced file.
-/// Only init refuses a conversion to bare that Git can perform. rev-parse 1 and 128 are final.
+/// Never retry a fence refusal. A non-forced explicit ignored path needs Git's diagnostic and exit 1.
+priv fn ignored_add(words: Vec<str>, err: str) -> bool {
+    if err.contains("behind the fence") || !err.starts_with("bgit: refused: ") ||
+        !err.trim().ends_with(": the ignore rules leave it out (--force stages it all the same). Nothing was staged") { return false }
+    // An ignored path can be reported before a second operand is checked by the fence.
+    // Replaying a mixed selection could stage that unchecked operand.
+    if words.len() == 2 { return !words[1].starts_with("-") }
+    words.len() == 3 && words[1] == "--"
+}
+
+/// rev-parse 1 and 128 are final.
 priv fn git_retry(verb: str, code: u8, empty: bool) -> bool {
     (verb == "init" && code == 3) || (empty && (code == 2 || code == 4))
 }
@@ -362,12 +408,32 @@ priv fn route_git(call: ShimCall) -> Option<u8>
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, ShimSys }
 {
     let g = git_args(call.args)?
+    // An absolute second -C must not hide a failed first chdir.
+    if !g.prefix.is_empty() {
+        let dir = "."
+        let i = 0u64
+        while i < call.args.len() - g.words.len() {
+            if call.args[i] == "-C" {
+                i += 1
+                let next = call.args[i]
+                if !next.is_empty() {
+                    dir = if next.starts_with("/") { next.clone() } else { "$dir/$next" }
+                    if i + 1 < call.args.len() - g.words.len() && !(stat_follow(dir) is .Ok(st) && st.kind == .Dir) { return .None }
+                }
+            }
+            i += 1
+        }
+    }
     let args = git_argv(g, g.words)
-    if git_native(call.args) {
-        if !git_env_plain(.Long, true) || g.words[0] == "init" && init_may_hint(args) { return .None }
-        let native = call.clone()
-        native.raw = [std.bytes.Bytes.from_vec(std.bytes.of_str(a)) for a in args]
-        return probe_shim(native, find_blood("bgit", call.self_path)?, [], next_env(call), false)
+    if native_words(g) {
+        let verb = g.words[0]
+        if !git_env_plain(if verb == "rev-parse" { .Short } else { .Long }, true) || verb == "init" && init_may_hint(args) { return .None }
+        if verb == "rev-parse" {
+            for i in g.prefix.len() + 1..args.len() {
+                if args[i] == "--abbrev-ref=loose" { args[i] = "--abbrev-ref" }
+            }
+        }
+        return probe_git(call, find_blood("bgit", call.self_path)?, args, g.words)
     }
     if g.words[0] == "commit" {
         if !is_on("BLOODTOOLS_SHIM_GIT_COMMIT") || !commit_fits(g.words) { return .None }
@@ -375,10 +441,19 @@ priv fn route_git(call: ShimCall) -> Option<u8>
     }
     let plan = git_plan(call.args)?
     if std.sys.Stdio.is_tty(1) || !git_env_plain(plan.form, false) { return .None }
-    let root = std.sys.Fs.resolve(g.dir) ?? return .None
+    let cwd = std.sys.Fs.resolve(g.dir) ?? return .None
+    let root = cwd.clone()
+    let relative = plan.form == .Long || plan.form == .Short && (g.words.contains("-s") || g.words.contains("--short") ||
+        g.words.contains("-sb") || g.words.contains("-bs"))
+    while is_missing("$root/.git") {
+        if relative || root == "/" || !is_missing("$root/HEAD") && !is_missing("$root/objects") { return .None }
+        let parent = std.path.parent(root) ?? return .None
+        if parent == root || parent.is_empty() { return .None }
+        root = move parent
+    }
     let gitdir = git_directory(root)?
-    if !git_repo_plain(root, gitdir) { return .None }
-    for r in plan.revs { if !is_missing(std.path.join(root, r)) { return .None } }
+    if plan.form != .Branch && plan.form != .Base && !git_repo_plain(root, gitdir) { return .None }
+    for r in plan.revs { if !is_missing(std.path.join(cwd, r)) { return .None } }
     let bgit = find_blood("bgit", call.self_path)?
     if plan.form == .Base {
         let cmd = std.sys.command(bgit)

@@ -372,6 +372,7 @@ pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary ne
     } catch {
         e => fail CliError.IoFailed { detail: "cannot stat base binary '${self_bin}': ${e.kind.message()}" },
     }
+    let self_resolved = real_or(self_bin)
     let base_len = match read_bundle_manifest(self_bin)? {
         .Some(m) => m.base_size,
         .None => self_stat.len,
@@ -394,6 +395,9 @@ pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary ne
             let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(cand))? }
             if st_res is .Ok(st) {
                 if st.kind == .File && st.len > 0u64 {
+                    if same_file_as_self(cand, .Some(self_stat), self_resolved) {
+                        fail CliError.InvalidArgs { detail: "$cand points to the hub. Use a directory of standalone tools" }
+                    }
                     let entry_off = cursor
                     let (sz, sha) = copy_file_into_fd(cand, dst_fd)?
                     cursor = cursor + sz

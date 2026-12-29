@@ -17,26 +17,27 @@ priv const SHIMS_HELP: str = r#"Use this to make git, pytest, rg, jq, grep and p
   bloodtools shims status [--dir DIR] [--json]
 
 enable links the names in DIR to bloodtools and prints the PATH line. It edits no shell file.
-disable removes only those links. status shows which binary each name reaches.
+disable removes only those links. status shows which binary each name reaches and which switch disabled it.
 bloodtools stats shows how many calls Blood answered and the top three fallback reasons per tool.
   --dir DIR          shim directory (default ~/.local/share/bloodtools/shims)
   --bin-dir BIN_DIR  directory of the bloodtools binary to link (default: this binary)
   --tools CSV        names to link (default git,pytest,rg,jq,grep,python3)
 
 Blood answers only what it can answer exactly like the real tool. The rest runs the real tool:
-  git     bgit 2.5.3: init, rev-parse and noninteractive add (also with -C DIR).
+  git     bgit 2.5.4: init, rev-parse and noninteractive add (also with -C DIR).
           Git handles fresh init when it may print default branch advice.
-          A refused add stays refused, even with -f. Git handles overrides and interactive staging.
-          One -C DIR and --no-optional-locks work in either order. At a checkout root, try
-          status, diff --name-only, simple diff --stat, merge-base A B and branch --show-current.
+          Git handles a single ignored path. Fence refusals stay final, even with -f.
+          Use -P, --no-pager, repeated -C DIR and --no-optional-locks. From subdirectories try
+          status --porcelain, diff --name-only, simple diff --stat, merge-base A B and branch --show-current.
           Git handles log --oneline, complex stats and settings that affect output.
   pytest  btest: -k EXPR, -x or --exitfirst with btest 1.5.2+, unless settings such as addopts apply
   rg      bcode: a literal pattern in one named file
   grep    bcode: one named text file with -niFlHhc. BLOODTOOLS_SHIM_GREP_DIRS=1 allows
           -r or -R for a directory with one regular leaf. grep confirms misses.
-  python3 btest: noninteractive -m pytest or -m unittest with compatible arguments.
+  python3 btest: noninteractive -m pytest or -m unittest, including leading -u and -B.
           Scripts, -c and other modules use the original interpreter in PATH order.
-  jq      bjq: JSON and JSONL queries, including -rcsneS, --tab, --arg, --argjson and -f
+  jq      bjq 1.0.1: -rcsneSMjRa, --raw-output0, --indent, --tab, --arg, --argjson, -f,
+          --rawfile, --slurpfile, --args, --jsonargs and --. Use - for piped input.
           bjq ships with the suite. Terminal output and unsupported options go to jq.
 
 Off:  BLOODTOOLS_SHIMS_OFF=1 (all), BGIT_OFF=1, BTEST_OFF=1, BCODE_OFF=1, BJQ_OFF=1,
@@ -65,22 +66,32 @@ priv fn real_or(path: str) -> str needs { std.sys.Fs } {
     std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => path.clone() }
 }
 
-/// Whether running `path` would run this program again.
-priv fn reaches_hub(path: str, self_path: str) -> bool needs { std.sys.Fs } {
-    let me: Option<std.sys.Stat> = match stat_follow(self_path) { .Ok(st) => .Some(st), .Err(_) => .None }
-    is_hub_name(parse_argv0_basename(real_or(path))) || same_file_as_self(path, me, real_or(self_path))
+priv struct HubIdentity { resolved: str, stat: Option<std.sys.Stat> }
+
+priv fn hub_identity(path: str) -> HubIdentity needs { std.sys.Fs } {
+    HubIdentity { resolved: real_or(path), stat: match stat_follow(path) { .Ok(st) => .Some(st), .Err(_) => .None } }
 }
 
-/// A link in a shim directory that `disable` may remove. A dangling link counts too.
-priv fn is_owned_link(path: str, self_path: str) -> bool needs { std.sys.Fs } {
-    let st = std.sys.Fs.lstat(path) catch { std.sys.IoError { .. } => return false }
+priv fn reaches_hub(path: str, st: std.sys.Stat, hub: HubIdentity) -> bool needs { std.sys.Fs } {
+    if hub.stat is .Some(me) && me.file_id() is .Some(id) && st.file_id() == .Some(id) { return true }
+    let resolved = real_or(path)
+    resolved == hub.resolved || is_hub_name(parse_argv0_basename(resolved))
+}
+
+/// A link in a shim directory that disable may remove. A dangling link counts too.
+priv fn owned_link(path: str, hub: HubIdentity) -> bool needs { std.sys.Fs } {
+    let st = std.sys.Fs.lstat(path) ?? return false
     if st.kind != .Symlink { return false }
-    let target = std.sys.Fs.read_link(path) catch { std.sys.IoError { .. } => return false }
-    is_hub_name(parse_argv0_basename(target)) || reaches_hub(path, self_path)
+    let target = std.sys.Fs.read_link(path) ?? return false
+    is_hub_name(parse_argv0_basename(target)) || (stat_follow(path) is .Ok(dest) && reaches_hub(path, dest, hub))
 }
 
-priv fn is_shim_dir(dir: str, self_path: str) -> bool needs { std.sys.Fs } {
-    for t in SHIM_TOOLS { if is_owned_link(std.path.join(dir, t), self_path) { return true } }
+priv fn is_owned_link(path: str, self_path: str) -> bool needs { std.sys.Fs } {
+    owned_link(path, hub_identity(self_path))
+}
+
+priv fn is_shim_dir(dir: str, hub: HubIdentity, skip: str) -> bool needs { std.sys.Fs } {
+    for t in SHIM_TOOLS { if t != skip && owned_link(std.path.join(dir, t), hub) { return true } }
     false
 }
 
@@ -91,10 +102,14 @@ priv fn find_real(tool: str, self_path: str, depth: u64) -> Option<str> needs { 
     let order: Vec<str> = if depth >= DIRECT_DEPTH && tool != "python3" { ["/usr/bin"] } else { [] }
     for d in dirs { order.push(d.clone()) }
     order.push("/usr/bin")
+    let hub = hub_identity(self_path)
     for d in order {
-        if d.is_empty() || tool != "python3" && is_shim_dir(d, self_path) { continue }
+        if d.is_empty() { continue }
         let path = std.path.join(d, tool)
-        if is_executable_file(path) is .Some(_) && !reaches_hub(path, self_path) { return .Some(path) }
+        let .Ok(st) = stat_follow(path) else { continue }
+        if st.kind != .File || st.mode != 0u16 && (st.mode & 0o111u16) == 0u16 { continue }
+        if reaches_hub(path, st, hub) || tool != "python3" && is_shim_dir(d, hub, tool) { continue }
+        return .Some(path)
     }
     .None
 }
@@ -105,7 +120,8 @@ priv fn find_blood(tool: str, self_path: str) -> Option<str> needs { std.sys.Fs,
 }
 
 priv fn path_without_shims(self_path: str) -> str needs { std.sys.Fs, std.sys.Env } {
-    let kept = [d.clone() for d in std.path.split_paths(std.sys.Env.var("PATH") ?? "") if d.is_empty() || !is_shim_dir(d, self_path)]
+    let hub = hub_identity(self_path)
+    let kept = [d.clone() for d in std.path.split_paths(std.sys.Env.var("PATH") ?? "") if d.is_empty() || !is_shim_dir(d, hub, "")]
     std.text.join(kept, ":")
 }
 
@@ -245,19 +261,21 @@ priv fn route_pytest(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, 
     let env = next_env(call)
     // Tests and the stock runner of btest must reach real tools.
     let clean = std.sys.EnvMap.set(move env, "PATH", path_without_shims(call.self_path)) catch { std.Malformed { .. } => return .None }
-    if has_real { return probe_shim(call, btest, ["pytest"], clean, false) }
+    if has_real { return probe_shim(call, btest, ["pytest"], clean, false, false) }
     .Some(run_inherit(btest, ["pytest"], call.raw, clean))
 }
 
-priv fn shim_off(name: str) -> bool needs { std.sys.Env } {
-    match name {
-        "git" => is_on("BGIT_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_GIT") == .Some("0"),
-        "grep" => is_on("BCODE_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_GREP") == .Some("0"),
-        "python3" => is_on("BTEST_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_PYTHON") == .Some("0"),
-        "pytest" => is_on("BTEST_OFF"),
-        "jq" => is_on("BJQ_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_JQ") == .Some("0"),
-        _ => is_on("BCODE_OFF"),
+priv fn shim_off_by(name: str) -> str needs { std.sys.Env } {
+    if is_on("BLOODTOOLS_SHIMS_OFF") { return "BLOODTOOLS_SHIMS_OFF" }
+    let engine = match name {
+        "git" => "BGIT_OFF", "python3" | "pytest" => "BTEST_OFF", "jq" => "BJQ_OFF", _ => "BCODE_OFF",
     }
+    if is_on(engine) { return engine }
+    let flag = match name {
+        "git" => "BLOODTOOLS_SHIM_GIT", "grep" => "BLOODTOOLS_SHIM_GREP", "python3" => "BLOODTOOLS_SHIM_PYTHON",
+        "jq" => "BLOODTOOLS_SHIM_JQ", _ => return "",
+    }
+    if std.sys.Env.var(flag) == .Some("0") { flag } else { "" }
 }
 
 pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path: str) -> u8
@@ -274,7 +292,7 @@ pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path:
 
     let jq_attempted = false
     let exact = for i in 0..raw.len() { if raw[i].view_of() != std.bytes.of_str(args[i]).view_of() { break false } } else { true }
-    if exact && depth < DIRECT_DEPTH && !is_on("BLOODTOOLS_SHIMS_OFF") && !shim_off(tool) {
+    if exact && depth < DIRECT_DEPTH && shim_off_by(tool).is_empty() {
         let answer = match tool {
             "git" => route_git(call), "pytest" => route_pytest(call), "jq" => route_jq(call, mut jq_attempted),
             "grep" => route_grep(call), "python3" => route_python(call), _ => route_rg(call),
@@ -328,9 +346,9 @@ priv fn path_line(dir: str) -> str {
 }
 
 @derive(std.Json)
-priv struct ShimsEnabled { dir: str, target: str, linked: Vec<str>, kept: Vec<str>, path_line: str }
+priv struct ShimsEnabled { dir: str, target: str, linked: Vec<str>, kept: Vec<str>, path_line: str, first_on_path: bool }
 
-priv fn enable_shims(opts: ShimsOptions, self_path: str) -> ShimsEnabled needs { std.sys.Fs } fails { CliError } {
+priv fn enable_shims(opts: ShimsOptions, self_path: str) -> ShimsEnabled needs { std.sys.Fs, std.sys.Env } fails { CliError } {
     let target = real_or(if opts.bin_dir.is_empty() { self_path } else { std.path.join(opts.bin_dir, "bloodtools") })
     if is_executable_file(target) is .None { fail CliError.NotFound { detail: "no bloodtools binary at $target" } }
     std.sys.Fs.make_dir_all(opts.dir) catch {
@@ -345,7 +363,9 @@ priv fn enable_shims(opts: ShimsOptions, self_path: str) -> ShimsEnabled needs {
             fail CliError.IoFailed { detail: "$link exists and is not a bloodtools shim. Nothing was changed" }
         }
     }
-    let done = ShimsEnabled { dir: dir.clone(), target: target.clone(), linked: [], kept: [], path_line: path_line(dir) }
+    let paths = std.path.split_paths(std.sys.Env.var("PATH") ?? "")
+    let first_on_path = !paths.is_empty() && !paths[0].is_empty() && real_or(paths[0]) == dir
+    let done = ShimsEnabled { dir: dir.clone(), target: target.clone(), linked: [], kept: [], path_line: path_line(dir), first_on_path }
     for name in opts.tools {
         let link = std.path.join(dir, name)
         if (std.sys.Fs.read_link(link) ?? "") == target { done.kept.push(name.clone()); continue }
@@ -376,7 +396,7 @@ priv fn disable_shims(dir: str, self_path: str) -> ShimsDisabled needs { std.sys
 }
 
 @derive(std.Json)
-priv struct ShimState { name: str, installed: bool, first_on_path: bool, switched_off: bool, blood_tool: str, blood_path: str, real_path: str }
+priv struct ShimState { name: str, installed: bool, first_on_path: bool, switched_off: bool, @std.Json(omit_empty) off_by: str, blood_tool: str, blood_path: str, real_path: str }
 
 @derive(std.Json)
 priv struct ShimsState { dir: str, on_path: bool, ahead_of_usr_bin: bool, switched_off: bool, shims: Vec<ShimState> }
@@ -398,8 +418,9 @@ priv fn shims_state(dir: str, self_path: str) -> ShimsState needs { std.sys.Fs, 
         let first = for d in dirs { if is_executable_file(std.path.join(d, name)).is_some() { break real_or(d) == here } } else { false }
         let blood = blood_tool(name)
 
+        let off_by = shim_off_by(name)
         state.shims.push(ShimState {
-            name: name.clone(), installed, first_on_path: installed && first, switched_off: state.switched_off || shim_off(name),
+            name: name.clone(), installed, first_on_path: installed && first, switched_off: !off_by.is_empty(), off_by,
             blood_tool: blood.clone(), blood_path: find_blood(blood, self_path) ?? "", real_path: find_real(name, self_path, 0) ?? "",
         })
     }
@@ -410,7 +431,7 @@ priv fn shims_state_text(s: ShimsState) -> str {
     let where = if !s.on_path { "not on PATH" } else if s.ahead_of_usr_bin { "on PATH, ahead of /usr/bin" } else { "on PATH, but /usr/bin comes first" }
     let text = "${s.dir}: $where\n"
     for t in s.shims {
-        let how = if !t.installed { "not installed" } else if t.switched_off { "switched off" } else if t.first_on_path { "active" } else { "installed, but not first on PATH" }
+        let how = if t.switched_off { "switched off by ${t.off_by}" } else if !t.installed { "not installed" } else if t.first_on_path { "active" } else { "installed, but not first on PATH" }
         let blood = if t.blood_path.is_empty() { "missing" } else { t.blood_path.clone() }
         let real = if t.real_path.is_empty() { "missing" } else { t.real_path.clone() }
         text.push("  ${pad_right(t.name, 7)} $how\n          ${pad_right(t.blood_tool, 6)} $blood\n          ${pad_right("real", 6)} $real\n")
@@ -440,7 +461,8 @@ priv fn run_shims_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, 
             let done = enable_shims(opts, self_path)?
             if opts.json { "${std.json.encode(done)}\n" } else {
                 let names = std.text.join(opts.tools, ", ")
-                "Shims for $names are in ${done.dir}. Add this line to your shell profile:\n${done.path_line}\n"
+                if done.first_on_path { "Shims for $names are in ${done.dir}, already first on PATH.\n" }
+                else { "Shims for $names are in ${done.dir}. Add this line to your shell profile:\n${done.path_line}\n" }
             }
         } else {
             let done = disable_shims(opts.dir, self_path)?
