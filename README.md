@@ -109,6 +109,14 @@ The hub records a call after it finishes, including a stats query. Each local JS
 
 Project basenames can identify sensitive work. Set `BLOODTOOLS_TELEMETRY=0` or `BLOODTOOLS_NO_TELEMETRY=1` to disable recording. Set `BLOODTOOLS_TELEMETRY_FILE` to a dedicated file in a trusted directory. Otherwise the log is `$XDG_CACHE_HOME/bloodtools/telemetry.jsonl` or `~/.cache/bloodtools/telemetry.jsonl`. The writer rotates at 10 MiB and retains one backup.
 
+When a shim passed calls on, `stats` ends with one line that compares Blood calls with fallbacks to the real tool:
+
+```text
+Shims: git 12 Blood / 3 fallback (80%) · pytest 8 Blood / 1 fallback (89%) · rg 5 Blood / 2 fallback (71%)
+```
+
+JSON then also holds `shims`, with `name`, `blood_tool`, `blood_calls`, `fallback_calls` and `hit_rate_pct` for each tool. Without fallbacks in the log both outputs stay as they were. The Blood numbers count every logged `bgit`, `btest` and `bcode` call, so direct calls are in them too. When Blood ran inside a shim call and the shim then passed that call on, it counts only as a fallback. `stats` finds these pairs by project, command and time, so a direct call in the same second can rarely be taken for one. The line follows `--days` and `--project`, and `--tool` leaves it out unless the tool is `bshim`.
+
 `--file PATH` selects a log for reading or reset. Filters intersect. JSON always includes `by_tool` and `by_project`. Each group shows calls, nonzero exits, p50 and p95 wall time in ms, median and maximum peak RSS in MiB, total stdout bytes and estimated tokens. Each call contributes one estimated token per four bytes, rounded up. Projects with the same basename share a group.
 
 **`--reset` removes the entire selected file and its `.1` backup.** It rejects filters. When resetting the active log, the reset call starts the new log. Use `BLOODTOOLS_TELEMETRY=0 bloodtools stats --reset` to leave it empty.
@@ -140,7 +148,7 @@ Each shim is a symlink to `bloodtools`. There are no wrapper scripts and `enable
 - **No loops:** the search for the real binary skips every shim directory and every path that leads back to `bloodtools`. `BLOODTOOLS_SHIM_DEPTH` counts nested calls: from 2 a shim runs the real tool, `/usr/bin` first, and at 8 it stops with exit 126.
 - **Cost:** a passthrough adds one process start, about 1.2 ms on Apple Silicon. `git status` through `bgit` took 4.4 ms, against 5.2 ms for Git.
 - **Downgrades:** run `bloodtools shims disable` before you install `v0.6.0` or older. Those hubs do not know the names `git`, `pytest` and `rg`.
-- **Telemetry:** the shim records nothing. The Blood tool that runs records its own call.
+- **Telemetry:** a call that goes to the real tool adds one `bshim` row to the [local log](#local-usage-statistics), with the command `git-fallback`, `pytest-fallback` or `rg-fallback` and no arguments or paths. `execve` leaves nothing to measure afterwards, so the row holds the time of the shim and exit 0, not those of the real tool. Only a call with bytes that are not UTF-8 is waited for and holds the real exit status. A call that Blood answers is recorded by the Blood tool alone. Tools from `v0.6.0` and older record nothing, so their hits are missing from `stats`. `BLOODTOOLS_TELEMETRY=0` turns all of it off.
 
 Run `sh cli/shims_e2e.sh` after a build to compare the shims with the real tools in a temporary directory.
 

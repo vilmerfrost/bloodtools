@@ -1,0 +1,95 @@
+namespace bloodtools
+
+// The share of git, pytest and rg calls that Blood answered. A shim logs only the calls that it
+// passes on, as tool `bshim`. The Blood tools log their own calls, so no call is logged as a hit twice.
+
+/// Constant labels, so no argument or path can reach the log.
+priv fn fallback_label(tool: str) -> str {
+    match tool { "git" => "git-fallback", "pytest" => "pytest-fallback", _ => "rg-fallback" }
+}
+
+priv fn blood_tool(name: str) -> str { match name { "git" => "bgit", "pytest" => "btest", _ => "bcode" } }
+
+@derive(std.Json)
+priv struct ShimRate { name: str, blood_tool: str, blood_calls: u64, fallback_calls: u64, hit_rate_pct: f64 }
+
+/// A Blood call of a kind that a shim makes.
+priv struct BloodCall { ts: i64, us: u64, project: str, rejected: bool = false }
+
+priv struct ShimTally { calls: Vec<BloodCall> = [], other_calls: u64 = 0, fallbacks: u64 = 0 }
+
+/// Whether a shim runs this command of a Blood tool and may then reject the answer.
+priv fn is_shim_probe(tool: str, cmd: str) -> bool {
+    match tool { "git" => cmd == "status" || cmd == "changed-files", "pytest" => cmd == "pytest", _ => cmd == "search" }
+}
+
+/// A shim can run Blood, reject the answer and then call the real tool. That is one call with two rows.
+/// The Blood row comes first and lies inside the time of the shim, so it is not a hit.
+priv fn reject_probe(mut calls: Vec<BloodCall>, e: btelemetry.TelemetryEvent) {
+    // Both rows hold whole seconds, so the start can be one second earlier.
+    let since = e.ts.saturating_sub((e.us / 1_000_000).to_i64()).saturating_sub(1)
+    let i = calls.len()
+    while i > 0 {
+        i -= 1
+        if calls[i].ts < since { return }
+        if !calls[i].rejected && calls[i].ts <= e.ts && calls[i].us <= e.us && calls[i].project == e.project {
+            calls[i].rejected = true
+            return
+        }
+    }
+}
+
+priv fn tally_shims(path: str, since: i64, until: i64, project: str, mut tallies: Vec<ShimTally>) needs { std.sys.Fs } {
+    // The writer rotates at 10 MiB.
+    let data = std.sys.Fs.read_regular_bounded_nofollow(path, 10_551_296) ?? return
+    let pos = 0u64
+    while pos < data.len() {
+        let end = std.bytes.find_byte(data, pos, data.len(), '\n')
+        let line = std.text.from_utf8_slice(data.view_range(pos, end)) ?? ""
+        pos = end + 1
+        let e = std.json.decode<btelemetry.TelemetryEvent>(line) ?? continue
+        if e.ts < since || e.ts > until || !project.is_empty() && e.project != project { continue }
+        for i in 0..SHIM_TOOLS.len() {
+            let name = SHIM_TOOLS[i]
+            if e.tool == "bshim" && e.cmd == fallback_label(name) {
+                tallies[i].fallbacks += 1
+                reject_probe(mut tallies[i].calls, e)
+            } else if e.tool == blood_tool(name) {
+                if is_shim_probe(name, e.cmd) { tallies[i].calls.push(BloodCall { ts: e.ts, us: e.us, project: e.project.clone() }) }
+                else { tallies[i].other_calls += 1 }
+            }
+        }
+    }
+}
+
+/// One row for each tool with calls. Empty without fallback rows in the window.
+priv fn shim_rates(path: str, days: u64, project: str, now: i64) -> Vec<ShimRate> needs { std.sys.Fs } {
+    let seconds = days.saturating_mul(86400)
+    let since = if days == 0 || seconds > std.i64.MAX.to_u64() { std.i64.MIN } else { now.saturating_sub(seconds.to_i64()) }
+    let tallies: Vec<ShimTally> = [ShimTally {} for _ in SHIM_TOOLS]
+    tally_shims("$path.1", since, now, project, mut tallies)
+    tally_shims(path, since, now, project, mut tallies)
+    let rows: Vec<ShimRate> = []
+    let fallbacks: u64 = 0
+    for i in 0..tallies.len() {
+        let blood = tallies[i].other_calls
+        for c in tallies[i].calls { if !c.rejected { blood += 1 } }
+        let total = blood + tallies[i].fallbacks
+        fallbacks += tallies[i].fallbacks
+        if total == 0 { continue }
+        rows.push(ShimRate {
+            name: SHIM_TOOLS[i].clone(), blood_tool: blood_tool(SHIM_TOOLS[i]), blood_calls: blood,
+            fallback_calls: tallies[i].fallbacks, hit_rate_pct: blood.to_f64() * 100.0 / total.to_f64(),
+        })
+    }
+    if fallbacks == 0 { [] } else { move rows }
+}
+
+priv fn shim_rates_text(rates: Vec<ShimRate>) -> str {
+    let parts: Vec<str> = []
+    for r in rates {
+        let total = r.blood_calls + r.fallback_calls
+        parts.push("${r.name} ${r.blood_calls} Blood / ${r.fallback_calls} fallback (${(r.blood_calls * 100 + total / 2) / total}%)")
+    }
+    "Shims: ${std.text.join(parts, " · ")}\n"
+}

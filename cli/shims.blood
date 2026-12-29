@@ -18,6 +18,7 @@ priv const SHIMS_HELP: str = r#"Use this to make git, pytest and rg try Blood to
 
 enable links the names in DIR to bloodtools and prints the PATH line. It edits no shell file.
 disable removes only those links. status shows which binary each name reaches.
+bloodtools stats shows how many calls Blood answered and how many ran the real tool.
   --dir DIR          shim directory (default ~/.local/share/bloodtools/shims)
   --bin-dir BIN_DIR  directory of the bloodtools binary to link (default: this binary)
   --tools CSV        names to link (default git,pytest,rg)
@@ -135,15 +136,23 @@ priv fn become(path: str, args: Vec<str>, env: std.sys.EnvMap) -> u8 needs { std
     126
 }
 
-priv fn passthrough(call: ShimCall) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio } {
+priv fn passthrough(call: ShimCall, span: btelemetry.Span) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, btelemetry.TelemetrySys }
+{
     let .Some(path) = find_real(call.tool, call.self_path, call.depth) else {
         std.sys.Stdio.eprintln("bloodtools shim: no real ${call.tool} on PATH")
         return 127
     }
     // `args` replaces bytes that are not UTF-8. Such words go to a child as they are.
     for i in 0..call.raw.len() {
-        if call.raw[i].view_of() != std.bytes.of_str(call.args[i]).view_of() { return run_inherit(path, [], call.raw, next_env(call)) }
+        if call.raw[i].view_of() != std.bytes.of_str(call.args[i]).view_of() {
+            let code = run_inherit(path, [], call.raw, next_env(call))
+            btelemetry.finish(span, code)
+            return code
+        }
     }
+    // After execve nothing of this process is left to record, so this row holds the time of the shim and exit 0.
+    btelemetry.finish(span, 0)
     become(path, call.args, next_env(call))
 }
 
@@ -219,8 +228,9 @@ priv fn route_pytest(call: ShimCall) -> Option<u8> needs { std.sys.Fs, std.sys.E
 }
 
 pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path: str) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, btelemetry.TelemetrySys }
 {
+    let span = btelemetry.begin("bshim", fallback_label(tool))
     // An unreadable depth counts as nested.
     let depth = match std.sys.Env.var_non_empty(DEPTH_VAR) { .Some(v) => std.num.parse_u64(v) ?? DIRECT_DEPTH, .None => 0 }
     if depth >= MAX_DEPTH {
@@ -233,7 +243,7 @@ pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path:
         let answer = match tool { "git" => route_git(call), "pytest" => route_pytest(call), _ => route_rg(call) }
         if answer is .Some(code) { return code }
     }
-    passthrough(call)
+    passthrough(call, span)
 }
 
 priv struct ShimsOptions { dir: str, bin_dir: str = "", tools: Vec<str>, json: bool = false }
@@ -340,7 +350,7 @@ priv fn shims_state(dir: str, self_path: str) -> ShimsState needs { std.sys.Fs, 
         let link = std.path.join(dir, name)
         let installed = is_owned_link(link, self_path) && is_executable_file(link).is_some()
         let first = for d in dirs { if is_executable_file(std.path.join(d, name)).is_some() { break real_or(d) == here } } else { false }
-        let blood = match name { "git" => "bgit", "pytest" => "btest", _ => "bcode" }
+        let blood = blood_tool(name)
         let own_switch = match name { "git" => "BGIT_OFF", "pytest" => "BTEST_OFF", _ => "BCODE_OFF" }
         state.shims.push(ShimState {
             name: name.clone(), installed, first_on_path: installed && first, switched_off: state.switched_off || is_on(own_switch),

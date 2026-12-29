@@ -1,0 +1,97 @@
+namespace bloodtools
+
+priv fn log_row(tool: str, cmd: str, project: str, ts: i64, us: u64) -> str {
+    let e = btelemetry.TelemetryEvent { ts, tool: tool.clone(), cmd: cmd.clone(), project: project.clone(), us, rss_kb: 2048, out_bytes: 0, est_tokens: 0, exit: 0 }
+    "${std.json.encode(e)}\n"
+}
+
+test "shim labels are constant" {
+    assert [fallback_label(t) for t in SHIM_TOOLS] == ["git-fallback", "pytest-fallback", "rg-fallback"]
+    assert [blood_tool(t) for t in SHIM_TOOLS] == ["bgit", "btest", "bcode"]
+}
+
+test "stats compares Blood calls with fallbacks, and only when a shim passed a call on" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("rates-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let path = tmp.join("events")?
+        let blood = ""
+        for _ in 0u64..12 { blood.push(log_row("bgit", "log", "demo", 100, 3000)) }
+        for _ in 0u64..8 { blood.push(log_row("btest", "pytest", "demo", 100, 9000)) }
+        for _ in 0u64..5 { blood.push(log_row("bcode", "read", "demo", 100, 3000)) }
+        let fallbacks = ""
+        for _ in 0u64..3 { fallbacks.push(log_row("bshim", "git-fallback", "demo", 200, 400)) }
+        fallbacks.push(log_row("bshim", "pytest-fallback", "demo", 200, 400))
+        for _ in 0u64..2 { fallbacks.push(log_row("bshim", "rg-fallback", "demo", 200, 400)) }
+        let all: Vec<str> = ["stats", "--file", path.clone(), "--days", "0"]
+        let as_json: Vec<str> = ["stats", "--file", path.clone(), "--days", "0", "--json"]
+
+        std.sys.write_text(path, blood)?
+        provide { std.sys.Stdio.Capture } {
+            assert run_stats_cmd(all) == 0
+            assert run_stats_cmd(as_json) == 0
+            let text = std.sys.Stdio.Capture.stdout_text()?
+            assert !text.contains("Shims") && !text.contains("shims") && text.contains("\"by_project\":[") && text.ends_with("]}\n")
+        }
+
+        // The backup counts too.
+        std.sys.write_text("$path.1", blood)?
+        std.sys.write_text(path, "bad\n$fallbacks")?
+        provide { std.sys.Stdio.Capture } {
+            assert run_stats_cmd(all) == 0
+            let text = std.sys.Stdio.Capture.stdout_text()?
+            assert text.ends_with("\n\nShims: git 12 Blood / 3 fallback (80%) · pytest 8 Blood / 1 fallback (89%) · rg 5 Blood / 2 fallback (71%)\n")
+        }
+        provide { std.sys.Stdio.Capture } {
+            assert run_stats_cmd(as_json) == 0
+            let report = std.json.decode<StatsReport>(std.sys.Stdio.Capture.stdout_text()?)?
+            assert report.total_calls == 31 && report.malformed_lines == 1 && report.by_tool.len() == 4 && report.shims.len() == 3
+            let git = report.shims[0]
+            assert git.name == "git" && git.blood_tool == "bgit" && git.blood_calls == 12 && git.fallback_calls == 3 && git.hit_rate_pct == 80.0
+        }
+        // A filter for one Blood tool has nothing to compare. A filter for bshim keeps the Blood calls.
+        for tool in ["bgit", "bshim"] {
+            provide { std.sys.Stdio.Capture } {
+                assert run_stats_cmd(["stats", "--file", path.clone(), "--days", "0", "--tool", tool.clone()]) == 0
+                assert std.sys.Stdio.Capture.stdout_text()?.contains("git 12 Blood / 3 fallback (80%)") == (tool == "bshim")
+            }
+        }
+        assert shim_rates(path, 0, "other", 1000).is_empty() && shim_rates("$path.none", 0, "", 1000).is_empty()
+        // Rows before the first day and after now are out.
+        assert shim_rates(path, 1, "", 86400 + 150)[0].blood_calls == 0 && shim_rates(path, 0, "", 199).is_empty()
+    }
+}
+
+test "a rejected Blood answer is a fallback and not a hit" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("probes-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let path = tmp.join("events")?
+        let fell = log_row("bshim", "git-fallback", "demo", 101, 5000)
+        // Tool, command, project, second, microseconds and whether the fallback contains the call.
+        let cases: Vec<(str, str, str, i64, u64, bool)> = [
+            ("bgit", "status", "demo", 101, 4000, true),
+            ("bgit", "changed-files", "demo", 100, 4000, true),
+            // Another command, project or time, or a call longer than the shim itself.
+            ("bgit", "log", "demo", 101, 4000, false),
+            ("bgit", "status", "other", 101, 4000, false),
+            ("bgit", "status", "demo", 99, 4000, false),
+            ("bgit", "status", "demo", 101, 6000, false),
+        ]
+        for (tool, cmd, project, ts, us, rejected) in cases {
+            std.sys.write_text(path, "${log_row(tool, cmd, project, ts, us)}$fell")?
+            let rates = shim_rates(path, 0, "", 1000)
+            assert rates.len() == 1 && rates[0].fallback_calls == 1 && rates[0].blood_calls == if rejected { 0u64 } else { 1u64 }
+        }
+        // One fallback takes back one call, and never a later one.
+        let hit = log_row("bgit", "status", "demo", 101, 4000)
+        std.sys.write_text(path, "$hit$hit$fell$hit")?
+        assert shim_rates_text(shim_rates(path, 0, "", 1000)) == "Shims: git 2 Blood / 1 fallback (67%)\n"
+        // Exit 78 from btest after a long start, and an rg search without a match.
+        let long = log_row("btest", "pytest", "demo", 100, 7_000_000)
+        std.sys.write_text(path, "$long${log_row("bshim", "pytest-fallback", "demo", 107, 7_100_000)}")?
+        assert shim_rates_text(shim_rates(path, 0, "", 1000)) == "Shims: pytest 0 Blood / 1 fallback (0%)\n"
+        std.sys.write_text(path, "${log_row("bcode", "search", "demo", 100, 900)}${log_row("bshim", "rg-fallback", "demo", 100, 1200)}")?
+        assert shim_rates_text(shim_rates(path, 0, "", 1000)) == "Shims: rg 0 Blood / 1 fallback (0%)\n"
+    }
+}

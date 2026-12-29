@@ -21,6 +21,7 @@ priv const STATS_HELP: str = r#"Use this instead of reading the local telemetry 
 
 Show the last 7 days by default. Use --days 0 for all history.
 --project matches the project basename. JSON always includes both groupings.
+When shims passed calls on, a last line compares Blood calls with fallbacks (JSON: shims).
 --file overrides BLOODTOOLS_TELEMETRY_FILE and the default cache path.
 --reset removes the entire log and its .1 backup. Use a dedicated log file.
 Examples:
@@ -82,6 +83,9 @@ priv struct StatsRow {
 priv struct StatsReport {
     total_calls: u64, total_errors: u64, total_out_bytes: u64, total_est_tokens: u64,
     malformed_lines: u64, by_tool: Vec<StatsRow>, by_project: Vec<StatsRow>,
+    // Left out when no shim passed a call on.
+    @std.Json(omit_empty)
+    shims: Vec<ShimRate> = [],
 }
 
 priv fn stats_rows(groups: Vec<btelemetry.ToolStats>) -> Vec<StatsRow> {
@@ -118,12 +122,13 @@ priv fn stats_table(title: str, groups: Vec<btelemetry.ToolStats>) -> str {
     move text
 }
 
-priv fn render_stats(s: btelemetry.StatsSummary, opts: StatsOptions) -> str {
+priv fn render_stats(s: btelemetry.StatsSummary, rates: Vec<ShimRate>, opts: StatsOptions) -> str {
     if opts.json {
         let report = StatsReport {
             total_calls: s.total_calls, total_errors: s.total_errors,
             total_out_bytes: s.total_out_bytes, total_est_tokens: s.total_est_tokens,
             malformed_lines: s.malformed_lines, by_tool: stats_rows(s.by_tool), by_project: stats_rows(s.by_project),
+            shims: rates.clone(),
         }
         return "${std.json.encode(report)}\n"
     }
@@ -131,6 +136,7 @@ priv fn render_stats(s: btelemetry.StatsSummary, opts: StatsOptions) -> str {
     if s.malformed_lines > 0 { text.push("Skipped ${s.malformed_lines} malformed log lines.\n") }
     text.push("\n${stats_table("Tool", s.by_tool)}")
     if opts.by_project { text.push("\n${stats_table("Project", s.by_project)}") }
+    if !rates.is_empty() { text.push("\n${shim_rates_text(rates)}") }
     move text
 }
 
@@ -150,7 +156,11 @@ priv fn run_stats_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std
     }
     let now = std.sys.Clock.wall().ns / 1000000000
     let summary = btelemetry.load_stats(opts.path, opts.days, opts.tool, opts.project, now)
-    write_stdout(render_stats(summary, opts))
+    // The rates compare tools, so a filter for one Blood tool leaves them out.
+    let wanted = opts.tool.is_empty() || opts.tool == "bshim"
+    let shimmed = for g in summary.by_tool { if g.name == "bshim" { break true } } else { false }
+    let rates = if wanted && shimmed { shim_rates(opts.path, opts.days, opts.project, now) } else { [] }
+    write_stdout(render_stats(summary, rates, opts))
     0
 }
 
@@ -524,7 +534,7 @@ pub fn main() -> u8 {
             .None => "bloodtools",
         }
         let args = std.os.args()
-        // A shim leaves telemetry to the tool that does the work.
+        // A shim records only the calls that it passes on. A Blood tool records its own.
         let name = parse_argv0_basename(raw_argv0)
         if is_shim_name(name) {
             let self_path = std.sys.Process.self_path() catch { std.sys.IoError { .. } => raw_argv0.clone() }

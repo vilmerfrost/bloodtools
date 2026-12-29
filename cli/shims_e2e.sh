@@ -208,6 +208,66 @@ none env BLOODTOOLS_SHIM_DEPTH=8 PATH="$shims:$plain" git status; [ "$code" = 12
 printf '#!/bin/sh\nyes | head -1\n(yes; echo "yes $?" >&2) | head -1\n' > "$tmp/real/pytest"; same '' pytest -k pipe
 echo "PASS loop guard, nested calls and signals"
 
+# Telemetry: one row for each call that a shim passes on, with constant labels only.
+events="$tmp/events"
+export BLOODTOOLS_TELEMETRY=1 BLOODTOOLS_TELEMETRY_FILE="$events"
+row='^{"ts":[0-9]*,"tool":"bshim","cmd":"%s-fallback","project":"%s","us":[0-9]*,"rss_kb":[1-9][0-9]*,"out_bytes":0,"est_tokens":0,"exit":%s}$'
+# falls TOOL PROJECT EXIT ARGS...: the real tool answers, and exactly one row says so.
+falls() {
+  t=$1; p=$2; e=$3; shift 3
+  same "$t" "$t" "$@"
+  # shellcheck disable=SC2059
+  [ "$(grep -c '"tool":"bshim"' "$events")" = 1 ] && grep -q "$(printf "$row" "$t" "$p" "$e")" "$events" || die "$t $*: $(cat "$events")"
+  ! grep -q -e PRIVATE -e / "$events" || die "$t $*: the log holds an argument or a path"
+  rm "$events"; ok
+}
+cat > "$tmp/real/pytest" <<END
+#!/bin/sh
+echo pytest >> "$log"
+echo "got \$*"
+exit 5
+END
+cd "$repo"
+falls git repo 0 log --grep=PRIVATE; falls git repo 0 rev-parse --verify no-such-PRIVATE; (cd d && falls git repo 0 status)
+# The shim waits for a call with bytes that are not UTF-8, so the row holds the real exit status.
+falls git repo 128 rev-parse "$bad"
+for v in BGIT_OFF BLOODTOOLS_SHIMS_OFF; do export "$v=1"; falls git repo 0 status; unset "$v"; done
+cd "$tmp/src"
+falls rg src 0 'need.e|PRIVATE' sub/f.txt; falls rg src 0 absent-PRIVATE sub/f.txt; falls rg src 0 'top needle' .
+export BCODE_OFF=1; falls rg src 0 needle sub/f.txt; unset BCODE_OFF
+cd "$tmp/py"
+falls pytest py 0 -k PRIVATE; export BTEST_OFF=1; falls pytest py 0 test_ok.py; unset BTEST_OFF
+printf '[pytest]\naddopts = -q\n' > pytest.ini; falls pytest py 0 test_ok.py; rm pytest.ini
+mv "$tmp/bin/btest" "$tmp/btest.kept"; printf '#!/bin/sh\nexit 78\n' > "$tmp/bin/btest"; chmod +x "$tmp/bin/btest"
+falls pytest py 0 test_ok.py; mv "$tmp/btest.kept" "$tmp/bin/btest"
+# Blood logs its own hits.
+cd "$repo"; same bgit git status --porcelain; cd "$tmp/src"; same bcode rg needle sub/f.txt; cd "$tmp/py"; py btest 0 test_ok.py
+[ ! -e "$events" ] || ! grep -q bshim "$events" || die "a hit wrote a bshim row"; ok
+rm -f "$events"
+cd "$repo"
+for v in BLOODTOOLS_TELEMETRY=0 BLOODTOOLS_NO_TELEMETRY=1; do
+  export "${v?}"; same git git log -n 1; same pytest pytest -k x; same rg rg need.e "$tmp/src/sub/f.txt"
+  [ ! -e "$events" ] || die "$v wrote a row"; ok
+  unset "${v%%=*}"
+done
+# A log that cannot be written changes nothing.
+export BLOODTOOLS_TELEMETRY_FILE="$tmp"; same git git log -n 1; export BLOODTOOLS_TELEMETRY_FILE="$events"
+echo "PASS telemetry"
+
+now=$(date +%s)
+blood_row() { printf '{"ts":%s,"tool":"%s","cmd":"%s","project":"repo","us":9000,"rss_kb":2048,"out_bytes":4,"est_tokens":1,"exit":0}\n' "$now" "$1" "$2" >> "$events"; }
+blood_row bgit log; blood_row bgit log; blood_row bgit log; blood_row btest pytest; blood_row bcode read
+stats() { BLOODTOOLS_TELEMETRY=0 "$hub" stats --file "$events" "$@"; }
+stats > "$tmp/before"; ! grep -q Shims "$tmp/before" || die "stats shows shims without fallbacks"; ok
+! stats --json | grep -q shims || die "stats --json shows shims without fallbacks"; ok
+PATH="$shims:$plain" git log -n 1 > /dev/null
+for _ in 1 2 3; do PATH="$shims:$plain" rg need.e "$tmp/src/sub/f.txt" > /dev/null; done
+stats | tail -1 | grep -Fqx 'Shims: git 3 Blood / 1 fallback (75%) · pytest 1 Blood / 0 fallback (100%) · rg 1 Blood / 3 fallback (25%)' || die "stats: $(stats)"; ok
+stats --json | grep -Fq '"shims":[{"name":"git","blood_tool":"bgit","blood_calls":3,"fallback_calls":1,"hit_rate_pct":75' || die "stats --json: $(stats --json)"; ok
+stats --json | grep -Fq '{"name":"rg","blood_tool":"bcode","blood_calls":1,"fallback_calls":3,"hit_rate_pct":25' || die "stats --json: $(stats --json)"; ok
+unset BLOODTOOLS_TELEMETRY_FILE; export BLOODTOOLS_TELEMETRY=0
+echo "PASS stats"
+
 rm "$shims/git"; ln -s /usr/bin/env "$shims/git"; echo keep > "$shims/keep"
 "$hub" shims disable --dir "$shims" --json > "$tmp/state"
 grep -q '"removed":\["pytest","rg"\],"left":\["git"\]' "$tmp/state" && [ -L "$shims/git" ] && [ -f "$shims/keep" ] && [ ! -e "$shims/rg" ] || die "disable: $(cat "$tmp/state")"; ok
