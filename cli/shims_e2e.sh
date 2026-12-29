@@ -379,7 +379,7 @@ same bjq jq --compact-output --sort-keys . one.json many.jsonl
 same bjq jq --raw-output --slurp '.[0].id' many.jsonl
 same bjq jq --null-input --exit-status false
 for flag in -M -j -R -a --raw-output0; do same bjq jq "$flag" . one.json; done
-same bjq jq --indent 3 . one.json
+for width in 1 2 3 4 5 6 7; do same bjq jq --indent "$width" . one.json; done
 same bjq jq --rawfile data one.json -n '$data'
 same bjq jq --slurpfile rows many.jsonl -n '$rows'
 same bjq jq -n --args '$ARGS.positional' hello world
@@ -425,6 +425,8 @@ piped() {
   ok
 }
 piped bjq -rc .id
+piped jq --indent 0 .
+piped jq -c --indent 0 .
 piped bjq -R .
 piped bjq -n '[inputs]'
 piped bjq -n 'input'

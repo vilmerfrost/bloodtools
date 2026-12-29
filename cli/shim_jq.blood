@@ -120,7 +120,7 @@ priv fn jq_plan(args: Vec<str>) -> Option<JqPlan> {
                 "--compact-output" => compact = true,
                 "--tab" => tab = true,
                 "--indent" => {
-                    if indent || i == args.len() || args[i].len() != 1 || args[i].byte(0) < '0' || args[i].byte(0) > '7' { return .None }
+                    if indent || i == args.len() || args[i].len() != 1 || args[i].byte(0) < '1' || args[i].byte(0) > '7' { return .None }
                     indent = true
                     i += 1
                 },

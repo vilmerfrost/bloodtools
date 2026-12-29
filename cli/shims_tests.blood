@@ -89,6 +89,14 @@ test "pytest routes only flags that btest has" {
     for line in ["-k", "--tb=short", "-n auto", "--cov", "-vv", "a.py::t[1]", "--jobs"] { assert !btest_knows(line.split(" ")) }
 }
 
+test "jq keeps zero indentation with stock jq" {
+    assert jq_plan(["--indent", "0", "."]).is_none()
+    assert jq_plan(["-c", "--indent", "0", "."]).is_none()
+    for width in ["1", "2", "3", "4", "5", "6", "7"] {
+        assert jq_plan(["--indent", width.clone(), "."]).is_some()
+    }
+}
+
 test "jq accepts only complete query arguments" {
     for flags in ["-rcsneS", "--raw-output --compact-output", "--slurp --null-input --sort-keys --exit-status", "--tab"] {
         let args = flags.split(" ")

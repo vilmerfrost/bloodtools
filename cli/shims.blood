@@ -36,7 +36,7 @@ Blood answers only what it can answer exactly like the real tool. The rest runs 
           -r or -R for a directory with one regular leaf. grep confirms misses.
   python3 btest: noninteractive -m pytest or -m unittest, including leading -u and -B.
           Scripts, -c and other modules use the original interpreter in PATH order.
-  jq      bjq 1.0.1: -rcsneSMjRa, --raw-output0, --indent, --tab, --arg, --argjson, -f,
+  jq      bjq 1.0.1: -rcsneSMjRa, --raw-output0, --indent 1..7, --tab, --arg, --argjson, -f,
           --rawfile, --slurpfile, --args, --jsonargs and --. Use - for piped input.
           bjq ships with the suite. Terminal output and unsupported options go to jq.
 
