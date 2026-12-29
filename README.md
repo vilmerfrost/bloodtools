@@ -5,7 +5,7 @@
 
 **Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood `0.0.26`)* · **Docs & Tool Directory:** **[bloodtools.bloodpkgs.org/docs/](https://bloodtools.bloodpkgs.org/docs/)** · **When to Build in Blood:** [BLOOD_FIRST.md](BLOOD_FIRST.md) · **Field Guide:** [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) · **Agent Skill:** [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md)
 
-**bloodtools v0.6.0** bundles **17 Blood CLIs** with the hub for **18 executables** on macOS arm64 and Linux x86_64. The 20 repositories include two source libraries, `bsafe` and `bcow`. The optional `bpython` runtime is a separate install.
+**bloodtools v0.6.0** bundles **17 Blood CLIs** with the hub for **18 executables** on macOS arm64 and Linux x86_64. The current source tree uses three shared libraries across 21 repositories, including `bsafe`, `bcow` and `btelemetry`. The optional `bpython` runtime is a separate install.
 
 ### New in `v0.6.0`
 
@@ -17,7 +17,7 @@ Use `bloodtools mcp-config bproxy` or `bloodtools mcp-config bsandbox` to wrap `
 
 `btest 1.5.0` changes the cache key. `--compact` prints only the summary and `rerun:` preserves the original flags.
 
-Blood `0.0.26` powers all 18 CLIs and both shared libraries on macOS arm64 and Linux x86_64. The suite passed `395/395` torture checks and `btest` caught `50/50` mutations.
+Blood `0.0.26` powers all 18 CLIs and all three shared libraries on macOS arm64 and Linux x86_64. The suite passed `395/395` torture checks and `btest` caught `50/50` mutations.
 
 **bguard v3.1.0** passed `68/68` tests and `44/44` torture checks. The **Zero-Friction Hard-Denylist** allows valid calls by default across all seven providers. You can use `# comments`, globs, `if`, `for`, `while`, inline environment variables and `$(...)` with Git, `gh`, `npm`, `pnpm` and POSIX tools. For example, `NODE_ENV=test npm run custom` and `gh pr merge 42 --squash` pass without a rule.
 
@@ -90,10 +90,28 @@ These eight CLIs cover 221 torture checks. The links point to the source revisio
 
 ### Shared Libraries
 
-These `v0.1.0` Pure-Blood packages are source dependencies. Neither adds a command or requires Python.
+These `v0.1.0` Blood packages are source dependencies. They add no commands and require no Python.
 
 - [`bsafe`](https://github.com/vilmerfrost/bsafe/tree/bd21c96) provides a `.Fs`-only secret fence, a TOCTOU-pinned reader and a redactor. It passed 31/31 tests.
 - [`bcow`](https://github.com/vilmerfrost/bcow/tree/aa6dc93) uses a 38-line C11 shim for APFS `clonefile` and Linux `FICLONE`. It passed 9/9 tests on macOS APFS and 8/8 on Linux ARM64.
+- [`btelemetry`](https://github.com/vilmerfrost/btelemetry/tree/eadbecc12be38da4d1345de07addf2e2ac8194b0) records local CLI usage. Source builds need a C11 compiler for its peak RSS shim. The pinned dependency uses `.Clock`, `.Env`, `.Fs` and FFI.
+
+### Local usage statistics
+
+```sh
+bloodtools stats                         # last seven days, grouped by tool
+bloodtools stats --days 0 --by-project   # all available history, plus project groups
+bloodtools stats --tool bcode --project demo --json
+bloodtools stats --file ./calls.jsonl --reset
+```
+
+The hub records a call after it finishes, including a stats query. Each local JSONL record holds the timestamp, tool, known command, project basename, elapsed time, peak RSS, stdout byte count, token estimate and exit code. The writer omits arguments, full paths and output content. Counts cover each process's own stdout writes. A dispatched child inherits stdout and accounts for its own writes if instrumented.
+
+Project basenames can identify sensitive work. Set `BLOODTOOLS_TELEMETRY=0` or `BLOODTOOLS_NO_TELEMETRY=1` to disable recording. Set `BLOODTOOLS_TELEMETRY_FILE` to a dedicated file in a trusted directory. Otherwise the log is `$XDG_CACHE_HOME/bloodtools/telemetry.jsonl` or `~/.cache/bloodtools/telemetry.jsonl`. The writer rotates at 10 MiB and retains one backup.
+
+`--file PATH` selects a log for reading or reset. Filters intersect. JSON always includes `by_tool` and `by_project`. Each group shows calls, nonzero exits, p50 and p95 wall time in ms, median and maximum peak RSS in MiB, total stdout bytes and estimated tokens. Each call contributes one estimated token per four bytes, rounded up. Projects with the same basename share a group.
+
+**`--reset` removes the entire selected file and its `.1` backup.** It rejects filters. When resetting the active log, the reset call starts the new log. Use `BLOODTOOLS_TELEMETRY=0 bloodtools stats --reset` to leave it empty.
 
 ### Hub and existing commands
 

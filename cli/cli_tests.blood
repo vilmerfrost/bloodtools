@@ -283,7 +283,7 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
         write_fake_tool(hub, "hub")?
         let names = ["bgit", "bcode", "bsap", "blint", "bguard", "bcloud", "bproxy", "bsandbox"]
         let versions = ["2.5.0", "2.5.0", "2.5.0", "2.5.0", "3.1.0", "2.5.0", "1.0.0", "1.0.0"]
-        assert suite_tools().len() == 17 && !is_known_tool("bsafe") && !is_known_tool("bcow")
+        assert suite_tools().len() == 17 && !is_known_tool("bsafe") && !is_known_tool("bcow") && !is_known_tool("btelemetry")
         for i in 0..names.len() {
             let name = names[i]
             assert is_known_tool(name) && usage_text().contains(name)
@@ -316,6 +316,7 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
 test "guide covers all commands without lookup and list explains the source libraries" {
     let text = render_guide(false)
     let card = std.json.decode<Guide>(render_guide(true))?
+    assert card.libraries.contains("btelemetry") && BREAKDOWN.contains("btelemetry")
     assert card.tools.len() == 18 && text.lines().len() == 19
     for tool in all_known_tools() {
         assert text.contains("${tool.name} ")
@@ -353,7 +354,7 @@ test "doctor probes bguard version and reports pin mismatch" {
 
 test "invalid hub flags exit two before performing work" {
     provide { std.sys.Host } {
-        for cmd in ["list", "guide", "versions", "doctor", "version", "help", "pack", "unpack", "verify", "install-links", "sync", "update", "mcp-config"] {
+        for cmd in ["list", "guide", "stats", "versions", "doctor", "version", "help", "pack", "unpack", "verify", "install-links", "sync", "update", "mcp-config"] {
             assert run_cli("bloodtools", [cmd.clone(), "--bogus-unknown-flag-xyz"], "") == 2
             assert run_cli("bloodtools", [cmd.clone(), "--help"], "") == 0
         }

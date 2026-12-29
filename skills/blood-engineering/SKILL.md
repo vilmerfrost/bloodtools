@@ -1,6 +1,6 @@
 ---
 name: blood-engineering
-description: Build, optimize, test, and ship production Blood 0.0.26 systems tools and libraries using hard-won lessons from 435k+ tracked Blood LOC with bpython (204k+ without bpython) across the 18 CLIs and 2 shared libraries. Always starts with `blood guide`.
+description: Build, optimize, test, and ship production Blood 0.0.26 systems tools and libraries using hard-won lessons from 435k+ tracked Blood LOC with bpython (204k+ without bpython) across the 18 CLIs and 3 shared libraries. Always starts with `blood guide`.
 ---
 
 # Blood Engineering Skill (Blood 0.0.26)
@@ -109,7 +109,7 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 - **Zero orphaned processes:** Every daemon or subprocess manager (Chrome, PTYs, workers) must clean up on exit and expose `doctor --cleanup` / `down` to reap stragglers.
 - **Self-contained HTML reports (`< 950 KB`):** Embed compressed WebP data URIs inline rather than relative local image paths (sandboxed viewers enforce a `1 MB` ceiling and block relative file paths), and set `flex-shrink: 0` on zoomed/lightbox images so high-DPI screenshots never squash.
 
-### 5. Dogfooding Loop — `v0.6.0` · 18 CLIs + 2 shared libraries · `395/395` torture checks
+### 5. Dogfooding Loop — 18 CLIs + 3 shared libraries · `395/395` torture checks
 
 Use `bloodtools guide` in any directory for 18 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
 `bproxy 1.0.0` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.0.0` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
@@ -130,7 +130,7 @@ Actively use the installed native `bloodtools` binaries while developing Blood &
 - **`blint` v2.5.0** (24/24 tests · 19/19 torture) — Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. Try `blint review --base main --format sarif`.
 - **`bguard` v3.1.0** (68/68 tests · 44/44 torture) — Check PreToolUse events across seven providers. Inspect nested commands without executing them. Try `bguard explain --cmd 'git status' --json`.
 - **`bcloud` v2.5.0** (66/66 tests · 11/11 torture) — Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. Try `bcloud bicep audit .`.
-- **Shared libraries** — `bsafe` v0.1.0 provides the `.Fs`-only secret fence, pinned reader and redactor. `bcow` v0.1.0 provides APFS and Linux copy-on-write cloning through a 38-line C11 shim. Both are source dependencies.
+- **Shared libraries** — `bsafe` v0.1.0 provides the `.Fs`-only secret fence, pinned reader and redactor. `bcow` v0.1.0 provides APFS and Linux copy-on-write cloning through a 38-line C11 shim. `btelemetry` v0.1.0 records local CLI usage. All three are source dependencies. Use `bloodtools stats --by-project` to see totals and `BLOODTOOLS_TELEMETRY=0` to disable recording.
 - **`bbrain`** (`20/20` torture) — `< 5 ms` offline symbol & commit radar with `< 50 ms` git-watermark refresh (`--full`), capped top-level `"warnings"` (+ `warnings_omitted`), `--workspace-config`, `REMOVED` detection, and native `~/` expansion:
   ```sh
   bbrain index --db /tmp/repo.bbrain.db --repo . --json

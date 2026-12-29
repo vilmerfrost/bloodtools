@@ -1,6 +1,6 @@
 namespace bloodtools
 
-priv const BREAKDOWN: str = "17 bundled Blood CLIs + bloodtools hub + optional bpython runtime + 2 shared libraries (bsafe, bcow — source deps, not CLIs) = 20 repos"
+priv const BREAKDOWN: str = "17 bundled Blood CLIs + bloodtools hub + optional bpython runtime + 3 shared libraries (bsafe, bcow, btelemetry — source deps, not CLIs) = 21 repos"
 
 @derive(std.Json)
 priv struct Tip {
@@ -37,7 +37,7 @@ priv fn render_guide(json: bool) -> str {
             Tip { instead_of: "raw shell", command: "bsandbox run --no-net -- /usr/bin/true" },
             Tip { instead_of: "python3 (optional)", command: "bpython -c 'print(42)'" },
         ],
-        libraries: "bsafe and bcow are Blood source libraries, not CLIs.",
+        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for local usage.",
     }
     if json { return "${std.json.encode(card)}\n" }
     let out = ""

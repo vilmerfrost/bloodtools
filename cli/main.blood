@@ -1,11 +1,11 @@
 namespace bloodtools
 
 pub fn usage_text() -> str {
-    let help = "bloodtools ${VERSION} — unified pure-Blood multi-call CLI & single-file bundle\n\nUsage:\n  bloodtools [list] [--json]                              List suite tools and status\n  bloodtools <tool> [args...]                             Dispatch to a suite tool (or via symlink)\n  bloodtools update [--check] [--version vX.Y.Z] [--sha256 HEX]\n                    [--single-file | --tarball] [--dir DIR] [--force] [--base-url URL] [--json]\n                                                          Check or install a verified release\n  bloodtools sync --pin FILE [--all | --host NAME | --hosts CSV] [--remote-only]\n                  [--dir DIR] [--single-file | --tarball] [--check] [--force]\n                  [--base-url URL] [--bssh-bin PATH] [--json]\n                                                          Verify SHA-256 pins and sync locally or over bssh\n  bloodtools versions [--json] [--no-cache]              Inventory installed versions and SHA-256\n  bloodtools guide [--json]                               Show agent command alternatives\n  bloodtools doctor [--json] [--pin FILE]                              Check PATH, tool health & environment\n  bloodtools pack --bin-dir DIR --out FILE [--self PATH]  Build single-file BLDTLS01 bundle\n  bloodtools unpack [--prefix DIR] [--symlinks]           Extract & verify embedded binaries\n  bloodtools verify [--file PATH]                         Verify SHA-256 of embedded binaries\n  bloodtools install-links [--src-root DIR] [--prefix DIR] [--force]\n                                                          Symlink bloodtools + built tools into prefix\n  bloodtools mcp-config [bview|bbrain|bsynth|bcomp|bdiff-live|bssh|broute|bcode|bcloud|bproxy|bsandbox|all]\n                                                          Print MCP servers (bproxy and bsandbox wrap bcode)\n  bloodtools version | --version | -V | --help                 Print version or usage\n\nTools:\n"
+    let help = "bloodtools ${VERSION} — unified pure-Blood multi-call CLI & single-file bundle\n\nUsage:\n  bloodtools [list] [--json]                              List suite tools and status\n  bloodtools <tool> [args...]                             Dispatch to a suite tool (or via symlink)\n  bloodtools update [--check] [--version vX.Y.Z] [--sha256 HEX]\n                    [--single-file | --tarball] [--dir DIR] [--force] [--base-url URL] [--json]\n                                                          Check or install a verified release\n  bloodtools sync --pin FILE [--all | --host NAME | --hosts CSV] [--remote-only]\n                  [--dir DIR] [--single-file | --tarball] [--check] [--force]\n                  [--base-url URL] [--bssh-bin PATH] [--json]\n                                                          Verify SHA-256 pins and sync locally or over bssh\n  bloodtools versions [--json] [--no-cache]              Inventory installed versions and SHA-256\n  bloodtools stats [--days N] [--tool NAME] [--project NAME] [--by-project]\n                   [--json] [--reset] [--file PATH]       Summarize local calls or clear the log\n  bloodtools guide [--json]                               Show agent command alternatives\n  bloodtools doctor [--json] [--pin FILE]                              Check PATH, tool health & environment\n  bloodtools pack --bin-dir DIR --out FILE [--self PATH]  Build single-file BLDTLS01 bundle\n  bloodtools unpack [--prefix DIR] [--symlinks]           Extract & verify embedded binaries\n  bloodtools verify [--file PATH]                         Verify SHA-256 of embedded binaries\n  bloodtools install-links [--src-root DIR] [--prefix DIR] [--force]\n                                                          Symlink bloodtools + built tools into prefix\n  bloodtools mcp-config [bview|bbrain|bsynth|bcomp|bdiff-live|bssh|broute|bcode|bcloud|bproxy|bsandbox|all]\n                                                          Print MCP servers (bproxy and bsandbox wrap bcode)\n  bloodtools version | --version | -V | --help                 Print version or usage\n\nTools:\n"
     for t in all_known_tools() {
         help = "${help}  ${pad_right(t.name, 12)} ${t.summary}\n"
     }
-    "${help}\nHook routing: bloodtools bguard dispatch --help\nShared libraries (source only): bsafe, bcow\n"
+    "${help}\nHook routing: bloodtools bguard dispatch --help\nShared libraries (source only): bsafe, bcow, btelemetry\n"
 }
 
 priv fn take_flag_value(args: Vec<str>, idx: u64, flag: str) -> str fails { CliError } {
@@ -13,6 +13,145 @@ priv fn take_flag_value(args: Vec<str>, idx: u64, flag: str) -> str fails { CliE
         fail CliError.InvalidArgs { detail: "missing value for ${flag}" }
     }
     args[idx + 1u64].clone()
+}
+
+priv const STATS_HELP: str = r#"Use this instead of reading the local telemetry log by hand.
+  bloodtools stats [--days N] [--tool NAME] [--project NAME] [--by-project] [--json] [--file PATH]
+  bloodtools stats --reset [--file PATH] [--json]
+
+Show the last 7 days by default. Use --days 0 for all history.
+--project matches the project basename. JSON always includes both groupings.
+--file overrides BLOODTOOLS_TELEMETRY_FILE and the default cache path.
+--reset removes the entire log and its .1 backup. Use a dedicated log file.
+Examples:
+  bloodtools stats --tool bcode --days 30 --by-project
+  bloodtools stats --project demo --json
+"#
+
+priv struct StatsOptions {
+    days: u64 = 7,
+    tool: str = "",
+    project: str = "",
+    path: str = "",
+    by_project: bool = false,
+    json: bool = false,
+    reset: bool = false,
+}
+
+priv fn stats_options(args: Vec<str>) -> StatsOptions fails { CliError } {
+    let opts = StatsOptions {}
+    let seen = Set.new<str>()
+    let i = 1u64
+    while i < args.len() {
+        let flag = args[i]
+        if !seen.insert(flag.clone()) { fail CliError.InvalidArgs { detail: "duplicate flag $flag" } }
+        match flag {
+            "--reset" => { opts.reset = true },
+            "--json" => { opts.json = true },
+            "--by-project" => { opts.by_project = true },
+            "--days" | "--tool" | "--project" | "--file" => {
+                let value = take_flag_value(args, i, flag)?
+                i += 1
+                if flag == "--days" {
+                    opts.days = std.num.parse_u64(value) ?? { fail CliError.InvalidArgs { detail: "--days requires a nonnegative integer" } }
+                } else if flag == "--tool" { opts.tool = move value }
+                else if flag == "--project" { opts.project = move value }
+                else { opts.path = move value }
+            },
+            _ => {
+                let name = flag[..flag.find("=") ?? flag.len()]
+                fail CliError.InvalidArgs { detail: "unknown flag $name" }
+            },
+        }
+        i += 1
+    }
+    if opts.reset && (seen.contains("--days") || seen.contains("--tool") || seen.contains("--project") || opts.by_project) {
+        fail CliError.InvalidArgs { detail: "--reset clears the entire log and cannot take filters or --by-project" }
+    }
+    move opts
+}
+
+@derive(std.Json)
+priv struct StatsRow {
+    name: str, calls: u64, errors: u64,
+    p50_ms: f64, p95_ms: f64, p50_rss_mib: f64, max_rss_mib: f64,
+    total_out_bytes: u64, total_est_tokens: u64,
+}
+
+@derive(std.Json)
+priv struct StatsReport {
+    total_calls: u64, total_errors: u64, total_out_bytes: u64, total_est_tokens: u64,
+    malformed_lines: u64, by_tool: Vec<StatsRow>, by_project: Vec<StatsRow>,
+}
+
+priv fn stats_rows(groups: Vec<btelemetry.ToolStats>) -> Vec<StatsRow> {
+    let rows = Vec.with_capacity<StatsRow>(groups.len())
+    for g in groups {
+        rows.push(StatsRow {
+            name: g.name.clone(), calls: g.calls, errors: g.errors,
+            p50_ms: g.p50_us.to_f64() / 1000.0, p95_ms: g.p95_us.to_f64() / 1000.0,
+            p50_rss_mib: g.p50_rss_kb.to_f64() / 1024.0, max_rss_mib: g.max_rss_kb.to_f64() / 1024.0,
+            total_out_bytes: g.total_out_bytes, total_est_tokens: g.total_est_tokens,
+        })
+    }
+    move rows
+}
+
+// Round to thousandths without multiplying the entire counter by 1000.
+priv fn stats_decimal(n: u64, scale: u64) -> str {
+    let fraction = ((n % scale) * 1000 + scale / 2) / scale
+    let digits = "${1000 + fraction % 1000}"
+    "${n / scale + fraction / 1000}.${digits[1..]}"
+}
+
+priv fn stats_table(title: str, groups: Vec<btelemetry.ToolStats>) -> str {
+    let width = 12u64
+    for g in groups { width = std.num.max(width, g.name.len()) }
+    let text = "${pad_right(title, width)}  Calls    Errors   p50 ms     p95 ms     RSS p50 MiB  RSS max MiB  Stdout B     Est tokens\n"
+    for g in groups {
+        let name = if g.name.is_empty() { "(unknown)" } else { g.name.clone() }
+        text.push("${pad_right(name, width)}  ${pad_right("${g.calls}", 7)}  ${pad_right("${g.errors}", 7)}  ")
+        text.push("${pad_right(stats_decimal(g.p50_us, 1000), 9)}  ${pad_right(stats_decimal(g.p95_us, 1000), 9)}  ")
+        text.push("${pad_right(stats_decimal(g.p50_rss_kb, 1024), 11)}  ${pad_right(stats_decimal(g.max_rss_kb, 1024), 11)}  ")
+        text.push("${pad_right("${g.total_out_bytes}", 11)}  ${g.total_est_tokens}\n")
+    }
+    move text
+}
+
+priv fn render_stats(s: btelemetry.StatsSummary, opts: StatsOptions) -> str {
+    if opts.json {
+        let report = StatsReport {
+            total_calls: s.total_calls, total_errors: s.total_errors,
+            total_out_bytes: s.total_out_bytes, total_est_tokens: s.total_est_tokens,
+            malformed_lines: s.malformed_lines, by_tool: stats_rows(s.by_tool), by_project: stats_rows(s.by_project),
+        }
+        return "${std.json.encode(report)}\n"
+    }
+    let text = "${s.total_calls} calls, ${s.total_errors} errors, ${s.total_out_bytes} stdout bytes, ${s.total_est_tokens} estimated tokens\n"
+    if s.malformed_lines > 0 { text.push("Skipped ${s.malformed_lines} malformed log lines.\n") }
+    text.push("\n${stats_table("Tool", s.by_tool)}")
+    if opts.by_project { text.push("\n${stats_table("Project", s.by_project)}") }
+    move text
+}
+
+priv fn run_stats_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
+        write_stdout(STATS_HELP)
+        return 0
+    }
+    let opts = try { stats_options(args)? } catch {
+        err => { std.sys.Stdio.eprintln("bloodtools stats: ${err.describe()}\nSee bloodtools stats --help"); return 2 },
+    }
+    if opts.path.is_empty() { opts.path = btelemetry.default_log_path() }
+    if opts.reset {
+        btelemetry.reset_log(opts.path) ?? { std.sys.Stdio.eprintln("bloodtools stats: could not reset log"); return 1 }
+        write_stdout(if opts.json { "{\"reset\":true}\n" } else { "Telemetry log reset.\n" })
+        return 0
+    }
+    let now = std.sys.Clock.wall().ns / 1000000000
+    let summary = btelemetry.load_stats(opts.path, opts.days, opts.tool, opts.project, now)
+    write_stdout(render_stats(summary, opts))
+    0
 }
 
 priv fn default_prefix() -> str needs { std.sys.Env } {
@@ -217,6 +356,7 @@ pub fn run_cli(
     if is_known_tool(cmd) {
         return exec_tool(cmd, args.slice(1, args.len()), self_path, argv0_dir)
     }
+    if cmd == "stats" { return run_stats_cmd(args) }
     let commands: Vec<str> = ["help", "version", "list", "guide", "doctor", "versions", "update", "sync", "pack", "unpack", "verify", "install-links", "mcp-config"]
     if commands.contains(cmd) && args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
         write_stdout(usage_text())
@@ -321,17 +461,118 @@ pub fn run_cli(
     2u8
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        let raw_argv0 = match std.os.argv0_bytes() {
-            .Some(b) => std.text.from_utf8_lossy(b.view_of()),
-            .None => "bloodtools",
+// Count completed stdout writes at the CLI boundary. Forward every other
+// operation to the original host, including bounded reads and stderr.
+priv layer CountStdout(total: std.sync.Atomic<u64>): std.sys.Stdio needs { std.sys.Stdio } {
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Stdio.write_out(bytes)?
+        let _ = total.fetch_add(bytes.len(), .Relaxed)
+    }
+    ..
+}
+
+// Never use a caller-supplied label, even for an unknown lowercase command.
+priv fn telemetry_command(raw_argv0: str, args: Vec<str>) -> str {
+    // A symlink invocation passes only the child's arguments.
+    let base = parse_argv0_basename(raw_argv0)
+    for tool in all_known_tools() {
+        if base == tool.name { return tool.name.clone() }
+    }
+    if !args.is_empty() {
+        for tool in all_known_tools() {
+            if args[0] == tool.name { return tool.name.clone() }
         }
+    }
+    if args.is_empty() { return "list" }
+    match args[0] {
+        "--help" | "-h" | "help" => "help",
+        "--version" | "-V" | "version" => "version",
+        "list" => "list",
+        "guide" => "guide",
+        "doctor" => "doctor",
+        "versions" => "versions",
+        "update" => "update",
+        "sync" => "sync",
+        "pack" => "pack",
+        "unpack" => "unpack",
+        "verify" => "verify",
+        "install-links" => "install-links",
+        "mcp-config" => "mcp-config",
+        "stats" => "stats",
+        _ => "",
+    }
+}
+
+priv fn run_counted(raw_argv0: str, args: Vec<str>, total: std.sync.Atomic<u64>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock }
+{
+    provide { CountStdout(total) } {
         let self_path = match (try { std.sys.Process.self_path()? }) {
             .Ok(p) => p,
             .Err(_) => raw_argv0.clone(),
         }
-        let args = std.os.args()
         run_cli(raw_argv0, args, self_path)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, btelemetry.TelemetrySys } {
+        let raw_argv0 = match std.os.argv0_bytes() {
+            .Some(b) => std.text.from_utf8_lossy(b.view_of()),
+            .None => "bloodtools",
+        }
+        let args = std.os.args()
+        let span = btelemetry.begin("bloodtools", telemetry_command(raw_argv0, args))
+        let total = std.sync.Atomic.new(0u64)
+        let code = run_counted(raw_argv0, args, total)
+        btelemetry.finish_with_bytes(span, total.load(.Relaxed), code)
+        code
+    }
+}
+
+test "stats flags and command labels keep caller values private" {
+    assert telemetry_command("bloodtools", ["privateword"]) == ""
+    assert telemetry_command("bcode", ["stats", "privateword"]) == "bcode"
+    assert telemetry_command("bloodtools", ["stats", "--file", "privateword"]) == "stats"
+    assert stats_options(["stats"])?.days == 7
+    assert (try stats_options(["stats", "--days", "bad"])) is .Err(_)
+    assert (try stats_options(["stats", "--file", "--reset"])) is .Err(_)
+    assert (try stats_options(["stats", "--tool", "one", "--tool", "two"])) is .Err(_)
+    assert (try stats_options(["stats", "--reset", "--project", "demo"])) is .Err(_)
+}
+
+test "stats reads both generations, filters, converts units and resets" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("stats-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let path = tmp.join("events")?
+        let event = btelemetry.TelemetryEvent {
+            ts: 1, tool: "bcode", cmd: "read", project: "demo", us: 1500,
+            rss_kb: 2048, out_bytes: 5, est_tokens: 2, exit: 2,
+        }
+        std.sys.write_text("$path.1", "${std.json.encode(event)}\n")?
+        event.us = 2200
+        event.exit = 0
+        event.rss_kb = 3072
+        let line = std.json.encode(event)
+        event.project = "another"
+        std.sys.write_text(path, "$line\n${std.json.encode(event)}\nbad\n")?
+        provide { std.sys.Stdio.Capture } {
+            let total = std.sync.Atomic.new(0u64)
+            assert run_counted("bloodtools", ["stats", "--file", path.clone(), "--days", "0", "--project", "demo", "--tool", "bcode", "--json"], total) == 0
+            let json = std.sys.Stdio.Capture.stdout_text()?
+            assert total.load(.Relaxed) == json.len()
+            let report = std.json.decode<StatsReport>(json)?
+            assert report.total_calls == 2 && report.total_errors == 1 && report.malformed_lines == 1
+            assert report.total_out_bytes == 10 && report.total_est_tokens == 4
+            assert report.by_tool.len() == 1 && report.by_project.len() == 1
+            let row = report.by_tool[0]
+            assert row.name == "bcode" && row.p50_ms == 1.5 && row.p95_ms == 2.2
+            assert row.p50_rss_mib == 2.0 && row.max_rss_mib == 3.0
+            assert report.by_project[0].name == "demo"
+            assert run_stats_cmd(["stats", "--file", path.clone(), "--reset"]) == 0
+            assert (try std.sys.Fs.stat(path)) is .Err(_)
+            assert (try std.sys.Fs.stat("$path.1")) is .Err(_)
+        }
     }
 }

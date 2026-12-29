@@ -28,7 +28,7 @@ Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and 
 - `bloodtools doctor` to verify toolchain and installed suite health
 
 ## Repo-Specific Notes (`bloodtools`)
-- `v0.6.0` includes 18 Pure-Blood CLIs (the hub plus 17 commands) and 2 shared libraries across 20 public repositories. `bgit`, `bsap`, `bcode`, `blint` and `bcloud` report `2.5.0`. `bsafe` and `bcow` are `v0.1.0` source dependencies. The release total is `395/395` torture checks. `bpython` stays optional.
+- The source suite includes 18 Blood CLIs (the hub plus 17 commands) and 3 shared libraries across 21 public repositories. `bgit`, `bsap`, `bcode`, `blint` and `bcloud` report `2.5.0`. `bsafe`, `bcow` and `btelemetry` are `v0.1.0` source dependencies. Run `bloodtools stats --by-project` for local usage. The release total is `395/395` torture checks. `bpython` stays optional.
 - Use `bloodtools guide` in any directory for 18 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
 - `bproxy 1.0.0` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.0.0` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
 
