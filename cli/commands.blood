@@ -33,6 +33,8 @@ pub struct DoctorToolCheck {
     pub status: str,
     pub detail: str,
     pub ok: bool,
+    pub smoke: str = "skipped",
+    pub optional: bool = false,
 }
 
 pub struct DoctorDepCheck {
@@ -127,53 +129,6 @@ priv fn first_line_trimmed(s: str) -> str {
     ""
 }
 
-priv fn probe_command(program: str, args: Vec<str>) -> (bool, str) needs { std.sys.Process } {
-    let cmd = std.sys.Command {
-        program: program.clone(),
-        args: args.clone(),
-        cwd: "",
-        stdout: .Capture,
-        stderr: .Capture,
-        timeout_ns: 5_000_000_000u64,
-    }
-    let out = try {
-        std.sys.Process.run_status(cmd)?
-    } catch {
-        e => return (false, "exec error: ${e.kind.message()}"),
-    }
-    let ok = match out.status {
-        .Code { code } => code == 0u8,
-        .Signal { .. } => false,
-        .Unknown => false,
-    }
-    let line = first_line_trimmed(out.stdout)
-    let detail = if !line.is_empty() {
-        line
-    } else {
-        let eline = first_line_trimmed(out.stderr)
-        if !eline.is_empty() { eline } else { "exit ${out.status}" }
-    }
-    (ok, detail)
-}
-
-/// Health of an installed tool. `bpython --version` works even without `stdlib/` beside the
-/// executable, so for bpython a real import has to succeed as well.
-priv fn probe_tool(name: str, exec_path: str) -> (bool, str) needs { std.sys.Process } {
-    let (ok, det) = probe_command(exec_path, ["--version"])
-    if ok && name != "bpython" {
-        let prefix = banner_prefix(name)
-        if det.starts_with(prefix) && valid_tag("v${det[prefix.len()..det.len()]}") { return (true, det) }
-        return (false, "unexpected --version output from $name")
-    }
-    if !ok || name != "bpython" {
-        return (ok, det)
-    }
-    let (imports, _) = probe_command(exec_path, ["-I", "-c", "import json"])
-    if imports {
-        return (true, det)
-    }
-    (false, "${det}, but 'import json' fails: needs stdlib/ beside the bpython binary (reinstall with --with-bpython)")
-}
 
 priv fn is_dir_on_path(dir: str) -> bool needs { std.sys.Env, std.sys.Fs } {
     if dir.is_empty() {
@@ -234,7 +189,7 @@ priv fn find_bloodtools_path_dir(install_dir: str) -> Option<str> needs { std.sy
     .None
 }
 
-priv fn probe_chrome() -> DoctorDepCheck needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+priv fn probe_chrome() -> DoctorDepCheck needs { std.sys.Env, std.sys.Fs } {
     let candidates: Vec<str> = [
         "google-chrome",
         "chromium",
@@ -243,8 +198,7 @@ priv fn probe_chrome() -> DoctorDepCheck needs { std.sys.Env, std.sys.Fs, std.sy
     ]
     for c in candidates {
         if std.sys.which(c, .BinaryOnly) is .Some(found) {
-            let (_ok, ver) = probe_command(found, ["--version"])
-            return DoctorDepCheck { name: "chrome/chromium (bview)", found: true, detail: "${found} (${ver})" }
+            return DoctorDepCheck { name: "chrome/chromium (bview)", found: true, detail: found }
         }
     }
     let mac_paths: Vec<str> = [
@@ -255,20 +209,15 @@ priv fn probe_chrome() -> DoctorDepCheck needs { std.sys.Env, std.sys.Fs, std.sy
     for mp in mac_paths {
         let ex: Result<bool, std.sys.IoError> = try { std.sys.Fs.exists(mp)? }
         if ex is .Ok(true) {
-            let (_ok, ver) = probe_command(mp, ["--version"])
-            return DoctorDepCheck { name: "chrome/chromium (bview)", found: true, detail: "${mp} (${ver})" }
+            return DoctorDepCheck { name: "chrome/chromium (bview)", found: true, detail: mp.clone() }
         }
     }
     DoctorDepCheck { name: "chrome/chromium (bview)", found: false, detail: "not found (optional; needed for bview)" }
 }
 
-priv fn probe_dep_binary(label: str, bin: str, arg: str) -> DoctorDepCheck needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+priv fn probe_dep_binary(label: str, bin: str) -> DoctorDepCheck needs { std.sys.Env, std.sys.Fs } {
     match std.sys.which(bin, .BinaryOnly) {
-        .Some(found) => {
-            let (ok, detail) = probe_command(found, [arg.clone()])
-            let msg = if ok { "${found} (${detail})" } else { "${found} (${detail})" }
-            DoctorDepCheck { name: label.clone(), found: true, detail: msg }
-        },
+        .Some(found) => DoctorDepCheck { name: label.clone(), found: true, detail: found },
         .None => DoctorDepCheck { name: label.clone(), found: false, detail: "not found on PATH" },
     }
 }
@@ -294,6 +243,15 @@ pub fn run_doctor(
 ) -> DoctorReport needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { CliError } {
     let manifest = read_bundle_manifest(self_path)?
     let bundled = manifest is .Some(_)
+    let tmp = try { std.r#test.TempDir.with_prefix("bloodtools-doctor-")? } catch {
+        e => fail CliError.IoFailed { detail: "doctor scratch: ${e.kind.message()}" },
+    }
+    defer { let _ = try std.r#test.TempDir.close(move tmp) }
+    let root = tmp.path()
+    try { doctor_fixture(root)? } catch {
+        e => fail CliError.IoFailed { detail: "doctor fixture: ${e.kind.message()}" },
+    }
+    let programs: Vec<str> = []
     let install_dir = if !argv0_dir.is_empty() {
         argv0_dir.clone()
     } else {
@@ -321,12 +279,17 @@ pub fn run_doctor(
                 detail: "not installed",
                 ok: false,
             })
+            programs.push("")
             continue
         }
         let exec_path = if info.origin == .Embedded {
             match manifest {
                 .Some(m) => match find_bundle_entry(m, t.name) {
-                    .Some(e) => ensure_cached_entry(self_path, e)?,
+                    .Some(e) => {
+                        let dest = std.path.join(root, e.name)
+                        extract_bundle_entry(self_path, e, dest)?
+                        dest
+                    },
                     .None => info.path.clone(),
                 },
                 .None => info.path.clone(),
@@ -334,21 +297,21 @@ pub fn run_doctor(
         } else {
             info.path.clone()
         }
-        let (ok, det) = probe_tool(t.name, exec_path)
-        if ok {
-            healthy = healthy + 1u64
+        // Preserve the invoked basename even for symlinks. Resolve relative paths before chdir.
+        let program = if exec_path.starts_with("/") { exec_path.clone() } else {
+            std.path.join(std.sys.Fs.resolve(".") ?? ".", exec_path)
         }
+        programs.push(move program)
         tool_checks.push(DoctorToolCheck {
-            name: t.name.clone(),
-            status: origin_label(info.origin),
-            detail: det,
-            ok,
+            name: t.name.clone(), status: origin_label(info.origin), detail: "", ok: false, optional: t.optional,
         })
     }
+    doctor_probes(mut tool_checks, programs, root)?
+    for check in tool_checks { if check.ok { healthy += 1 } }
     let deps: Vec<DoctorDepCheck> = []
-    deps.push(probe_dep_binary("blood toolchain", "blood", "--version"))
+    deps.push(probe_dep_binary("blood toolchain", "blood"))
     deps.push(probe_chrome())
-    deps.push(probe_dep_binary("docker (btest)", "docker", "--version"))
+    deps.push(probe_dep_binary("docker (btest)", "docker"))
     DoctorReport {
         install_dir,
         path_dir,
@@ -376,7 +339,7 @@ pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
             let tc = rep.tools[i]
             out.push_str("{\"name\":\"${json_escape(tc.name)}\",\"status\":\"${json_escape(tc.status)}\",\"ok\":")
             out.push_str(if tc.ok { "true" } else { "false" })
-            out.push_str(",\"detail\":\"${json_escape(tc.detail)}\"}")
+            out.push_str(",\"detail\":${std.json.encode(tc.detail)},\"smoke\":${std.json.encode(tc.smoke)},\"optional\":${tc.optional}}")
             i = i + 1u64
         }
         out.push_str("],\"deps\":[")
@@ -409,7 +372,9 @@ pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
     out.push_str("\nTools (${rep.healthy_tools}/${rep.total_tools} healthy):\n")
     for tc in rep.tools {
         let badge = if tc.ok { "PASS" } else { "FAIL" }
-        out.push_str("  [${badge}] ${pad_right(tc.name, 12u64)} (${pad_right(tc.status, 9u64)}) ${tc.detail}\n")
+        let note = if tc.optional { " (optional)" } else { "" }
+        let smoke = if tc.ok { " · smoke passed" } else { "" }
+        out.push_str("  [${badge}] ${pad_right(tc.name, 12u64)} (${pad_right(tc.status, 9u64)}) ${tc.detail}$smoke$note\n")
     }
     out.push_str("\nEnvironment:\n")
     for dc in rep.deps {

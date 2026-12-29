@@ -146,11 +146,17 @@ test "pack_verify_unpack_and_tamper_detection" {
         assert(sym_info.origin == .Sibling)
         assert(sym_info.size > 0u64)
 
-        let doc = run_doctor(bundle_path, root)?
-        let doc_txt = format_doctor_report(doc, false)
-        assert(doc_txt.contains("bloodtools doctor"))
-        let doc_json = format_doctor_report(doc, true)
-        assert(doc_json.contains("\"bundled\":true"))
+        // Keep this synthetic bundle independent of any installed fleet.
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("PATH", root)
+            std.sys.Env.Test.set("XDG_CACHE_HOME", "$root/cache")
+            let doc = run_doctor(bundle_path, root)?
+            let doc_txt = format_doctor_report(doc, false)
+            assert(doc_txt.contains("bloodtools doctor"))
+            let doc_json = format_doctor_report(doc, true)
+            assert(doc_json.contains("\"bundled\":true"))
+            assert !std.sys.Fs.exists("$root/cache")?
+        }
 
         // Verify doctor detects symlinked `bloodtools` on PATH even when install_dir itself is not on PATH
         let real_cli_dir = std.path.join(root, "real_cli")
@@ -355,19 +361,88 @@ test "doctor probes bguard version and reports pin mismatch" {
         let tmp = std.r#test.TempDir.with_prefix("doctor-")?
         defer std.r#test.TempDir.close(move tmp)?
         let guard = tmp.join("bguard")?
-        write_fake_tool(guard, "#!/bin/sh\nif [ \"$$1\" = --version ]; then echo bguard 3.1.0; else echo usage; fi\n")?
-        let (ok, detail) = probe_tool("bguard", guard)
-        assert ok && detail == "bguard 3.1.0"
-        let query = tmp.join("bjq")?
-        write_fake_tool(query, "#!/bin/sh\necho bjq-1.0.0\n")?
-        let (query_ok, _) = probe_tool("bjq", query)
-        assert query_ok
+        write_fake_tool(guard, "#!/bin/sh\nif [ \"$$1\" = --version ]; then echo bguard 3.1.0; else echo '{\"action\":\"allow\"}'; fi\n")?
+        let hub = tmp.join("bloodtools")?
+        write_fake_tool(hub, "#!/bin/sh\nexit 0\n")?
+        write_fake_tool(tmp.join("bjq")?, "#!/bin/sh\nif [ \"$$1\" = --version ]; then echo bjq-1.0.0; else echo 1; fi\n")?
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("PATH", tmp.path())
+            let rep = run_doctor(hub, tmp.path())?
+            assert rep.healthy_tools == 2 && rep.tools[13].detail == "bguard 3.1.0"
+        }
         let path = tmp.join("pin.json")?
         std.sys.write_text(path, "{\"version\":\"v0.5.5\"}")?
         let warning = doctor_pin_warning(path)?
         assert warning.contains("v0.5.5") && warning.contains("bloodtools sync --pin $path")
         std.sys.write_text(path, "{\"version\":\"v$VERSION\"}")?
         assert doctor_pin_warning(path)?.is_empty()
+    }
+}
+
+test "doctor passes a real suite install without optional companions" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doctor-real-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let hub = tmp.join("bloodtools")?
+        write_fake_tool(hub, "#!/bin/sh\nexit 0\n")?
+        // Stage exactly the release roster. A source-only checkout may lack the binaries.
+        let installed = true
+        for t in suite_tools() {
+            let info = resolve_tool_info(t.name, hub, tmp.path(), .None)
+            if info.origin == .Missing { installed = false; break }
+            std.sys.Fs.symlink(std.sys.Fs.resolve(info.path)?, tmp.join(t.name)?)?
+        }
+        if installed {
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("PATH", tmp.path())
+                let rep = run_doctor(hub, tmp.path())?
+                for t in rep.tools {
+                    if !t.ok { std.sys.Stdio.eprintln("${t.name} ${t.detail}") }
+                    assert t.ok && t.smoke == "passed"
+                }
+                assert rep.healthy_tools == 19 && rep.total_tools == 19
+            }
+        }
+    }
+}
+
+test "doctor checks actual results after a valid banner, isolates probes and reports failures" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("doctor-install-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let hub = tmp.join("bloodtools")?
+        let bin = tmp.join("bin")?
+        std.sys.Fs.make_dir_all(bin)?
+        write_fake_tool(hub, "#!/bin/sh\nexit 0\n")?
+        let query = std.path.join(bin, "bjq")
+        let script = "#!/bin/sh\n[ \"$$PWD\" -ef \"$$HOME\" ] && [ \"$$TMPDIR\" = \"$$HOME\" ] && [ \"$$BLOODTOOLS_TELEMETRY\" = 0 ] || exit 77\nif [ \"$$1\" = --version ]; then echo bjq-1.0.0; exit 0; fi\n[ \"$$*\" = '-r .a data.json' ] && [ -f data.json ] || exit 78\n"
+        for (body, reason) in [("echo 1", ""), ("echo misleading; echo broken >&2; exit 23", "exit 23: broken"),
+                               ("kill -TERM $$$$", "signal 15"), ("echo 2", "exit 0 with unexpected output")] {
+            write_fake_tool(query, "$script$body\n")?
+            provide { std.sys.Env.Test } {
+                std.sys.Env.Test.set("PATH", bin)
+                std.sys.Env.Test.set("TMPDIR", tmp.path())
+                let rep = run_doctor(hub, tmp.path())?
+                assert rep.total_tools == 19 && rep.tools.len() == 19
+                let t = rep.tools[18]
+                assert t.name == "bjq" && t.ok == reason.is_empty() && !t.optional
+                assert t.smoke == if t.ok { "passed" } else { "failed" }
+                assert t.detail.contains(reason) && !t.detail.contains("misleading")
+                let json = format_doctor_report(rep, true)
+                assert json.contains("\"smoke\":\"${t.smoke}\"") && !json.contains("bpython")
+                provide { std.sys.Stdio.Capture } {
+                    assert run_cli(hub, ["doctor", "--json"], hub) == if t.ok { 0u8 } else { 1u8 }
+                }
+                assert std.sys.Fs.list(tmp.path())?.len() == 2
+            }
+        }
+        // Optional PATH companion is probed even if the hub has no sibling bpython.
+        write_fake_tool(std.path.join(bin, "bpython"), "#!/bin/sh\necho Python 3.12\n")?
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("PATH", bin)
+            let rep = run_doctor(hub, tmp.path())?
+            assert rep.total_tools == 20 && rep.tools[19].optional && rep.tools[19].ok
+        }
     }
 }
 

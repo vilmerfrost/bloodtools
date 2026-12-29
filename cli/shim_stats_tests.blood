@@ -5,6 +5,41 @@ priv fn log_row(tool: str, cmd: str, project: str, ts: i64, us: u64) -> str {
     "${std.json.encode(e)}\n"
 }
 
+test "stats shows optional bpython beside the entire fleet and preserves rotation and filters" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("stats-fleet-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let path = tmp.join("telemetry.jsonl")?
+        let rows = ""
+        for name in fleet_names() { rows.push(log_row(name, "run", "demo", 100, 1000)) }
+        let backup = log_row("bpython", "-m", "other", 99, 500)
+        rows.push(log_row("bpython", "-c", "demo", 101, 2000))
+        std.sys.write_text(path, rows)?
+        std.sys.write_text("$path.1", backup)?
+        let args: Vec<str> = ["stats", "--file", path.clone(), "--days", "0"]
+        provide { std.sys.Stdio.Capture } {
+            assert run_stats_cmd(args) == 0
+            let text = std.sys.Stdio.Capture.stdout_text()?
+            assert text.contains("\nbpython       3 ") && text.contains("\nbloodtools    1 ")
+        }
+        args.push("--json")
+        provide { std.sys.Stdio.Capture } {
+            assert run_stats_cmd(args) == 0
+            let report = std.json.decode<StatsReport>(std.sys.Stdio.Capture.stdout_text()?)?
+            assert report.by_tool.len() == 21 && report.total_calls == 23 && report.malformed_lines == 0
+            let vm = [row.calls for row in report.by_tool if row.name == "bpython"]
+            assert vm == [3u64] && report.shims.is_empty()
+        }
+        for word in ["--tool", "bpython", "--project", "demo"] { args.push(word.clone()) }
+        provide { std.sys.Stdio.Capture } {
+            assert run_stats_cmd(args) == 0
+            let report = std.json.decode<StatsReport>(std.sys.Stdio.Capture.stdout_text()?)?
+            assert report.by_tool.len() == 1 && report.by_tool[0].name == "bpython" && report.total_calls == 2
+        }
+        assert std.sys.Fs.read_text(path)? == rows && std.sys.Fs.read_text("$path.1")? == backup
+    }
+}
+
 test "shim labels are constant" {
     assert [fallback_label(t) for t in SHIM_TOOLS] == ["git-fallback", "pytest-fallback", "rg-fallback", "jq-fallback", "grep-fallback", "python3-fallback"]
     assert [blood_tool(t) for t in SHIM_TOOLS] == ["bgit", "btest", "bcode", "bjq", "bcode", "btest"]
