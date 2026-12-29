@@ -26,12 +26,12 @@ test "git retries only unanswered calls and never an add refusal" {
 }
 
 test "git status and diff translation plans" {
-    for line in ["status", "status --porcelain", "status --porcelain=v1 -b", "status -sb -uall", "status --short --no-renames",
-        "diff --name-only", "diff --staged --name-only HEAD~2 HEAD", "diff --name-only main..topic"] {
+    for line in ["status", "-C dir status", "status --porcelain", "status --porcelain=v1 -b", "status -sb -uall", "status --short --no-renames",
+        "diff --name-only", "diff --staged --name-only HEAD", "diff --name-only main..topic"] {
         assert git_plan(line.split(" ")).is_some()
     }
-    for line in ["", "status -b", "status -uno", "status --ignored", "status --porcelain=v2", "status -z", "status --renames", "status -s -- a", "-C dir status",
-        "log", "log -n 2", "log --oneline", "log --format=%H", "log --graph", "log -S x", "diff", "diff --cached", "diff --stat", "diff --name-only a b c",
+    for line in ["", "status -b", "status -uno", "status --ignored", "status --porcelain=v2", "status -z", "status --renames", "status -s -- a", "-C dir -C d status",
+        "log", "log -n 2", "log --oneline", "log --format=%H", "log --graph", "log -S x", "diff", "diff --cached", "diff --stat --patch", "diff --name-only a b c",
         "diff --name-only a...b", "diff --name-only -- a", "rev-parse HEAD", "commit -m x", "push", "pull", "fetch", "rebase", "merge", "checkout", "worktree", "stash", "config", "add"] {
         assert git_plan(line.split(" ")).is_none()
     }
@@ -139,3 +139,56 @@ test "shims enable, status and disable touch only their own links" {
 }
 
 test "shell quoting of the PATH line" { assert path_line("/a b$$c\"") == "export PATH=\"/a b\\$$c\\\":$$PATH\"" }
+
+test "git global options stop at the verb and keep the target directory" {
+    assert git_native(["--no-optional-locks", "-C", "repo", "rev-parse", "HEAD"])
+    assert git_native(["-C", "repo", "--no-optional-locks", "add", "--", "--no-optional-locks"])
+    assert git_plan(["-C", "repo", "--no-optional-locks", "diff", "--name-only"]) is .Some(p) && p.argv == ["-C", "repo", "changed-files"]
+    assert git_plan(["--no-optional-locks", "status", "-sb"]) is .Some(q) && q.branch
+    for line in ["merge-base a b", "branch --show-current", "diff --cached --stat HEAD", "diff --stat a..b"] {
+        assert git_plan(line.split(" ")).is_some()
+    }
+    for line in ["merge-base a b c", "merge-base --all a b", "merge-base --fork-point a", "merge-base --is-ancestor b",
+        "branch --show-current -a", "diff --stat --name-only", "diff --stat --cached a..b", "diff --staged --name-only HEAD~2 HEAD", "-C x -C y status", "--no-optional-locks --no-optional-locks status"] {
+        assert git_plan(line.split(" ")).is_none()
+    }
+}
+
+test "gitdir includes follow only readable matching settings and bound cycles" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("git-includes-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = std.sys.Fs.resolve(tmp.path())?
+        let conf = "$root/global"
+        let gitdir = "$root/Repo/.git"
+        std.sys.Fs.make_dir_all(gitdir)?
+        std.sys.write_text(conf, "[includeIf \"gitdir/i:/other/path/\"]\npath = missing\n")?
+        assert git_settings_plain(conf, gitdir, 0)
+        std.sys.write_text(conf, "[includeIf \"gitdir/i:$root/repo/\"]\npath = \"profile\"\n")?
+        assert !git_settings_plain(conf, gitdir, 0)
+        std.sys.write_text("$root/profile", "[user]\nname = Example\n")?
+        assert git_settings_plain(conf, gitdir, 0)
+        for setting in ["[diff]", "[status]", "[core]\nquotePath = false", "[include]\npath = global"] {
+            std.sys.write_text("$root/profile", setting)?
+            assert !git_settings_plain(conf, gitdir, 0)
+        }
+        std.sys.write_text(conf, "[includeIf \"onbranch:main\"]\npath = missing\n")?
+        assert !git_settings_plain(conf, gitdir, 0)
+        assert git_matches("gitdir:**/R?po/", root, gitdir) == .Some(true)
+        assert git_matches("gitdir:$root/repo/", root, gitdir) == .Some(false)
+    }
+}
+
+test "grep literal plans and Python runner boundaries" {
+    assert grep_plan(["-niHF", "a.b", "f"]) is .Some(p) && p.search.ignore_case && p.search.fixed && p.search.numbers && p.prefix == "H"
+    for line in ["-P a f", "-q a f", "-e a f", "-x a f", "-v a f", "-o a f", "-E a f", "-w a f", "-A2 a f", "x", "a -", "a.b f", "x f g"] {
+        assert grep_plan(line.split(" ")).is_none()
+    }
+    assert unittest_args(["-v", "-f", "-k", "42", "test_ok", "tests/test_more.py"]) is .Some(a) &&
+        a == ["run", "--no-cache", "-v", "-x", "-k", "42", "test_ok", "tests/test_more.py"]
+    for line in ["discover", "-v", "-c test_ok", "-b test_ok", "-k", "-k *Ok test_a", "tests/other.py", "test_a.Class", "a/b", "--unknown test"] {
+        assert unittest_args(line.split(" ")).is_none()
+    }
+    assert python_reason(["-m", "venv"]) == "module" && python_reason(["-c", "private"]) == "inline"
+    assert python_reason(["private.py"]) == "script" && python_reason([]) == "other"
+}

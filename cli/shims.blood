@@ -1,40 +1,46 @@
 namespace bloodtools
 
-// PATH-first shims. `git`, `pytest`, `rg` and `jq` in the shim directory are symlinks to this binary.
+// PATH-first shims. `git`, `pytest`, `rg`, `jq`, `grep` and `python3` in the shim directory are symlinks to this binary.
 // A call goes to a Blood tool only when its answer is the one the real tool gives. Every other
 // call becomes the real tool through execve, so streams, signals and the exit status stay its own.
 
-priv const SHIM_TOOLS: [str; 4] = ["git", "pytest", "rg", "jq"]
+priv const SHIM_TOOLS: [str; 6] = ["git", "pytest", "rg", "jq", "grep", "python3"]
 priv const DEPTH_VAR: str = "BLOODTOOLS_SHIM_DEPTH"
 // From this depth on a shim never starts a Blood tool.
 priv const DIRECT_DEPTH: u64 = 2
 // A wrapper that calls its own name through PATH ends here.
 priv const MAX_DEPTH: u64 = 8
 
-priv const SHIMS_HELP: str = r#"Use this to make git, pytest, rg and jq try Blood tools first.
-  bloodtools shims enable [--dir DIR] [--bin-dir BIN_DIR] [--tools git,pytest,rg,jq] [--json]
+priv const SHIMS_HELP: str = r#"Use this to make git, pytest, rg, jq, grep and python3 try Blood tools first.
+  bloodtools shims enable [--dir DIR] [--bin-dir BIN_DIR] [--tools git,pytest,rg,jq,grep,python3] [--json]
   bloodtools shims disable [--dir DIR] [--json]
   bloodtools shims status [--dir DIR] [--json]
 
 enable links the names in DIR to bloodtools and prints the PATH line. It edits no shell file.
 disable removes only those links. status shows which binary each name reaches.
-bloodtools stats shows how many calls Blood answered and how many ran the real tool.
+bloodtools stats shows how many calls Blood answered and the top three fallback reasons per tool.
   --dir DIR          shim directory (default ~/.local/share/bloodtools/shims)
   --bin-dir BIN_DIR  directory of the bloodtools binary to link (default: this binary)
-  --tools CSV        names to link (default git,pytest,rg,jq)
+  --tools CSV        names to link (default git,pytest,rg,jq,grep,python3)
 
 Blood answers only what it can answer exactly like the real tool. The rest runs the real tool:
   git     bgit 2.5.2: init, rev-parse and noninteractive add (also with -C DIR).
           Git handles fresh init when it may print default branch advice.
           A refused add stays refused, even with -f. Git handles overrides and interactive staging.
-          Also status (plain, --short, --porcelain) and diff --name-only at the top of a repository.
+          One -C DIR and --no-optional-locks work in either order. At a checkout root, try
+          status, diff --name-only, simple diff --stat, merge-base A B and branch --show-current.
+          Git handles log --oneline, complex stats and settings that affect output.
   pytest  btest: -k EXPR, -x or --exitfirst with btest 1.5.2+, unless settings such as addopts apply
   rg      bcode: a literal pattern in one named file
+  grep    bcode: one named text file with -niFlHhc. BLOODTOOLS_SHIM_GREP_DIRS=1 allows
+          -r or -R for a directory with one regular leaf. grep confirms misses.
+  python3 btest: noninteractive -m pytest or -m unittest with compatible arguments.
+          Scripts, -c and other modules use the original interpreter in PATH order.
   jq      bjq: JSON and JSONL queries, including -rcsneS, --tab, --arg, --argjson and -f
           bjq ships with the suite. Terminal output and unsupported options go to jq.
 
 Off:  BLOODTOOLS_SHIMS_OFF=1 (all), BGIT_OFF=1, BTEST_OFF=1, BCODE_OFF=1, BJQ_OFF=1,
-      BLOODTOOLS_SHIM_GIT=0, BLOODTOOLS_SHIM_JQ=0
+      BLOODTOOLS_SHIM_GIT=0, BLOODTOOLS_SHIM_JQ=0, BLOODTOOLS_SHIM_GREP=0, BLOODTOOLS_SHIM_PYTHON=0
 More: BLOODTOOLS_SHIM_GIT_COMMIT=1 sends git commit to bgit, which runs NO Git hooks.
       BLOODTOOLS_SHIM_RG_DIRS=1 sends rg directory searches to bcode, which skips binary files,
       files over 2 MiB, hard links and files that look like secrets.
@@ -79,14 +85,14 @@ priv fn is_shim_dir(dir: str, self_path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The real binary behind a shim. Shim directories and everything that leads back here are left out,
-/// so the answer can never be a shim. A nested call prefers /usr/bin.
+/// so the answer can never be a shim. Nested Python calls keep PATH order and the virtualenv symlink.
 priv fn find_real(tool: str, self_path: str, depth: u64) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
     let dirs = std.path.split_paths(std.sys.Env.var("PATH") ?? "")
-    let order: Vec<str> = if depth >= DIRECT_DEPTH { ["/usr/bin"] } else { [] }
+    let order: Vec<str> = if depth >= DIRECT_DEPTH && tool != "python3" { ["/usr/bin"] } else { [] }
     for d in dirs { order.push(d.clone()) }
     order.push("/usr/bin")
     for d in order {
-        if d.is_empty() || is_shim_dir(d, self_path) { continue }
+        if d.is_empty() || tool != "python3" && is_shim_dir(d, self_path) { continue }
         let path = std.path.join(d, tool)
         if is_executable_file(path) is .Some(_) && !reaches_hub(path, self_path) { return .Some(path) }
     }
@@ -158,12 +164,12 @@ priv fn passthrough(call: ShimCall, span: btelemetry.Span) -> u8
     for i in 0..call.raw.len() {
         if call.raw[i].view_of() != std.bytes.of_str(call.args[i]).view_of() {
             let code = run_inherit(path, [], call.raw, next_env(call))
-            btelemetry.finish(span, code)
+            finish_fallback(span, code)
             return code
         }
     }
     // After execve nothing of this process is left to record, so this row holds the time of the shim and exit 0.
-    btelemetry.finish(span, 0)
+    finish_fallback(span, 0)
     become(path, call.args, next_env(call))
 }
 
@@ -218,6 +224,7 @@ priv fn pytest_settings_plain(args: Vec<str>) -> bool needs { std.sys.Fs, std.sy
     for start in starts {
         let dir = start.clone()
         while dir.starts_with("/") && seen.insert(dir.clone()) {
+            if !is_missing(std.path.join(dir, "conftest.py")) { return false }
             for name in PYTEST_FILES {
                 let path = std.path.join(dir, name)
                 if is_missing(path) { continue }
@@ -245,6 +252,8 @@ priv fn route_pytest(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, 
 priv fn shim_off(name: str) -> bool needs { std.sys.Env } {
     match name {
         "git" => is_on("BGIT_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_GIT") == .Some("0"),
+        "grep" => is_on("BCODE_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_GREP") == .Some("0"),
+        "python3" => is_on("BTEST_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_PYTHON") == .Some("0"),
         "pytest" => is_on("BTEST_OFF"),
         "jq" => is_on("BJQ_OFF") || std.sys.Env.var("BLOODTOOLS_SHIM_JQ") == .Some("0"),
         _ => is_on("BCODE_OFF"),
@@ -254,7 +263,7 @@ priv fn shim_off(name: str) -> bool needs { std.sys.Env } {
 pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path: str) -> u8
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, ShimSys, btelemetry.TelemetrySys }
 {
-    let span = btelemetry.begin("bshim", fallback_label(tool))
+    let span = btelemetry.begin("bshim", "")
     // An unreadable depth counts as nested.
     let depth = match std.sys.Env.var_non_empty(DEPTH_VAR) { .Some(v) => std.num.parse_u64(v) ?? DIRECT_DEPTH, .None => 0 }
     if depth >= MAX_DEPTH {
@@ -263,10 +272,23 @@ pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path:
     }
     let call = ShimCall { tool: tool.clone(), args: args.clone(), raw: raw.clone(), self_path: self_path.clone(), depth }
 
-    if depth < DIRECT_DEPTH && !is_on("BLOODTOOLS_SHIMS_OFF") && !shim_off(tool) {
-        let answer = match tool { "git" => route_git(call), "pytest" => route_pytest(call), "jq" => route_jq(call), _ => route_rg(call) }
-        if answer is .Some(code) { return code }
+    let jq_attempted = false
+    let exact = for i in 0..raw.len() { if raw[i].view_of() != std.bytes.of_str(args[i]).view_of() { break false } } else { true }
+    if exact && depth < DIRECT_DEPTH && !is_on("BLOODTOOLS_SHIMS_OFF") && !shim_off(tool) {
+        let answer = match tool {
+            "git" => route_git(call), "pytest" => route_pytest(call), "jq" => route_jq(call, mut jq_attempted),
+            "grep" => route_grep(call), "python3" => route_python(call), _ => route_rg(call),
+        }
+        if answer is .Some(code) {
+            if tool == "grep" || tool == "python3" {
+                span.tool = blood_tool(tool)
+                span.cmd = if tool == "grep" { "grep" } else { "python3" }
+                btelemetry.finish(span, code)
+            }
+            return code
+        }
     }
+    span.cmd = if jq_attempted { "jq-fallback:retry" } else { fallback_reason(tool, args) }
     passthrough(call, span)
 }
 
@@ -291,7 +313,7 @@ priv fn shims_options(args: Vec<str>) -> ShimsOptions needs { std.sys.Env } fail
         if flag == "--bin-dir" { opts.bin_dir = move value; continue }
         opts.tools = []
         for name in value.split(",") {
-            if !is_shim_name(name) { fail CliError.InvalidArgs { detail: "unknown tool '$name' for --tools. Use git, pytest, rg or jq" } }
+            if !is_shim_name(name) { fail CliError.InvalidArgs { detail: "unknown tool '$name' for --tools. Use git, pytest, rg, jq, grep or python3" } }
             if !opts.tools.contains(name) { opts.tools.push(name.clone()) }
         }
     }

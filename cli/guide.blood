@@ -39,7 +39,7 @@ priv fn render_guide(json: bool) -> str {
             Tip { instead_of: "jq", command: "bjq .name package.json" },
             Tip { instead_of: "python3 (optional)", command: "bpython -c 'print(42)'" },
         ],
-        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for local usage and bloodtools shims enable for git, pytest, rg and jq.",
+        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for top fallbacks and bloodtools shims enable for git, pytest, rg, jq, grep and python3 test runners.",
     }
     if json { return "${std.json.encode(card)}\n" }
     let out = ""

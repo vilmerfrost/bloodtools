@@ -1,0 +1,81 @@
+namespace bloodtools
+
+priv fn python_reason(args: Vec<str>) -> str {
+    if args.is_empty() { return "other" }
+    if args[0].starts_with("-c") { return "inline" }
+    if args[0].starts_with("-m") { return "module" }
+    if !args[0].starts_with("-") { return "script" }
+    "other"
+}
+
+priv fn module_ident(s: str) -> bool {
+    if s.is_empty() || !std.text.is_ascii_alpha(s.byte(0)) && s.byte(0) != '_' { return false }
+    for i in 1..s.len() { if !std.text.is_ascii_alnum(s.byte(i)) && s.byte(i) != '_' { return false } }
+    true
+}
+
+priv fn unittest_args(args: Vec<str>) -> Option<Vec<str>> {
+    let out: Vec<str> = ["run", "--no-cache"]
+    let i = 0u64
+    let modules = false
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        match a {
+            "-f" | "--failfast" => out.push("-x"),
+            "-v" => out.push("-v"),
+            "-k" => {
+                // unittest uses a case-sensitive substring (or a glob). btest folds case
+                // and parses boolean expressions. Only uncased literal words are shared.
+                if i == args.len() || args[i].is_empty() || out.contains("-k") { return .None }
+                for j in 0..args[i].len() {
+                    let c = args[i].byte(j)
+                    if c != '_' && (c < '0' || c > '9') { return .None }
+                }
+                out.push("-k")
+                out.push(args[i].clone())
+                i += 1
+            },
+            _ => {
+                if a == "discover" { return .None }
+                if !module_ident(a) && !(a.starts_with("tests/test_") && a.ends_with(".py") && module_ident(a[6..a.len() - 3])) { return .None }
+                modules = true
+                out.push(a.clone())
+            },
+        }
+    }
+    if modules { .Some(move out) } else { .None }
+}
+
+priv fn route_python(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    if call.args.len() < 2 || call.args[0] != "-m" || (call.args[1] != "pytest" && call.args[1] != "unittest") { return .None }
+    if std.sys.Stdio.is_tty(1) || std.sys.Stdio.is_tty(2) || std.sys.Env.var_non_empty("PYTHONPATH").is_some() { return .None }
+    let module = call.args[1]
+    if !is_missing(module) || !is_missing("$module.py") { return .None }
+    let args = call.args.slice(2, call.args.len())
+    let argv = if module == "pytest" {
+        // Direct pytest also accepts suite-specific switches. Never reinterpret
+        // those as valid flags of Python's pytest module.
+        for word in args {
+            if !word.starts_with("-") { continue }
+            match word {
+                "-q" | "--quiet" | "-v" | "--verbose" | "-x" | "--exitfirst" | "-k" => (),
+                _ => return .None,
+            }
+        }
+        if !btest_knows(args) || !pytest_settings_plain(args) { return .None }
+        let words: Vec<str> = ["pytest"]
+        for a in args { words.push(a.clone()) }
+        move words
+    } else { unittest_args(args)? }
+    let python = find_real("python3", call.self_path, call.depth)?
+    let runner = find_blood("btest", call.self_path)?
+    argv.push("--python")
+    argv.push(python)
+    let env = std.sys.EnvMap.set(next_env(call), "PATH", path_without_shims(call.self_path)) ?? return .None
+    // Record the result as btest/python3, so it cannot also count as a pytest hit.
+    env = std.sys.EnvMap.set(move env, "BLOODTOOLS_TELEMETRY", "0") ?? return .None
+    let probe = call.clone()
+    probe.raw = []
+    probe_shim(probe, runner, argv, env, false)
+}

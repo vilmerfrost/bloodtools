@@ -48,7 +48,7 @@ priv fn probe_shim(call: ShimCall, path: str, lead: Vec<str>, env: std.sys.EnvMa
     }
     let cmd = shim_command(path, lead, call.raw, env)
     let opts = std.sys.SpawnOptions {
-        stdin: if stdin || call.tool == "pytest" { .Inherit } else { .Null }, stdout: .File { path: out.clone() }, stderr: .File { path: err.clone() },
+        stdin: if stdin || call.tool == "pytest" || call.tool == "python3" { .Inherit } else { .Null }, stdout: .File { path: out.clone() }, stderr: .File { path: err.clone() },
         own_group: false, reset_sigpipe: false,
     }
     let done = try std.sys.run_raw_inherit(cmd, opts)

@@ -6,8 +6,8 @@ priv fn log_row(tool: str, cmd: str, project: str, ts: i64, us: u64) -> str {
 }
 
 test "shim labels are constant" {
-    assert [fallback_label(t) for t in SHIM_TOOLS] == ["git-fallback", "pytest-fallback", "rg-fallback", "jq-fallback"]
-    assert [blood_tool(t) for t in SHIM_TOOLS] == ["bgit", "btest", "bcode", "bjq"]
+    assert [fallback_label(t) for t in SHIM_TOOLS] == ["git-fallback", "pytest-fallback", "rg-fallback", "jq-fallback", "grep-fallback", "python3-fallback"]
+    assert [blood_tool(t) for t in SHIM_TOOLS] == ["bgit", "btest", "bcode", "bjq", "bcode", "btest"]
 }
 
 test "stats compares Blood calls with fallbacks, and only when a shim passed a call on" {
@@ -40,7 +40,7 @@ test "stats compares Blood calls with fallbacks, and only when a shim passed a c
         provide { std.sys.Stdio.Capture } {
             assert run_stats_cmd(all) == 0
             let text = std.sys.Stdio.Capture.stdout_text()?
-            assert text.ends_with("\n\nShims: git 12 Blood / 3 fallback (80%) · pytest 8 Blood / 1 fallback (89%) · rg 5 Blood / 2 fallback (71%)\n")
+            assert text.contains("\n\nShims: git 12 Blood / 3 fallback (80%) · pytest 8 Blood / 1 fallback (89%) · rg 5 Blood / 2 fallback (71%)\n")
         }
         provide { std.sys.Stdio.Capture } {
             assert run_stats_cmd(as_json) == 0
@@ -86,7 +86,7 @@ test "a rejected Blood answer is a fallback and not a hit" {
         // One fallback takes back one call, and never a later one.
         let hit = log_row("bgit", "status", "demo", 101, 4000)
         std.sys.write_text(path, "$hit$hit$fell$hit")?
-        assert shim_rates_text(shim_rates(path, 0, "", 1000)) == "Shims: git 2 Blood / 1 fallback (67%)\n"
+        assert shim_rates_text(shim_rates(path, 0, "", 1000)).starts_with("Shims: git 2 Blood / 1 fallback (67%)\n")
         for (verb, code, retry) in [("init", 0u8, false), ("init", 3, true), ("init", 4, true), ("rev-parse", 1, false),
             ("rev-parse", 128, false), ("rev-parse", 2, true), ("add", 0, false), ("add", 3, false), ("add", 4, true)] {
             let event = log_row("bgit", verb, "demo", 101, 4000).replace("\"exit\":0", "\"exit\":$code")
@@ -98,12 +98,35 @@ test "a rejected Blood answer is a fallback and not a hit" {
         let retry = query.replace("\"exit\":0", "\"exit\":3")
         let fallback = log_row("bshim", "jq-fallback", "demo", 100, 1200)
         std.sys.write_text(path, "$query$fallback$retry$fallback")?
-        assert shim_rates_text(shim_rates(path, 0, "", 1000)) == "Shims: jq 1 Blood / 2 fallback (33%)\n"
+        assert shim_rates_text(shim_rates(path, 0, "", 1000)).starts_with("Shims: jq 1 Blood / 2 fallback (33%)\n")
         // Exit 78 from btest after a long start, and an rg search without a match.
         let long = log_row("btest", "pytest", "demo", 100, 7_000_000).replace("\"exit\":0", "\"exit\":78")
         std.sys.write_text(path, "$long${log_row("bshim", "pytest-fallback", "demo", 107, 7_100_000)}")?
-        assert shim_rates_text(shim_rates(path, 0, "", 1000)) == "Shims: pytest 0 Blood / 1 fallback (0%)\n"
+        assert shim_rates_text(shim_rates(path, 0, "", 1000)).starts_with("Shims: pytest 0 Blood / 1 fallback (0%)\n")
         std.sys.write_text(path, "${log_row("bcode", "search", "demo", 100, 900)}${log_row("bshim", "rg-fallback", "demo", 100, 1200)}")?
-        assert shim_rates_text(shim_rates(path, 0, "", 1000)) == "Shims: rg 0 Blood / 1 fallback (0%)\n"
+        assert shim_rates_text(shim_rates(path, 0, "", 1000)).starts_with("Shims: rg 0 Blood / 1 fallback (0%)\n")
+    }
+}
+
+test "stats counts old labels and only reports known reasons for each front end" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("labels-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let path = tmp.join("events")?
+        assert fallback_reason("git", ["-C", "PRIVATE", "log", "PRIVATE"]) == "git-fallback:log"
+        assert fallback_reason("git", ["commit", "-m", "PRIVATE"]) == "git-fallback:commit"
+        assert fallback_reason("git", ["PRIVATE"]) == "git-fallback:other"
+        let data = ""
+        for cmd in ["git-fallback", "git-fallback:commit", "git-fallback:log", "git-fallback:log", "git-fallback:PRIVATE", "python3-fallback:inline"] {
+            data.push(log_row("bshim", cmd, "demo", 100, 1))
+        }
+        data.push(log_row("btest", "python3", "demo", 100, 5))
+        data.push(log_row("bcode", "grep", "demo", 100, 5))
+        std.sys.write_text(path, data)?
+        let rates = shim_rates(path, 0, "", 1000)
+        assert rates.len() == 3 && rates[0].fallback_calls == 5 && rates[0].top_fallbacks.len() == 3
+        assert rates[0].top_fallbacks[0].reason == "log" && rates[0].top_fallbacks[0].calls == 2
+        assert rates[1].name == "grep" && rates[2].name == "python3" && rates[2].blood_calls == 1
+        assert !std.json.encode(rates).contains("PRIVATE") && shim_rates_text(rates).contains("log 2")
     }
 }

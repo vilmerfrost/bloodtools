@@ -1,0 +1,83 @@
+namespace bloodtools
+
+priv struct GrepPlan {
+    search: RgPlan = RgPlan {}, count: bool = false, recursive: bool = false, prefix: str = "",
+}
+
+// One explicit path. Keep pipes, multiple operands, mixed output modes and regexes with grep.
+priv fn grep_plan(args: Vec<str>) -> Option<GrepPlan> {
+    let p = GrepPlan {}
+    let i = 0u64
+    while i < args.len() && args[i].starts_with("-") {
+        let a = args[i]
+        if a.len() < 2 { return .None }
+        for j in 1..a.len() {
+            match a.byte(j) {
+                'n' => p.search.numbers = true,
+                'i' => p.search.ignore_case = true,
+                'F' => p.search.fixed = true,
+                'l' => p.search.list = true,
+                'c' => p.count = true,
+                'r' | 'R' => p.recursive = true,
+                'h' | 'H' => {
+                    if !p.prefix.is_empty() { return .None }
+                    p.prefix = a[j..j + 1].clone()
+                },
+                _ => return .None,
+            }
+        }
+        i += 1
+    }
+    if i + 2 != args.len() || args[i + 1].starts_with("-") || p.count && p.search.list { return .None }
+    let pattern = args[i]
+    if pattern.is_empty() || pattern.len() > 256 || pattern.contains("\n") || pattern.contains("\r") { return .None }
+    if !p.search.fixed && !is_literal(pattern) || p.search.ignore_case && !is_ascii(pattern) { return .None }
+    p.search.pattern = pattern.clone()
+    p.search.path = args[i + 1].clone()
+    .Some(move p)
+}
+
+// Directory order, skipped files and symlink traversal vary across grep implementations.
+// Only recurse when there is exactly one regular leaf and no other entries to skip.
+priv fn grep_leaf(path: str) -> Option<str> needs { std.sys.Fs } {
+    let leaf = path.clone()
+    for _ in 0..16 {
+        let st = std.sys.Fs.lstat(leaf) ?? return .None
+        if st.kind == .File { return .Some(leaf) }
+        if st.kind != .Dir { return .None }
+        let entries = std.sys.Fs.list(leaf) ?? return .None
+        if entries.len() != 1 { return .None }
+        leaf = std.path.join(leaf, entries[0].name)
+    }
+    .None
+}
+
+priv fn route_grep(call: ShimCall) -> Option<u8> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    if std.sys.Stdio.is_tty(1) || std.sys.Env.var_non_empty("GREP_OPTIONS").is_some() { return .None }
+    let p = grep_plan(call.args)?
+    let path = p.search.path.clone()
+    if p.recursive {
+        if !is_on("BLOODTOOLS_SHIM_GREP_DIRS") || path.ends_with("/") || (std.sys.Fs.lstat(path) ?? return .None).kind != .Dir { return .None }
+        path = grep_leaf(path)?
+    }
+    let data = plain_text(path)?
+    if p.search.ignore_case && !is_ascii(data) || !data.is_empty() && !data.ends_with("\n") { return .None }
+    let name = parse_argv0_basename(path)
+    if !is_literal(name.replace(".", "")) || name.contains("!") || name.starts_with("-") { return .None }
+    let parent = std.path.parent(path) ?? ""
+    let dir = if parent.is_empty() { "." } else { parent }
+    if (std.sys.Fs.list(dir) ?? return .None).len() > 4096 { return .None }
+    let bcode = find_blood("bcode", call.self_path)?
+    let found = search_hits(bcode, p.search, dir, name, true)?
+    // A skipped file looks like a miss. As with rg, ask the real program to confirm it.
+    for hit in found.matches { if hit.path != name { return .None } }
+    let show = p.prefix == "H" || p.recursive && p.prefix != "h"
+    let any = false
+    let rows = rg_text(data, found.matches, p.search, if show { path } else { "" }, mut any)?
+    if p.search.list { write_stdout("$path\n") }
+    else if p.count {
+        let prefix = if show { "$path:" } else { "" }
+        write_stdout("$prefix${found.matches.len()}\n")
+    } else { write_stdout(rows) }
+    .Some(0)
+}

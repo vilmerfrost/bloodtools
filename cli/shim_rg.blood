@@ -158,18 +158,35 @@ priv fn stdin_has_data() -> bool needs { std.sys.Fs } {
     true
 }
 
-priv fn rg_search(bcode: str, plan: RgPlan, repo: str, glob: str) -> Option<RgAnswer> needs { std.sys.Process } {
+// The grep shim attributes its finished search separately from rg.
+priv fn search_answer(bcode: str, argv: Vec<str>, grep: bool) -> Option<str> needs { std.sys.Process, std.sys.Env } {
+    if !grep { return blood_answer(bcode, argv) }
+    let cmd = std.sys.command(bcode)
+    cmd.args = argv.clone()
+    cmd.timeout_ns = 30_000_000_000
+    let env = ["$k=$v" for (k, v) in std.sys.Env.vars() if k != "BLOODTOOLS_TELEMETRY"]
+    env.push("BLOODTOOLS_TELEMETRY=0")
+    cmd.env = .Some(move env)
+    let out = std.sys.Process.run_status(cmd) ?? return .None
+    if out.status is .Code { code: 0 } && out.stderr.is_empty() { .Some(out.stdout.clone()) } else { .None }
+}
+
+priv fn rg_search(bcode: str, plan: RgPlan, repo: str, glob: str) -> Option<RgAnswer> needs { std.sys.Process, std.sys.Env } {
+    search_hits(bcode, plan, repo, glob, false)
+}
+
+priv fn search_hits(bcode: str, plan: RgPlan, repo: str, glob: str, grep: bool) -> Option<RgAnswer> needs { std.sys.Process, std.sys.Env } {
     // bcode 2.5.0 has no -i, but every version reads (?i) in an expression.
     let pattern = if plan.ignore_case { "(?i)${escaped(plan.pattern)}" } else { plan.pattern.clone() }
     let argv: Vec<str> = ["search", pattern, "--repo", repo.clone(), "--json", "--max-matches", "100000"]
     if plan.ignore_case { argv.push("--regex") }
     if !glob.is_empty() { argv.push("--glob"); argv.push(glob.clone()) }
-    let found = std.json.decode<RgAnswer>(blood_answer(bcode, argv)?) catch { std.json.Bad { .. } => return .None }
+    let found = std.json.decode<RgAnswer>(search_answer(bcode, argv, grep)?) catch { std.json.Bad { .. } => return .None }
     if found.truncated || found.total_is_partial || found.total != found.matches.len() || found.matches.is_empty() { return .None }
     .Some(move found)
 }
 
-priv fn rg_file(bcode: str, plan: RgPlan) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+priv fn rg_file(bcode: str, plan: RgPlan) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let data = plain_text(plan.path)?
     let name = parse_argv0_basename(plan.path)
     // The name stands for itself as a glob.
@@ -187,7 +204,7 @@ priv fn rg_file(bcode: str, plan: RgPlan) -> Option<str> needs { std.sys.Fs, std
     rg_text(data, found.matches, plan, "", mut any)
 }
 
-priv fn rg_dir(bcode: str, plan: RgPlan) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+priv fn rg_dir(bcode: str, plan: RgPlan) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     if plan.path.is_empty() && stdin_has_data() { return .None }
     let root = if plan.path.is_empty() { "." } else { plan.path }
     let found = rg_search(bcode, plan, root, plan.glob)?

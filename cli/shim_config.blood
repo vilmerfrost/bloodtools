@@ -1,0 +1,99 @@
+namespace bloodtools
+
+// Resolve paths against the including file. Only gitdir patterns use the implicit **/ prefix.
+priv fn config_path(value: str, dir: str) -> Option<str> needs { std.sys.Env } {
+    if value.is_empty() || value.contains("\\") || value.contains("\"") || value.contains("%(") { return .None }
+    if value.starts_with("~/") { return .Some(std.path.join(std.sys.Env.var_non_empty("HOME")?, value[2..].clone())) }
+    if value.starts_with("~") { return .None }
+    .Some(if value.starts_with("/") { value.clone() } else { std.path.join(dir, value) })
+}
+
+// Match a single component, with '*' and '?' never crossing a slash.
+priv fn git_component(p: str, s: str) -> bool {
+    let i = 0u64
+    let j = 0u64
+    let star = p.len()
+    let restart = 0u64
+    while j < s.len() {
+        if i < p.len() && p.byte(i) == '*' { star = i; i += 1; restart = j }
+        else if i < p.len() && (p.byte(i) == '?' || p.byte(i) == s.byte(j)) { i += 1; j += 1 }
+        else if star < p.len() { restart += 1; j = restart; i = star + 1 }
+        else { return false }
+    }
+    while i < p.len() && p.byte(i) == '*' { i += 1 }
+    i == p.len()
+}
+
+priv fn git_matches(condition: str, dir: str, gitdir: str) -> Option<bool> needs { std.sys.Env, std.sys.Fs } {
+    let fold = condition.starts_with("gitdir/i:")
+    if !fold && !condition.starts_with("gitdir:") { return .None }
+    let raw = condition[if fold { 9u64 } else { 7u64 }..].clone()
+    if raw.is_empty() || raw.len() > 1024 || raw.contains("[") || raw.contains("\\") || !is_ascii(raw) || !is_ascii(gitdir) { return .None }
+    let pat = if raw.starts_with("./") { config_path(raw[2..].clone(), real_or(dir))? }
+        else if raw.starts_with("/") || raw.starts_with("~") { config_path(raw, dir)? }
+        else { "**/$raw" }
+    if raw.ends_with("/") {
+        if !pat.ends_with("/") { pat.push("/") }
+        pat.push("**")
+    }
+    // Git can compare both the spelling and the real path of the Git directory.
+    let actual = real_or(gitdir)
+    let parts = (if fold { std.text.ascii_lower_str(actual) } else { actual.clone() }).split("/")
+    let matched = Vec.filled<bool>(parts.len() + 1, false)
+    matched[0] = true
+    for piece in (if fold { std.text.ascii_lower_str(pat) } else { pat.clone() }).split("/") {
+        if piece == "**" {
+            for j in 0..parts.len() { matched[j + 1] = matched[j + 1] || matched[j] }
+        } else {
+            if piece.contains("**") { return .None }
+            let j = parts.len()
+            while j > 0 { j -= 1; matched[j + 1] = matched[j] && git_component(piece, parts[j]) }
+            matched[0] = false
+        }
+    }
+    .Some(matched[parts.len()])
+}
+
+priv const GIT_SETTINGS: [str; 9] = ["[status", "[advice", "[color", "[column", "[diff", "[submodule", "sparse", "quotepath", "renames"]
+
+/// Missing top-level settings are normal. A required include must exist and be readable.
+/// Unsupported syntax (including continuations and onbranch) always leaves Git in charge.
+priv fn git_settings_plain(path: str, gitdir: str, depth: u64) -> bool needs { std.sys.Fs, std.sys.Env } {
+    if depth > 4 { return false }
+    if is_missing(path) { return depth == 0 }
+    let data = std.sys.Fs.read_regular_bounded_nofollow(path, 1_048_576) ?? return false
+    let raw = std.text.from_utf8_slice(data.view_of()) ?? return false
+    let dir = std.path.parent(path) ?? "."
+    let include = false
+    let active = true
+    for row in raw.lines() {
+        let line = row.trim()
+        if line.is_empty() || line.starts_with("#") || line.starts_with(";") { continue }
+        if line.ends_with("\\") || line.contains("\0") { return false }
+        let lower = std.text.ascii_lower_str(line)
+        if line.starts_with("[") {
+            if !line.ends_with("]") { return false }
+            active = true
+            include = lower == "[include]"
+            if lower.starts_with("[includeif ") {
+                let key = line[11..line.len() - 1].trim()
+                if key.len() < 2 || !key.starts_with("\"") || !key.ends_with("\"") { return false }
+                active = git_matches(key[1..key.len() - 1], dir, gitdir) ?? return false
+                include = true
+            } else if lower.starts_with("[include") && !include { return false }
+        }
+        if !active { continue }
+        if include && !line.starts_with("[") {
+            let at = line.find("=") ?? return false
+            if lower[..at].trim() != "path" { return false }
+            let value = line[at + 1..].trim()
+            if value.len() >= 2 && value.starts_with("\"") && value.ends_with("\"") { value = value[1..value.len() - 1].clone() }
+            else if value.contains("#") || value.contains(";") { return false }
+            let next = config_path(value, dir) ?? return false
+            if !git_settings_plain(next, gitdir, depth + 1) { return false }
+        } else {
+            for key in GIT_SETTINGS { if lower.contains(key) { return false } }
+        }
+    }
+    true
+}

@@ -1,26 +1,47 @@
 namespace bloodtools
 
-// bgit 2.5.2 answers init, rev-parse and add directly. Status and diff --name-only need
-// translation below. Git keeps log, show and patches.
+// Parse globals once, keeping the original words for a possible execve.
+priv struct GitArgs { dir: str = ".", prefix: Vec<str> = [], words: Vec<str> }
 
-/// Permit one global -C. A -c override or any other global option belongs to Git.
+priv fn git_args(args: Vec<str>) -> Option<GitArgs> {
+    let g = GitArgs { words: [] }
+    let locks = false
+    let i = 0u64
+    while i < args.len() {
+        if args[i] == "--no-optional-locks" && !locks { locks = true; i += 1 }
+        else if args[i] == "-C" && g.prefix.is_empty() && i + 1 < args.len() && !args[i + 1].is_empty() {
+            g.dir = args[i + 1].clone()
+            g.prefix = ["-C", g.dir.clone()]
+            i += 2
+        } else { break }
+    }
+    if i == args.len() || args[i].is_empty() || args[i].starts_with("-") { return .None }
+    g.words = args.slice(i, args.len())
+    .Some(move g)
+}
+
 priv fn git_verb(args: Vec<str>) -> str {
-    if args.is_empty() { return "" }
-    if args[0] != "-C" { return args[0].clone() }
-    if args.len() < 3 || args[1].is_empty() { return "" }
-    args[2].clone()
+    if git_args(args) is .Some(g) { return g.words[0].clone() }
+    ""
+}
+
+priv fn git_argv(g: GitArgs, words: Vec<str>) -> Vec<str> {
+    let out = g.prefix.clone()
+    for word in words { out.push(word.clone()) }
+    move out
 }
 
 /// Keep bgit-only switches (especially --no-fence) out of Git's option space.
 /// A word after add -- is always a path, even if it looks like a switch.
 priv fn git_native(args: Vec<str>) -> bool {
-    let verb = git_verb(args)
+    let g = git_args(args) ?? return false
+    let verb = g.words[0]
     if verb != "init" && verb != "rev-parse" && verb != "add" { return false }
-    let i: u64 = if args[0] == "-C" { 3 } else { 1 }
+    let i: u64 = 1
     let stage = false
     let paths = false
-    while i < args.len() {
-        let a = args[i]
+    while i < g.words.len() {
+        let a = g.words[i]
         i += 1
         if verb == "add" {
             if a.starts_with(":") || a.is_empty() { return false }
@@ -37,7 +58,7 @@ priv fn git_native(args: Vec<str>) -> bool {
         } else if verb == "init" {
             match a {
                 "-q" | "--quiet" | "--bare" => (),
-                "-b" | "--initial-branch" => { if i >= args.len() { return false }; i += 1 },
+                "-b" | "--initial-branch" => { if i >= g.words.len() { return false }; i += 1 },
                 _ => if a.starts_with("-") && !a.starts_with("--initial-branch=") && !a.starts_with("-b") { return false },
             }
         } else if a.starts_with("-") {
@@ -97,6 +118,9 @@ priv enum GitForm {
     Short,
     /// `git diff --name-only`.
     Names,
+    Stat,
+    Branch,
+    Base,
 }
 
 priv struct GitPlan { form: GitForm, argv: Vec<str>, branch: bool = false, renames: bool = true, revs: Vec<str> = [] }
@@ -127,7 +151,12 @@ priv fn names_plan(args: Vec<str>) -> Option<GitPlan> {
     let staged = false
     for i in 1..args.len() {
         let a = args[i]
-        if a == "--name-only" { named = true }
+        if a == "--name-only" && !named { named = true }
+        else if a == "--stat" && !named {
+            plan.form = .Stat
+            plan.argv = ["diff-stat", "--json"]
+            named = true
+        }
         else if a == "--cached" || a == "--staged" { staged = true }
         else if a == "--no-renames" { plan.renames = false }
         // Git warns when a...b has several merge bases. bgit does not.
@@ -135,14 +164,33 @@ priv fn names_plan(args: Vec<str>) -> Option<GitPlan> {
         else { plan.revs.push(a.clone()) }
     }
     if !named || plan.revs.len() > 2 { return .None }
+    if plan.form == .Stat && !plan.renames || staged && plan.revs.len() > 1 { return .None }
+    for r in plan.revs { if r.contains("..") && (staged || plan.revs.len() != 1) { return .None } }
     if staged { plan.argv.push("--cached") }
     for r in plan.revs { plan.argv.push(r.clone()) }
     .Some(move plan)
 }
 
 priv fn git_plan(args: Vec<str>) -> Option<GitPlan> {
-    if args.is_empty() { return .None }
-    match args[0] { "status" => status_plan(args), "diff" => names_plan(args), _ => .None }
+    let g = git_args(args)?
+    let plan = match g.words[0] {
+        "status" => status_plan(g.words)?,
+        "diff" => names_plan(g.words)?,
+        "branch" => {
+            if g.words != ["branch", "--show-current"] { return .None }
+            GitPlan { form: .Branch, argv: ["rev-parse", "--abbrev-ref", "HEAD"] }
+        },
+        "merge-base" => {
+            if g.words.len() != 3 { return .None }
+            for arg in g.words.view_of()[1..] {
+                if arg.is_empty() || arg.starts_with("-") || arg.contains("..") { return .None }
+            }
+            GitPlan { form: .Base, argv: g.words.clone() }
+        },
+        _ => return .None,
+    }
+    plan.argv = git_argv(g, plan.argv)
+    .Some(move plan)
 }
 
 /// `git commit` for bgit: a message, and only flags with the same meaning. An editor needs Git.
@@ -169,8 +217,6 @@ priv fn commit_fits(args: Vec<str>) -> bool {
     message || (amend && kept)
 }
 
-// Settings that change what Git prints. A match anywhere in a file is enough to leave the call to Git.
-priv const GIT_SETTINGS: [str; 10] = ["[include", "[status", "[advice", "[color", "[column", "[diff", "[submodule", "sparse", "quotepath", "renames"]
 priv const GIT_HARMLESS: [str; 14] = ["GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_ASKPASS", "GIT_TERMINAL_PROMPT", "GIT_SSH", "GIT_SSH_COMMAND",
     "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE", "GIT_OPTIONAL_LOCKS"]
 priv const GIT_UNFINISHED: [str; 9] = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "BISECT_START", "rebase-merge", "rebase-apply",
@@ -182,17 +228,8 @@ priv fn git_env_plain(form: GitForm, native: bool) -> bool needs { std.sys.Env }
     for (k, v) in std.sys.Env.vars() {
         if native && (k == "GIT_CONFIG_GLOBAL" || k == "GIT_CONFIG_NOSYSTEM" || k == "GIT_CONFIG_SYSTEM") { continue }
         if k.starts_with("GIT_") && !(for h in GIT_HARMLESS { if k == h { break true } } else { false }) { return false }
-        if form == .Long && (k == "LANG" || k == "LANGUAGE" || k == "LC_ALL" || k == "LC_MESSAGES") && !plain_language(v) { return false }
+        if (form == .Long || form == .Stat) && (k == "LANG" || k == "LANGUAGE" || k == "LC_ALL" || k == "LC_MESSAGES") && !plain_language(v) { return false }
     }
-    true
-}
-
-/// A missing file sets nothing. A file that cannot be read may set anything.
-priv fn git_settings_plain(path: str) -> bool needs { std.sys.Fs } {
-    if is_missing(path) { return true }
-    let raw = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
-    let text = std.text.ascii_lower_str(raw)
-    for s in GIT_SETTINGS { if text.contains(s) { return false } }
     true
 }
 
@@ -201,27 +238,31 @@ priv fn mine(path: str) -> bool needs { std.os.Libc } {
     std.os.current_euid() is .Some(me) && std.sys.stat_uid(st) == me
 }
 
-/// Whether the current folder is the top of an ordinary checkout, without unfinished work, submodules
-/// or settings that change the output.
-priv fn git_repo_plain() -> bool needs { std.sys.Fs, std.sys.Env, std.os.Libc } {
+/// Resolve linked worktrees relative to the selected checkout, not the caller's cwd.
+priv fn git_directory(root: str) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
     // Git refuses the repository of another user.
-    if !mine(".") || !mine(".git") { return false }
-    let st = std.sys.Fs.lstat(".git") catch { std.sys.IoError { .. } => return false }
-    let gitdir = ".git"
+    if !mine(root) || !mine("$root/.git") { return .None }
+    let st = std.sys.Fs.lstat("$root/.git") catch { std.sys.IoError { .. } => return .None }
+    let gitdir = "$root/.git"
     if st.kind == .File {
-        let link = std.sys.Fs.read_text(".git") catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
-        if !link.starts_with("gitdir: ") { return false }
+        let link = std.sys.Fs.read_text("$root/.git") catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
+        if !link.starts_with("gitdir: ") { return .None }
         gitdir = link["gitdir: ".len()..].trim()
-    } else if st.kind != .Dir { return false }
+        if !gitdir.starts_with("/") { gitdir = std.path.join(root, gitdir) }
+    } else if st.kind != .Dir { return .None }
+    .Some(gitdir)
+}
+
+priv fn git_repo_plain(root: str, gitdir: str) -> bool needs { std.sys.Fs, std.sys.Env } {
     let common = gitdir.clone()
     let up = std.text.trim(std.sys.Fs.read_text(std.path.join(gitdir, "commondir")) ?? "")
     if !up.is_empty() { common = if up.starts_with("/") { up } else { std.path.join(gitdir, up) } }
-    if !is_missing(".gitmodules") { return false }
+    if !is_missing("$root/.gitmodules") { return false }
     for name in GIT_UNFINISHED { if !is_missing(std.path.join(gitdir, name)) || !is_missing(std.path.join(common, name)) { return false } }
     let home = std.sys.Env.var("HOME") ?? ""
     let xdg = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "$home/.config"
     for path in ["$home/.gitconfig", "$xdg/git/config", "/etc/gitconfig", "/usr/local/etc/gitconfig", "/opt/homebrew/etc/gitconfig",
-        "$common/config", "$gitdir/config.worktree"] { if !git_settings_plain(path) { return false } }
+        "$common/config", "$gitdir/config.worktree"] { if !git_settings_plain(path, gitdir, 0) { return false } }
     true
 }
 
@@ -314,35 +355,93 @@ priv fn names_text(text: str, renames: bool) -> Option<str> {
     if renames && added && deleted { .None } else { .Some(move out) }
 }
 
+@derive(std.Json)
+priv struct MergeBases { all: Vec<str> }
+
 priv fn route_git(call: ShimCall) -> Option<u8>
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, ShimSys }
 {
+    let g = git_args(call.args)?
+    let args = git_argv(g, g.words)
     if git_native(call.args) {
-        if !git_env_plain(.Long, true) || git_verb(call.args) == "init" && init_may_hint(call.args) { return .None }
-        for i in 0..call.raw.len() {
-            if call.raw[i].view_of() != std.bytes.of_str(call.args[i]).view_of() { return .None }
-        }
-        return probe_shim(call, find_blood("bgit", call.self_path)?, [], next_env(call), false)
+        if !git_env_plain(.Long, true) || g.words[0] == "init" && init_may_hint(args) { return .None }
+        let native = call.clone()
+        native.raw = [std.bytes.Bytes.from_vec(std.bytes.of_str(a)) for a in args]
+        return probe_shim(native, find_blood("bgit", call.self_path)?, [], next_env(call), false)
     }
-    if !call.args.is_empty() && call.args[0] == "commit" {
-        if !is_on("BLOODTOOLS_SHIM_GIT_COMMIT") || !commit_fits(call.args) { return .None }
-        return .Some(become(find_blood("bgit", call.self_path)?, call.args, next_env(call)))
+    if g.words[0] == "commit" {
+        if !is_on("BLOODTOOLS_SHIM_GIT_COMMIT") || !commit_fits(g.words) { return .None }
+        return .Some(become(find_blood("bgit", call.self_path)?, args, next_env(call)))
     }
     let plan = git_plan(call.args)?
-    // On a terminal Git adds colours and a pager.
-    if std.sys.Stdio.is_tty(1) || !git_env_plain(plan.form, false) || !git_repo_plain() { return .None }
-    // Git refuses a word that is a revision and a file.
-    for r in plan.revs { if !is_missing(r) { return .None } }
+    if std.sys.Stdio.is_tty(1) || !git_env_plain(plan.form, false) { return .None }
+    let root = std.sys.Fs.resolve(g.dir) ?? return .None
+    let gitdir = git_directory(root)?
+    if !git_repo_plain(root, gitdir) { return .None }
+    for r in plan.revs { if !is_missing(std.path.join(root, r)) { return .None } }
     let bgit = find_blood("bgit", call.self_path)?
+    if plan.form == .Base {
+        let cmd = std.sys.command(bgit)
+        cmd.args = git_argv(g, ["merge-base", "--json", g.words[1].clone(), g.words[2].clone()])
+        cmd.timeout_ns = 30_000_000_000
+        let result = std.sys.Process.run_status(cmd) ?? return .None
+        if !result.stderr.is_empty() { return .None }
+        if result.status is .Code { code: 1 } && result.stdout.is_empty() { return .Some(1) }
+        let bases = std.json.decode<MergeBases>(result.stdout) ?? return .None
+        if result.status is .Code { code: 1 } && bases.all.is_empty() { return .Some(1) }
+        // With several best bases Git and bgit may choose different first parents.
+        if !(result.status is .Code { code: 0 }) || bases.all.len() != 1 || bases.all[0].len() != 40 { return .None }
+        write_stdout("${bases.all[0]}\n")
+        return .Some(0)
+    }
     let text = blood_answer(bgit, plan.argv)?
-    if plan.form != .Names {
-        // A changed folder is a nested repository, which Git describes in more words.
+    if plan.form == .Short || plan.form == .Long {
         for row in text.lines() {
             if row.starts_with("## ") || row.starts_with("??") || row.len() < 4 || row.byte(1) != 'M' { continue }
-            if (try std.sys.Fs.lstat(row[3..])) is .Ok(st) && st.kind == .Dir { return .None }
+            if (try std.sys.Fs.lstat(std.path.join(root, row[3..].clone()))) is .Ok(st) && st.kind == .Dir { return .None }
         }
     }
-    let out = match plan.form { .Long => long_text(text)?, .Short => short_text(text, plan)?, .Names => names_text(text, plan.renames)? }
+    let out = match plan.form {
+        .Long => long_text(text)?, .Short => short_text(text, plan)?, .Names => names_text(text, plan.renames)?,
+        .Branch => {
+            // A tag with the branch name makes --abbrev-ref print heads/name.
+            let head = std.sys.Fs.read_text("$gitdir/HEAD") ?? return .None
+            if text == "HEAD\n" && !head.starts_with("ref:") { "" }
+            else if head == "ref: refs/heads/$text" { text.clone() }
+            else { return .None }
+        },
+        .Stat => stat_text(text)?, .Base => return .None,
+    }
     write_stdout(out)
     .Some(0)
+}
+
+// Git aligns columns, scales graphs and quotes paths. Only one short, unquoted
+// text file with an unscaled, one-directional graph needs none of those rules.
+@derive(std.Json)
+priv struct StatFile { status: str, path: str, added: u64, deleted: u64 }
+
+@derive(std.Json)
+priv struct StatAnswer { files: Vec<StatFile>, count: u64, insertions: u64, deletions: u64 }
+
+priv fn stat_text(text: str) -> Option<str> {
+    let stat = std.json.decode<StatAnswer>(text) ?? return .None
+    if stat.count != stat.files.len() { return .None }
+    if stat.count == 0 { return .Some("") }
+    if stat.count != 1 { return .None }
+    let f = stat.files[0]
+    if f.path.is_empty() || f.path.len() > 32 || f.status != "M" || f.added != stat.insertions || f.deleted != stat.deletions { return .None }
+    for i in 0..f.path.len() {
+        let c = f.path.byte(i)
+        if !std.text.is_ascii_alnum(c) && c != '.' && c != '/' && c != '_' && c != '-' { return .None }
+    }
+    if (f.added == 0) == (f.deleted == 0) { return .None }
+    let n = std.num.max(f.added, f.deleted)
+    if n > 24 { return .None }
+    let mark = if f.added > 0 { "+" } else { "-" }
+    let word = if f.added > 0 { "insertion" } else { "deletion" }
+    let suffix = if n == 1 { "" } else { "s" }
+    let graph = ""
+    for _ in 0..n { graph.push(mark) }
+    .Some(" ${f.path} | $n $graph\n 1 file changed, $n $word$suffix($mark)\n")
 }
