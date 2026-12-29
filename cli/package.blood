@@ -1,6 +1,6 @@
 Package {
     name: "bloodtools"
-    version: "0.6.0"
+    version: "0.6.5"
     entry: "bloodtools.main"
     ffi: Ffi { symbols: ["dup2"] }
     deps: [

@@ -3,12 +3,12 @@
 > **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
 > Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>`, `blood map --sig` (signatures), and `blood map --hotspots` (oversized/complex functions) from inside a Blood package. Never guess Rust, Zig, or Go syntax.
 
-This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. The source suite includes 18 Blood CLIs (the hub plus 17 commands) and 3 shared libraries across 21 public repositories. `bgit`, `bsap`, `bcode`, `blint` and `bcloud` report `2.5.0`. `bsafe`, `bcow` and `btelemetry` are `v0.1.0` source dependencies. Run `bloodtools stats --by-project` for local usage. The release total is `395/395` torture checks. `bpython` stays optional.
+This field guide distills engineering lessons from building **435k+ tracked Blood LOC with `bpython` (`204k+` without `bpython`)** in the [`bloodtools`](https://bloodtools.bloodpkgs.org/) suite. The suite includes 20 Blood CLIs (the hub plus 19 commands) and 3 shared libraries across 23 public repositories. `v0.6.5` ships `btest 1.5.4`, `bguard 3.2.2`, `bgit 2.5.2`, `bcode 2.5.1`, `bsap 2.5.1`, `bssh 1.5.1`, `broute 1.5.1`, `bedit 1.0.0` and `bjq 1.0.0`. `bsafe`, `bcow` and `btelemetry` are `v0.1.0` source dependencies. Run `bloodtools stats --by-project` for local usage. The release total is `514/514` torture checks. `bpython` stays optional.
 
-Use `bloodtools guide` in any directory for 18 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
+Use `bloodtools guide` in any directory for 20 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
 `bproxy 1.0.0` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.0.0` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
 
-`bguard v3.1.0` passed `68/68` tests and `44/44` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.
+`bguard v3.2.2` passed `94/94` tests and `66/66` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.
 
 Group A blocks secrets through `bsafe.fence`, forced or deleting Git pushes, `gh pr merge --admin`, `gh auth`, `gh secret`, `gh ssh-key`, `gh gpg-key` and catastrophic filesystem operations. Explicit policy denials and deferrals still block calls.
 
@@ -16,7 +16,7 @@ Repeat `--policy-dir` to load trusted global rules before project rules. Pair `m
 
 `bssh` adds Paste to the first mobile keybar and `--background` to macOS service installs. `bcomp` redacts tokens even in short, non-verbatim output. `blint review --diff -` reads stdin. `btest --version` prints the release version. Subcommand help exits 0 in `bguard`, `blint` and `btest`.
 
-Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 3.1.0` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.5.0` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
+Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 3.2.2` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.5.1` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
 
 ---
 
@@ -126,7 +126,7 @@ Prebuilt distribution is what makes native Blood tools adoptable in `< 2 s` with
 
 - **Per-platform release binaries:** Build release binaries natively on macOS `arm64` and Linux `x86_64` (using `blood build --release -o <name>`), publish SHA-256 checksums, and let `install.sh` verify every download before placing it in `~/.local/bin`.
 - **Single-file multi-call bundle (`BLDTLS01`):** For ephemeral cloud sandboxes (E2B, containers, air-gapped VPS hosts), `bloodtools pack` bundles all suite binaries into one self-verifying executable. Symlinks dispatch each tool name, extracting on first use to `${XDG_CACHE_HOME:-$HOME/.cache}/bloodtools/<sha12>/<tool>` with SHA-256 verification.
-- **Minimal runtime footprint & dynamic linking:** On macOS, the **18 prebuilt CLIs** ship separately from the optional runtime. **`bpython` links Homebrew `openssl` and `xz`** and needs its `stdlib/` directory beside the binary, so it is never part of a single-file bundle. Across published benchmarks, tools run offline in **`2–34 MB`** RAM with microsecond startup.
+- **Minimal runtime footprint & dynamic linking:** On macOS, the **20 prebuilt CLIs** ship separately from the optional runtime. **`bpython` links Homebrew `openssl` and `xz`** and needs its `stdlib/` directory beside the binary, so it is never part of a single-file bundle. Across published benchmarks, tools run offline in **`2–34 MB`** RAM with microsecond startup.
 
 ---
 
@@ -147,8 +147,8 @@ When 10+ AI coding agents run concurrently against a large repository, tradition
    - `BCOMP_OFF=1`: passes through wrapped command exit code; `BBRAIN_OFF=1`: MCP only; `bpython`: no kill switch.
 3. **Zero leaked daemons or browsers:** Track spawned PIDs, tear down sessions deterministically, and expose `doctor --cleanup` / `down`.
 4. **Portable `< 950 KB` HTML reports:** Agent chat UIs and sandbox viewers often cap HTML previews at `1 MB` and block relative local file paths. Inline screenshots as compressed WebP data URIs, keep total HTML under `950 KB`, and apply `flex-shrink: 0` on zoomed images so lightbox previews remain crisp at 300% zoom.
-5. **Thin stdio MCP servers & single-spawn fleet checks:** Nine tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp` with slim `5.9 KB` `tools/list`, `bbrain mcp --db PATH`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, `bcode mcp`, `bcloud mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`). Use `bloodtools versions --json` for a `< 5 ms` warm single-spawn version & SHA-256 inventory of the entire installed fleet.
-6. **Adversarial torture gates (`395/395` in `v0.6.0`):** `bview` (`37/37`), `btest` (`34/34` + `50/50` mutate), `bssh 1.5.0` (`32/32`), `bbrain` (`20/20`), `bcomp` (`17/17`), `bsynth` (`14/14`), `bdiff-live` (`11/11`), `bmerge` (`9/9`), `bgit` (`24/24`), `bcode` (`20/20`), `bsap` (`15/15`), `blint` (`19/19`), `bguard` (`44/44`), `bcloud` (`11/11`), `bproxy` (`24/24`) and `bsandbox` (`64/64`) — plus `broute 1.5.0` (`73/73` unit tests).
+5. **Thin stdio MCP servers & single-spawn fleet checks:** Ten tools expose their native engine over newline-delimited JSON-RPC stdio (`bview mcp` with slim `5.9 KB` `tools/list`, `bbrain mcp --db PATH`, `bsynth mcp`, `bcomp mcp`, `bdiff-live mcp`, `bssh mcp`, `bcode mcp`, `bcloud mcp`, `bedit mcp`, and `broute mcp` exposing `broute_pick`, `broute_spin_check`, `broute_quota`) with sub-millisecond dispatch (`0.04–0.35 ms`). Use `bloodtools versions --json` for a `< 5 ms` warm single-spawn version & SHA-256 inventory of the entire installed fleet.
+6. **Adversarial torture gates (`514/514` in `v0.6.5`):** `bview` (`37/37`), `btest` (`40/40` + `50/50` mutate), `bssh 1.5.1` (`37/37`), `bbrain` (`20/20`), `bcomp` (`17/17`), `bsynth` (`14/14`), `bdiff-live` (`11/11`), `bmerge` (`9/9`), `bgit` (`27/27`), `bcode` (`29/29`), `bsap` (`17/17`), `blint` (`19/19`), `bguard` (`66/66`), `bcloud` (`11/11`), `bproxy` (`24/24`), `bsandbox` (`64/64`), `bedit` (`31/31`) and `bjq` (`41/41`) — plus `broute 1.5.1` (`106/106` unit tests).
 
 ---
 
@@ -166,12 +166,15 @@ These historical measurements come from Blood release builds on macOS arm64 and 
 | Multi-worktree collision scan | `155` active worktrees (`272k` files) | `bdiff-live` | **`4.56 s`** full scan · **`0.12 ms`** cached `claim-check` (`~20 ms` live `--repo`) · **`12.0 MB`** RAM |
 | Multi-provider agent log compression | `8.46 GB` (`238,739` tool calls) | `bcomp` | **`1.28 GB/s`** · **`56.9 µs`**/call · **`99.87M`** tokens saved |
 | 50-VU live HTTP load + headless QA | Local web server + headless Chrome pool | `bview` | **`34,492 req/s`** (`1.03 ms` p50) · **`2.91 MB`** idle daemon RSS |
-| Encrypted remote shell + PTY resume | Mac `arm64` <-> Linux `x86_64` | `bssh 1.5.0` | **`39 µs`** RTT · **`0.49 ms`** PTY resume · **`3.91 MB`** idle RAM · **`99.92%`** log cut · `32/32` torture |
-| Pure-quality multi-account routing | Multi-provider fleet + T3 SQLite | `broute 1.5.0` | **`453 µs`** warm pick (**0% cost penalty**) · `quota --remote` + burn-rate ETA · `73/73` tests |
+| Encrypted remote shell + PTY resume | Mac `arm64` <-> Linux `x86_64` | `bssh 1.5.1` | **`39 µs`** RTT · **`0.49 ms`** PTY resume · **`3.91 MB`** idle RAM · **`99.92%`** log cut · `37/37` torture |
+| Pure-quality multi-account routing | Multi-provider fleet + T3 SQLite | `broute 1.5.1` | **`453 µs`** warm pick (**0% cost penalty**) · `quota --remote` + burn-rate ETA · `106/106` tests |
 | Speculative batch merge + split/CAS | `8–16` parallel branches | `bmerge` | **`47 ms`** 8-branch fold · `--overlap-strategy split` + `verify-remote` CAS · **`315 ms`** apply · `9/9` torture |
-| Native Git staging & commit (zero hooks) | 1,200-file repo, 1–5 files | `bgit 2.5.0` | **`2.9–4.4 ms`** `add` · **`3.7–5.5 ms`** `commit` (**`3.5x`** faster than C `git` on Mac) · 100% `git fsck --full --strict` |
+| Native Git staging & commit (zero hooks) | 1,200-file repo, 1–5 files | `bgit 2.5.2` | **`2.9–4.4 ms`** `add` · **`3.7–5.5 ms`** `commit` (**`3.5x`** faster than C `git` on Mac) · 100% `git fsck --full --strict` |
 | HTTP/SSE & MCP wiretap + loop breaker | Local loopback & stdio MCP | `bproxy 1.0.0` | **`7–19 µs`** HTTP overhead · **`1 µs`** MCP own time · `22/22` secrets scrubbed · `24/24` torture |
 | Dual-OS kernel sandbox | macOS Seatbelt + Linux Landlock v4/seccomp | `bsandbox 1.0.0` | **`1.13 ms`** Linux startup · **`2.6 MiB`** RSS · `64/64` escape torture on both OSes |
+| JSONL query, process start included | 10,000 lines (1.3 MB) | `bjq 1.0.0` | **`4.0 ms`** vs `17.2 ms` for `jq 1.8.2` · same output |
+| Dependency folder clone | 5,000 files on APFS | `bsap 2.5.1` | **`32.8 ms`** with `--trust-cache` · `63.7 ms` with the secret scan · `773 ms` for `cp -R` |
+| Tests that start Python | 400 `unittest` tests in 20 modules | `btest 1.5.4` | **`296 ms`** in your own CPython · `4.83 s` for `python3 -m unittest` |
 | Cold `--release` compiler memory | Large multi-module Blood CLI | Blood compiler | **`41.7 GiB` -> `2.90 GiB`** (`< 30 s`) after `<= 450`-line split |
 
 ---
@@ -198,7 +201,7 @@ blood check                           # zero type/effect errors
 blood lint                            # 0 warnings/findings
 bcomp run -- blood test               # compresses by default even in non-TTY shells (--raw/--verbatim for raw; --boundary tool-result still supported)
 bsynth scan --repo . --json           # exits 1 on any hazard (including HIGH); triage findings cleanly (or use bsynth pr-check --fail-on critical)
-./<tool> torture-check --all --json   # adversarial torture suite passing (395/395 across v0.6.0 + 73/73 broute unit tests)
+./<tool> torture-check --all --json   # adversarial torture suite passing (514/514 across v0.6.5 + 106/106 broute unit tests)
 blood build --release -o <tool>       # verify < 30 s & < 4 GiB cold RSS
 ```
 

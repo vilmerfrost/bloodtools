@@ -242,19 +242,19 @@ test "versions JSON follows links and invalidates equal-length replacements imme
             let cold = fleet_versions(hub, tmp.path(), false)
             let warm = fleet_versions(hub, tmp.path(), false)
             let report = std.json.decode<FleetReport>(std.json.encode(warm))?
-            assert report.hub_version == "0.6.0" && report.hub_version == VERSION && !report.platform.is_empty()
+            assert report.hub_version == "0.6.5" && report.hub_version == VERSION && !report.platform.is_empty()
             assert report.install_dir == std.sys.Fs.resolve(tmp.path())?
-            assert report.tools.len() == 19 && report.tools[0].name == "bloodtools"
+            assert report.tools.len() == 21 && report.tools[0].name == "bloodtools"
             assert report.tools[4].path == std.sys.Fs.resolve(target)?
             assert report.tools[4].version == "1.2.3" && report.tools[4].ok
             assert report.tools[4].sha256 == hex_encode(std.crypto.sha256(std.bytes.of_str("bsynth 1.2.3")))
             assert cold.tools[4].sha256 == warm.tools[4].sha256
-            assert !report.tools[18].ok && !report.tools[1].ok
+            assert !report.tools[20].ok && !report.tools[1].ok
             assert std.sys.Fs.exists(fleet_cache_path())?
             std.sys.Fs.make_dir_all(tmp.join("stdlib")?)?
             write_fake_tool(target, "bsynth 1.2.4")?
             let changed = fleet_versions(hub, tmp.path(), false)
-            assert changed.tools[4].version == "1.2.4" && changed.tools[18].ok
+            assert changed.tools[4].version == "1.2.4" && changed.tools[20].ok
             assert changed.tools[4].sha256 != report.tools[4].sha256
             assert changed.tools[4].sha256 == fleet_versions(hub, tmp.path(), true).tools[4].sha256
             // Latency is measured in live runs. Only hang protection belongs in CI.
@@ -267,6 +267,15 @@ test "embedded banners outrank dependency literals" {
     assert embedded_version(std.bytes.of_str("3.55.0\nbbrain 1.2.4\n"), "bbrain") == "1.2.4"
     assert embedded_version(std.bytes.of_str("3.55.0"), "btest") == ""
     assert release_version("btest", std.bytes.of_str("btest \01.5.2\03.55.0\0")) == "1.5.2"
+    assert release_version("btest", std.bytes.of_str("btest \01.5.4\03.55.0\0")) == "1.5.4"
+    // Linux builds add a compiler version next to the release version.
+    assert embedded_version(std.bytes.of_str("bssh \01.5.1\018.0.0\0"), "bssh") == ""
+    assert release_version("bssh", std.bytes.of_str("bssh \01.5.1\018.0.0\0")) == "1.5.1"
+    assert embedded_version(std.bytes.of_str("(bcloud 2.5.0)\018.0.0\0"), "bcloud") == "2.5.0"
+    assert embedded_version(std.bytes.of_str("bedit 1.0.0: help\018.0.0\0"), "bedit") == "1.0.0"
+    assert embedded_version(std.bytes.of_str("bedit 1.0.0-rc1"), "bedit") == ""
+    assert release_version("bjq", std.bytes.of_str("bjq-\01.0.0\00.2.0\0")) == "1.0.0"
+    assert release_version("bjq", std.bytes.of_str("bjq \01.0.0\0")) == ""
     assert release_version("bcomp", std.bytes.of_str("bcomp \01.5.2\03.55.0\0")) == ""
     for tool in ["bbrain", "btest", "bcomp"] {
         assert release_version(tool, std.bytes.of_str("${tool} \01.5.0\03.55.0\0")) == "1.5.0"
@@ -283,9 +292,9 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
         let hub = tmp.join("hub")?
         let bundle = tmp.join("bloodtools")?
         write_fake_tool(hub, "hub")?
-        let names = ["bgit", "bcode", "bsap", "blint", "bguard", "bcloud", "bproxy", "bsandbox"]
-        let versions = ["2.5.0", "2.5.0", "2.5.0", "2.5.0", "3.1.0", "2.5.0", "1.0.0", "1.0.0"]
-        assert suite_tools().len() == 17 && !is_known_tool("bsafe") && !is_known_tool("bcow") && !is_known_tool("btelemetry")
+        let names = ["bgit", "bcode", "bsap", "blint", "bguard", "bcloud", "bproxy", "bsandbox", "bedit", "bjq"]
+        let versions = ["2.5.2", "2.5.1", "2.5.1", "2.5.0", "3.2.2", "2.5.0", "1.0.0", "1.0.0", "1.0.0", "1.0.0"]
+        assert suite_tools().len() == 19 && !is_known_tool("bsafe") && !is_known_tool("bcow") && !is_known_tool("btelemetry")
         for i in 0..names.len() {
             let name = names[i]
             assert is_known_tool(name) && usage_text().contains(name)
@@ -293,14 +302,18 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
             write_fake_tool(tmp.join(name)?, "${name} ${version}\n")?
         }
         let mcp = render_mcp_config("all")?
-        assert mcp.contains("\"bcode\"") && mcp.contains("\"bcloud\"")
-        assert !mcp.contains("\"bguard\"")
+        assert mcp.contains("\"bcode\"") && mcp.contains("\"bcloud\"") && mcp.contains("\"bedit\"")
+        assert !mcp.contains("\"bguard\"") && !mcp.contains("\"bjq\"")
         for wrapper in ["bproxy", "bsandbox"] {
             let config = render_mcp_config(wrapper)?
             assert !mcp.contains(wrapper) && config.contains(wrapper) && config.contains("bcode")
         }
         let packed = pack_bundle(hub, tmp.path(), bundle)?
-        assert packed.entries.len() == 8
+        assert packed.entries.len() == 10
+        let links = tmp.join("links")?
+        let linked = run_install_links(tmp.join("absent")?, links, false, bundle)?
+        assert linked.linked == 11 && linked.missing == 9
+        assert std.sys.Fs.resolve(std.path.join(links, "bedit"))? == std.sys.Fs.resolve(bundle)?
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("PATH", tmp.path())
             std.sys.Env.Test.set("XDG_CACHE_HOME", tmp.path())
@@ -319,7 +332,7 @@ test "guide covers all commands without lookup and list explains the source libr
     let text = render_guide(false)
     let card = std.json.decode<Guide>(render_guide(true))?
     assert card.libraries.contains("btelemetry") && BREAKDOWN.contains("btelemetry")
-    assert card.tools.len() == 18 && text.lines().len() == 19 && text.len() / 4 < 450 && text.contains("bloodtools shims enable")
+    assert card.tools.len() == 20 && text.lines().len() == 21 && text.len() / 4 < 450 && text.contains("bloodtools shims enable")
     for tool in all_known_tools() {
         assert text.contains("${tool.name} ")
         let found = false
@@ -345,6 +358,10 @@ test "doctor probes bguard version and reports pin mismatch" {
         write_fake_tool(guard, "#!/bin/sh\nif [ \"$$1\" = --version ]; then echo bguard 3.1.0; else echo usage; fi\n")?
         let (ok, detail) = probe_tool("bguard", guard)
         assert ok && detail == "bguard 3.1.0"
+        let query = tmp.join("bjq")?
+        write_fake_tool(query, "#!/bin/sh\necho bjq-1.0.0\n")?
+        let (query_ok, _) = probe_tool("bjq", query)
+        assert query_ok
         let path = tmp.join("pin.json")?
         std.sys.write_text(path, "{\"version\":\"v0.5.5\"}")?
         let warning = doctor_pin_warning(path)?

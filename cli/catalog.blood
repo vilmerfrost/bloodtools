@@ -1,6 +1,6 @@
 namespace bloodtools
 
-pub const VERSION: str = "0.6.0"
+pub const VERSION: str = "0.6.5"
 pub const BUNDLE_MAGIC: str = "BLDTLS01"
 pub const TRAILER_LEN: u64 = 16u64
 
@@ -31,7 +31,7 @@ pub fn CliError.describe(err: CliError) -> str {
 }
 
 pub fn suite_tools() -> Vec<ToolSpec> {
-    let out: Vec<ToolSpec> = Vec.with_capacity(17u64)
+    let out: Vec<ToolSpec> = Vec.with_capacity(19u64)
     out.push(ToolSpec { name: "btest", summary: "Native Python/Postgres test & chaos runner", optional: false, has_mcp: false })
     out.push(ToolSpec { name: "bview", summary: "Headless Chrome pool, A11y/visual QA & load tester", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bbrain", summary: "Offline million-symbol codebase memory & search", optional: false, has_mcp: true })
@@ -49,6 +49,8 @@ pub fn suite_tools() -> Vec<ToolSpec> {
     out.push(ToolSpec { name: "bcloud", summary: "Inspect PostgreSQL, Docker, Bicep and environment files", optional: false, has_mcp: true })
     out.push(ToolSpec { name: "bproxy", summary: "Record HTTP/SSE and MCP, break loops, replay and extract quotas", optional: false, has_mcp: false })
     out.push(ToolSpec { name: "bsandbox", summary: "Run commands under Seatbelt or Landlock and seccomp", optional: false, has_mcp: false })
+    out.push(ToolSpec { name: "bedit", summary: "Atomic text, line and symbol edits across files", optional: false, has_mcp: true })
+    out.push(ToolSpec { name: "bjq", summary: "Query and edit JSON, JSONL, TOML and YAML", optional: false, has_mcp: false })
     out
 }
 

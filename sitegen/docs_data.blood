@@ -275,7 +275,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "btest",
         name: "btest",
         category: "Testing & QA",
-        summary: "Version 1.5.0 changes the cache key. --compact prints only the summary and rerun: preserves flags. Detect .venv or choose --python PATH. In auto mode, stock pytest confirms failed files when available. Set attributes on config, session and request. Test pgvector, roles, settings and RLS in the simulator or use native psycopg over TCP. 93/93 unit tests, 34/34 torture and 50/50 mutations.",
+        summary: "Version 1.5.4 forks Python child processes from a warm zygote, shards suites with --shard K/M and --timings, and shortens sleeps with --time-scale N. --compact prints only the summary and rerun: preserves flags. Detect .venv or choose --python PATH. In auto mode, stock pytest confirms failed files when available. Set attributes on config, session and request. Test pgvector, roles, settings and RLS in the simulator or use native psycopg over TCP. 111/111 unit tests, 40/40 torture and 50/50 mutations.",
         commands: "btest --version\nbtest pytest --help\nbtest pytest tests/ --cache-shared --changed-from main --progress-jsonl --compact\nbtest cache merge --from shard1.db --from shard2.db --to shared.db\nbtest run --repo . --flake-check --strict-blood",
         flags_note: "--python PATH, --cache-shared, --changed-from <ref>, --progress-jsonl, cache merge, --engine auto|bpython|bpy|aot|embed, --strict-blood/--no-fallback, --bpython-bin, --compact, --flake-check/--flake-strict/--flake-only, --pg-pool, --pg-tx-rollback, --chaos, --json",
         exit_json: "Exit 0 pass · 1 failure · 2 usage · 4/5 pytest empty/usage · BTEST_OFF=1: run/pytest/selftests use stock python3/pytest/bash with real exit code; shard, canary or missing runner exit 78 · --json & --progress-jsonl",
@@ -299,7 +299,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "bssh",
         name: "bssh",
         category: "Remote & Fleet",
-        summary: "Tap Paste on the first mobile keybar. HTTPS uses the Clipboard API and HTTP opens a paste prompt. bssh 1.5.0 (32/32 torture) supports 39 µs encrypted exec, 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, non-TTY stdin EOF, --policy <toml> (exit 77), outbound phone relay / Face ID Passkey, and zero-bloat Red & Black Web/PWA UI.",
+        summary: "Tap Paste on the first mobile keybar. HTTPS uses the Clipboard API and HTTP opens a paste prompt. bssh 1.5.1 (37/37 torture) supports 39 µs encrypted exec, 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, non-TTY stdin EOF, --policy <toml> (exit 77), outbound phone relay / Face ID Passkey, and zero-bloat Red & Black Web/PWA UI.",
         commands: "bssh service install --os macos --background --dry-run\nbssh exec <host> --cwd <repo> --timeout 5m -- sh -c 'export PATH=\"$$HOME/.local/bin:/opt/homebrew/bin:$$PATH\"; blood test'\nbssh offload <host> --back --policy ./bssh.toml -- cargo test\nbssh upgrade @all && bssh mirror ./src <host>:/tmp/src",
         flags_note: "--cwd PATH (before --), --timeout 500ms|30s|5m|1h (exit 124), --policy <toml> (exit 77), offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, --group, --auto-pick, --filter, --fallback-ssh, --json, mcp",
         exit_json: "Mirrors remote exit code · 124 on --timeout · 77 on --policy deny · 2 usage · BSSH_OFF=1: exec/up/run/ping exit 78 (status and doctor still run) · --json & stdio MCP",
@@ -371,7 +371,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "broute",
         name: "broute",
         category: "Remote & Fleet",
-        summary: "broute 1.5.0 (73/73 unit tests) collects usage from local providers and loopback endpoints. Picks read a schema 1 snapshot with resets_at and shared account pools. Warm pick: 453 µs, 682 B JSON (86% smaller).",
+        summary: "broute 1.5.1 (106/106 unit tests) collects usage from local providers and loopback endpoints. Picks read a schema 1 snapshot with resets_at and shared account pools. Warm pick: 453 µs, 682 B JSON (86% smaller).",
         commands: "broute quota --live --json\nbroute watch --live\nbroute pick --usage-snapshot usage.json --task \"review PR\" --json\nbroute spin-check --hours 2 --json",
         flags_note: "--live, --usage-snapshot PATH, --live-quota, --task STR (453 µs pure-quality skill routing, 0% cost penalty), --policy PATH, --pin-model ID, quota --remote, --merge-quota FILE1,FILE2, --cache PATH/--no-cache (0600), burn-rate ETA, claude-fable-* exclusion, --json, mcp",
         exit_json: "Exit 0 route picked · 1 error · 2 usage · BROUTE_OFF=1: pick & MCP only (does NOT stop spin-check/quota) · --json failover, burn-rate ETA & stdio MCP (broute mcp)",
@@ -390,7 +390,9 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
             "bcloud" => ("pg schema, docker ps, env-audit FILE, bicep audit, mcp", "Exit 0 on success, 1 for findings or errors, 2 for usage."),
             "bproxy" => ("http, mcp, stats, inspect, --replay FILE, --quota-out FILE", "Use bloodtools mcp-config bproxy to record bcode mcp. Usage errors exit 2."),
             "bsandbox" => ("run, check, doctor, --ro PATH, --rw DIR, --no-net", "Use bloodtools mcp-config bsandbox to run bcode mcp without network access."),
-            _ => ("guide --json, versions --no-cache, doctor --pin FILE, list, pack, verify, unpack, mcp-config all", "Versions returns 19 rows including optional bpython. Doctor checks ./config/bloodtools-pin.json by default. Unknown or repeated flags exit 2."),
+            "bedit" => ("replace, lines, batch, --symbol NAME, --all, --line N, --dry-run, --check-sha256 HASH, --root DIR, --json, mcp", "Exit 0 done, 2 no match or bad request, 3 off limits, 4 changed since you read it, 5 disk error. After 2, 3 and 4 no file has changed."),
+            "bjq" => ("-r, -c, -s, -n, -e, -S, -i, --dry-run, --arg, --argjson, --toml, --yaml, schema", "Prints what jq prints, exit status included. A refused edit leaves the file as it is. Secret paths exit 3. BJQ_OFF=1 sends the jq shim to jq."),
+            _ => ("guide --json, shims enable|disable|status, stats --by-project, versions --no-cache, doctor --pin FILE, list, pack, verify, unpack, mcp-config all", "Versions returns 21 rows including optional bpython. Doctor checks ./config/bloodtools-pin.json by default. Unknown or repeated flags exit 2."),
         }
         out.push(ToolDocEntry {
             index: t.index.clone(), slug: t.slug.clone(), name: t.name.clone(),
@@ -400,7 +402,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         })
     }
     out.push(ToolDocEntry {
-        index: "19",
+        index: "21",
         slug: "bpython",
         name: "bpython (optional)",
         category: "Runtime & VM",

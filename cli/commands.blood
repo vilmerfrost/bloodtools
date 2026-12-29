@@ -161,7 +161,7 @@ priv fn probe_command(program: str, args: Vec<str>) -> (bool, str) needs { std.s
 priv fn probe_tool(name: str, exec_path: str) -> (bool, str) needs { std.sys.Process } {
     let (ok, det) = probe_command(exec_path, ["--version"])
     if ok && name != "bpython" {
-        let prefix = "${name} "
+        let prefix = banner_prefix(name)
         if det.starts_with(prefix) && valid_tag("v${det[prefix.len()..det.len()]}") { return (true, det) }
         return (false, "unexpected --version output from $name")
     }
@@ -468,12 +468,22 @@ pub fn run_install_links(
     if st_self == 0u8 { linked = linked + 1u64 } else { skipped = skipped + 1u64 }
     lines.push(line_self)
     let tools = all_known_tools()
+    let manifest = read_bundle_manifest(self_path)?
     for t in tools {
         let bin_path = std.path.join(std.path.join(src_root, t.name), t.name)
         let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(bin_path))? }
         if st_res is .Ok(st) {
             if st.kind == .File {
                 let (code, msg) = link_one_binary(t.name, bin_path, prefix, force)?
+                if code == 0u8 { linked = linked + 1u64 } else { skipped = skipped + 1u64 }
+                lines.push(msg)
+                continue
+            }
+        }
+        // A bundle runs its embedded tools through links to itself.
+        if manifest is .Some(m) {
+            if find_bundle_entry(m, t.name) is .Some(_) {
+                let (code, msg) = link_one_binary(t.name, self_path, prefix, force)?
                 if code == 0u8 { linked = linked + 1u64 } else { skipped = skipped + 1u64 }
                 lines.push(msg)
                 continue

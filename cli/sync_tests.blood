@@ -12,8 +12,8 @@ test "sync rejects unsafe or contradictory selectors and reuses update validatio
     for argv in bad { assert (try { parse_sync(argv)? }) is .Err(_) }
     let opts = parse_sync(["sync", "--pin", "p", "--host", "a", "--hosts", "b,a,c"])?
     assert opts.hosts.len() == 3 && opts.hosts[2] == "c"
-    for old in ["", "v0.0.1", "v0.4.99", "v0.5.0", "v0.5.1", "v0.5.10"] { assert !supports_update(old) }
-    for modern in ["v0.6.0", "v0.10.0", "v1.0.0"] { assert supports_update(modern) }
+    for old in ["", "v0.0.1", "v0.4.99", "v0.5.0", "v0.5.1", "v0.5.10", "v0.6.0", "v0.6.4"] { assert !supports_update(old) }
+    for modern in ["v0.6.5", "v0.6.10", "v0.7.0", "v0.10.0", "v1.0.0"] { assert supports_update(modern) }
 }
 
 priv fn fixture_pin(tag: str, hash: str) -> SyncPin {
@@ -39,7 +39,7 @@ test "sync refuses invalid pins before any local install, including check and eq
     }
 }
 
-test "sync checks all eighteen executable paths without consulting a mirror" {
+test "sync checks all twenty executable paths without consulting a mirror" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sync-current-")?
         defer std.r#test.TempDir.close(move tmp)?

@@ -31,7 +31,7 @@ Blood answers only what it can answer exactly like the real tool. The rest runs 
   pytest  btest: -k EXPR, -x or --exitfirst with btest 1.5.2+, unless settings such as addopts apply
   rg      bcode: a literal pattern in one named file
   jq      bjq: JSON and JSONL queries, including -rcsneS, --tab, --arg, --argjson and -f
-          Install bjq separately. Terminal output and unsupported options go to jq.
+          bjq ships with the suite. Terminal output and unsupported options go to jq.
 
 Off:  BLOODTOOLS_SHIMS_OFF=1 (all), BGIT_OFF=1, BTEST_OFF=1, BCODE_OFF=1, BJQ_OFF=1,
       BLOODTOOLS_SHIM_GIT=0, BLOODTOOLS_SHIM_JQ=0

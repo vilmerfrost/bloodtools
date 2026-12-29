@@ -114,7 +114,7 @@ MOCK
 chmod +x "$tmp/bssh"
 mkdir -p "$tmp/modern/.local/bin" "$tmp/old/.local/bin" "$tmp/fresh"
 cp ./bloodtools "$tmp/modern/.local/bin/bloodtools"
-printf '#!/bin/sh\necho bloodtools 0.5.5\n' > "$tmp/old/.local/bin/bloodtools"
+printf '#!/bin/sh\necho bloodtools 0.6.0\n' > "$tmp/old/.local/bin/bloodtools"
 chmod +x "$tmp/old/.local/bin/bloodtools"
 remote_sync() {
   ./bloodtools sync --remote-only --pin "$pin" --base-url "file://$tmp" --bssh-bin "$tmp/bssh" --json "$@"

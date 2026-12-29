@@ -66,17 +66,18 @@ fi"#, [])?
     target.complete = true
 }
 
-// Pre-0.6 hubs validate a smaller roster. Bootstrap those with the pinned installer.
+// Hubs before 0.6.5 reject the 20-tool roster. Bootstrap those with the pinned installer.
 // Valid tags have canonical decimal components, so no integer conversion or overflow.
 priv fn supports_update(tag: str) -> bool {
     if tag.is_empty() { return false }
     let parts = tag.split(".")
-    parts[0] != "v0" || parts[1].len() > 1 || parts[1].byte(0) > 53
+    if parts[0] != "v0" || parts[1].len() > 1 || parts[1].byte(0) > 54 { return true }
+    parts[1] == "6" && (parts[2].len() > 1 || parts[2].byte(0) >= 53)
 }
 
 // Pin the installer independently of the release mirror and the artifact pin.
-priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.6.0/install.sh"
-priv const SYNC_INSTALLER_SHA: str = "038ff3b0096c25e0e9c1ba5dd720cd45e769580115258ee8012f2f60a435298c"
+priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.6.5/install.sh"
+priv const SYNC_INSTALLER_SHA: str = "4e0dddf55cb5713a831a7824270d6ffc1b4e436ffb2afa49d7905332fc381494"
 
 priv fn remote_install(opts: SyncOptions, target: SyncTarget) -> str
     needs { std.sys.Process } fails { CliError, std.sys.IoError } {

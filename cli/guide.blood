@@ -1,6 +1,6 @@
 namespace bloodtools
 
-priv const BREAKDOWN: str = "17 bundled Blood CLIs + bloodtools hub + optional bpython runtime + 3 shared libraries (bsafe, bcow, btelemetry — source deps, not CLIs) = 21 repos"
+priv const BREAKDOWN: str = "19 bundled Blood CLIs + bloodtools hub + 3 shared libraries (bsafe, bcow, btelemetry — source deps, not CLIs) = 23 repos, plus the optional bpython runtime"
 
 @derive(std.Json)
 priv struct Tip {
@@ -35,9 +35,11 @@ priv fn render_guide(json: bool) -> str {
             Tip { instead_of: "guessing models", command: "broute pick --task review" },
             Tip { instead_of: "untraced MCP", command: "bproxy mcp --log calls.jsonl -- bcode mcp" },
             Tip { instead_of: "raw shell", command: "bsandbox run --no-net -- /usr/bin/true" },
+            Tip { instead_of: "sed -i", command: "bedit replace a.txt --old x --new y" },
+            Tip { instead_of: "jq", command: "bjq .name package.json" },
             Tip { instead_of: "python3 (optional)", command: "bpython -c 'print(42)'" },
         ],
-        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for local usage and bloodtools shims enable for git, pytest, rg and jq (optional bjq). bgit 2.5.2 handles init, rev-parse and fenced add.",
+        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for local usage and bloodtools shims enable for git, pytest, rg and jq.",
     }
     if json { return "${std.json.encode(card)}\n" }
     let out = ""

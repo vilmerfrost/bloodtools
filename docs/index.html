@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>bloodtools — Developer &amp; Agent Tools at Native Speed</title>
-<meta name="description" content="18 native Blood CLIs and 2 shared libraries for Git, code search, testing, review and infrastructure.">
+<meta name="description" content="20 native Blood CLIs and 3 shared libraries for Git, code search, testing, review and infrastructure.">
 <link rel="icon" type="image/svg+xml" href="assets/mark.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1065,9 +1065,9 @@ a:focus-visible, button:focus-visible {
 <section class="hero-band" id="top">
 <div class="wrap hero-grid">
 <div>
-<div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>Blood 0.0.26 · 18 CLIs · v0.6.0 · 395/395 torture checks</span></div>
+<div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>Blood 0.0.26 · 20 CLIs · v0.6.5 · 514/514 torture checks</span></div>
 <h1 class="hero-title">Developer tools at <mark class="stamp">native speed</mark></h1>
-<p class="hero-sub">Search code, prepare worktrees, run tests and review changes with <span class="hi">18 Pure-Blood CLIs</span>. One install for macOS arm64 or Linux x86_64.</p>
+<p class="hero-sub">Search code, prepare worktrees, run tests and review changes with <span class="hi">20 Pure-Blood CLIs</span>. One install for macOS arm64 or Linux x86_64.</p>
 <div class="install-line">
 <div class="install-cmd-scroll"><span class="install-prompt" aria-hidden="true">$</span><code class="install-cmd" id="install-cmd">curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh</code></div>
 <button class="btn-crimson" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh" aria-label="Copy install command">Copy</button>
@@ -1075,13 +1075,13 @@ a:focus-visible, button:focus-visible {
 <div class="install-variants">
 <div class="install-variant-row"><span class="install-variant-lbl">1-file E2B/VPS drop-in:</span><code class="install-variant-code">--single-file</code><button class="btn-copy-inline" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file" aria-label="Copy single-file install command">Copy</button><span class="install-variant-sep" aria-hidden="true">·</span><span class="install-variant-lbl">Build from source:</span><code class="install-variant-code">--from-source</code></div>
 </div>
-<p class="install-variant-lbl">Check for updates to all 18 tools with <code class="install-variant-code">bloodtools update --check</code> and install with <code class="install-variant-code">bloodtools update</code>.</p>
+<p class="install-variant-lbl">Check for updates to all 20 tools with <code class="install-variant-code">bloodtools update --check</code> and install with <code class="install-variant-code">bloodtools update</code>.</p>
 <p class="install-variant-lbl">Use <code class="install-variant-code">bloodtools sync</code> for pinned releases across hosts.</p>
 <div class="hero-specs">
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>No compiler required</span>
 <span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>2–34 MB in benchmarks</span>
-<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>20 public repositories</span>
-<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>2 shared libraries</span>
+<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>23 public repositories</span>
+<span class="hero-spec-item"><span class="hero-spec-mark" aria-hidden="true">/</span>3 shared libraries</span>
 </div>
 </div>
 <div class="hero-art">
@@ -1127,12 +1127,12 @@ a:focus-visible, button:focus-visible {
 <div>
 <div class="race-tabs" role="tablist" aria-label="Benchmark speed race workloads">
 <button class="race-tab" id="race-tab-0" type="button" role="tab" aria-controls="race-stage" aria-selected="true" data-race-idx="0">Linux Kernel Search</button>
-<button class="race-tab" id="race-tab-1" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="1">Postgres Tests</button>
+<button class="race-tab" id="race-tab-1" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="1">Subprocess Tests</button>
 <button class="race-tab" id="race-tab-2" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="2">VS Code Scan</button>
 <button class="race-tab" id="race-tab-3" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="3">50-User Web Load</button>
 <button class="race-tab" id="race-tab-4" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="4">AI Log Compression</button>
-<button class="race-tab" id="race-tab-5" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="5">Instant Worktrees</button>
-<button class="race-tab" id="race-tab-6" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="6">In-Process Merge</button>
+<button class="race-tab" id="race-tab-5" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="5">Instant Clones</button>
+<button class="race-tab" id="race-tab-6" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="6">Git Init</button>
 <button class="race-tab" id="race-tab-7" type="button" role="tab" aria-controls="race-stage" aria-selected="false" data-race-idx="7">AI Command Firewall</button>
 </div>
 <div class="race-stage" id="race-stage" role="tabpanel" aria-labelledby="race-tab-0">
@@ -1141,17 +1141,17 @@ a:focus-visible, button:focus-visible {
 <div><div class="track-head"><span class="track-name-blood" id="race-blood-lbl">bbrain (Blood 0.0.26)</span><span class="track-time-blood num" id="race-blood-time">3.19 ms · DONE</span></div><div class="track-rail"><div class="track-fill-blood" id="race-blood-bar" style="width:100%"></div></div></div>
 <div><div class="track-head"><span class="track-name-stock" id="race-stock-lbl">Full-repo search</span><span class="track-time-stock num" id="race-stock-time">&gt; 224 s</span></div><div class="track-rail"><div class="track-fill-stock" id="race-stock-bar" style="width:100%"></div></div></div>
 </div>
-<div class="race-foot"><span><mark class="stamp-inline" id="race-badge">12.16 MB RSS</mark></span><span class="num" id="race-mem">1.24 GB+ baseline RAM · 19/19 torture checks</span></div>
+<div class="race-foot"><span><mark class="stamp-inline" id="race-badge">12.16 MB RSS</mark></span><span class="num" id="race-mem">1.24 GB+ baseline RAM · 20/20 torture checks</span></div>
 </div>
 <div class="race-summary-list" id="race-summary-list">
 <div class="race-ledger-item active" data-ledger-idx="0"><div class="rl-top">bbrain</div><div class="rl-val num">3.19 ms</div><div class="rl-sub num">12.16 MB RSS<span>vs &gt; 224 s</span></div></div>
-<div class="race-ledger-item" data-ledger-idx="1"><div class="rl-top">btest</div><div class="rl-val num">41.0 ms</div><div class="rl-sub num">1,176× faster<span>vs 48.22 s</span></div></div>
+<div class="race-ledger-item" data-ledger-idx="1"><div class="rl-top">btest</div><div class="rl-val num">296 ms</div><div class="rl-sub num">16.3× faster<span>vs 4.83 s</span></div></div>
 <div class="race-ledger-item" data-ledger-idx="2"><div class="rl-top">bsynth</div><div class="rl-val num">566 ms</div><div class="rl-sub num">28.0× faster<span>vs 15.83 s</span></div></div>
 <div class="race-ledger-item" data-ledger-idx="3"><div class="rl-top">bview</div><div class="rl-val num">1.03 ms</div><div class="rl-sub num">34,492 req/s<span>vs 462 ms</span></div></div>
 <div class="race-ledger-item" data-ledger-idx="4"><div class="rl-top">bcomp</div><div class="rl-val num">57 µs</div><div class="rl-sub num">1.28 GB/s<span>99.87M tokens saved</span></div></div>
-<div class="race-ledger-item" data-ledger-idx="5"><div class="rl-top">bsap</div><div class="rl-val num">5.5 ms</div><div class="rl-sub num">100× faster<span>vs 550 ms</span></div></div>
-<div class="race-ledger-item" data-ledger-idx="6"><div class="rl-top">bgit</div><div class="rl-val num">0.19 ms</div><div class="rl-sub num">22× faster<span>vs 4.2 ms</span></div></div>
-<div class="race-ledger-item" data-ledger-idx="7"><div class="rl-top">bguard</div><div class="rl-val num">28 µs</div><div class="rl-sub num">569× faster<span>vs 15.93 ms</span></div></div>
+<div class="race-ledger-item" data-ledger-idx="5"><div class="rl-top">bsap</div><div class="rl-val num">32.8 ms</div><div class="rl-sub num">23.6× faster<span>vs 773 ms</span></div></div>
+<div class="race-ledger-item" data-ledger-idx="6"><div class="rl-top">bgit</div><div class="rl-val num">3.00 ms</div><div class="rl-sub num">2.5× faster<span>vs 7.50 ms</span></div></div>
+<div class="race-ledger-item" data-ledger-idx="7"><div class="rl-top">bguard</div><div class="rl-val num">2.24 ms</div><div class="rl-sub num">6.5× faster<span>vs 14.5 ms</span></div></div>
 </div>
 </div>
 </div>
@@ -1160,13 +1160,13 @@ a:focus-visible, button:focus-visible {
 <div class="wrap bs-band-grid">
 <aside class="bs-rail">
 <div class="rail-num">02 / THE SUITE</div>
-<h2 class="rail-title">18 native <mark class="stamp">tools</mark></h2>
-<p class="rail-note">The hub bundles 17 CLIs. Run <code>bloodtools guide</code> for examples. Filter by task or copy a command to try it locally.</p>
+<h2 class="rail-title">20 native <mark class="stamp">tools</mark></h2>
+<p class="rail-note">The hub bundles 19 CLIs. Run <code>bloodtools guide</code> for examples. Filter by task or copy a command to try it locally.</p>
 <div class="filter-stack" role="tablist" aria-label="Filter tools by category">
-<button class="filter-btn" type="button" role="tab" aria-selected="true" data-cat="all"><span>All tools</span><span class="num">18</span></button>
+<button class="filter-btn" type="button" role="tab" aria-selected="true" data-cat="all"><span>All tools</span><span class="num">20</span></button>
 <button class="filter-btn" type="button" role="tab" aria-selected="false" data-cat="testing"><span>Testing &amp; QA</span><span class="num">02</span></button>
 <button class="filter-btn" type="button" role="tab" aria-selected="false" data-cat="remote"><span>Remote &amp; Fleet</span><span class="num">06</span></button>
-<button class="filter-btn" type="button" role="tab" aria-selected="false" data-cat="context"><span>Code &amp; Context</span><span class="num">06</span></button>
+<button class="filter-btn" type="button" role="tab" aria-selected="false" data-cat="context"><span>Code &amp; Context</span><span class="num">08</span></button>
 <button class="filter-btn" type="button" role="tab" aria-selected="false" data-cat="hunting"><span>Bug Hunting</span><span class="num">04</span></button>
 </div>
 </aside>
@@ -1177,9 +1177,9 @@ a:focus-visible, button:focus-visible {
   <path class="btest-draw" fill="none" stroke="#FF8D9C" stroke-width="2.6" stroke-linecap="square" stroke-linejoin="miter" pathLength="40" d="M19.8,39.2L28.5,47.8L44.2,32.1"/>
 </svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">01</span><h3 class="tool-name">btest</h3><span class="tool-cat-tag">Testing &amp; QA</span></div><span class="tool-stat-hi num">31.7× faster cold DB · 1,957× faster warm</span></div>
-<p class="tool-desc">Use btest --version or btest pytest --help. Version 1.5.0 resets cache keys. --compact shows only the summary and rerun: preserves flags. Detect .venv or select --python PATH. Confirm failures with stock pytest in auto mode. Test pgvector and row-level security (RLS) locally or connect with native psycopg over TCP.</p>
-<div class="tool-meta-line num">13.2 MB memory · 34/34 stress checks + 50/50 mutate</div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">01</span><h3 class="tool-name">btest</h3><span class="tool-cat-tag">Testing &amp; QA</span></div><span class="tool-stat-hi num">400 subprocess tests in 296 ms · 16.3× faster</span></div>
+<p class="tool-desc">Use btest --version or btest pytest --help. Version 1.5.4 forks Python child processes from a warm zygote, shards suites with --shard K/M and shortens sleeps with --time-scale N. --compact shows only the summary and rerun: preserves flags. Detect .venv or select --python PATH. Confirm failures with stock pytest in auto mode. Test pgvector and row-level security (RLS) locally or connect with native psycopg over TCP.</p>
+<div class="tool-meta-line num">v1.5.4 · 111/111 tests · 40/40 torture + 50/50 mutate</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">btest pytest tests/ --cache-shared --changed-from main --progress-jsonl</code><button class="btn-copy-inline" type="button" data-copy="btest pytest tests/ --cache-shared --changed-from main --progress-jsonl" aria-label="Copy btest command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/btest" target="_blank" rel="noopener noreferrer" aria-label="Open btest on GitHub">github.com/vilmerfrost/btest →</a></div>
 </div>
 </article>
@@ -1222,7 +1222,7 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">03</span><h3 class="tool-name">bssh</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">39 µs RTT · 0.49 ms PTY resume · 99.9% log cut</span></div>
 <p class="tool-desc">Tap Paste on the first mobile keybar. Use bssh service install --os macos --background for remote terminal prompts. Resume a PTY in 0.49 ms.</p>
-<div class="tool-meta-line num">3.9 MB idle memory · 32/32 stress checks passed</div>
+<div class="tool-meta-line num">v1.5.1 · 3.9 MB idle memory · 37/37 stress checks passed</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bssh offload &lt;host&gt; --back --policy ./bssh.toml -- cargo test</code><button class="btn-copy-inline" type="button" data-copy="bssh offload &lt;host&gt; --back --policy ./bssh.toml -- cargo test" aria-label="Copy bssh command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bssh" target="_blank" rel="noopener noreferrer" aria-label="Open bssh on GitHub">github.com/vilmerfrost/bssh →</a></div>
 </div>
 </article>
@@ -1298,35 +1298,35 @@ a:focus-visible, button:focus-visible {
 </svg></div>
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">09</span><h3 class="tool-name">broute</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">453 µs warm pick · 682 B JSON · 86% smaller</span></div>
-<p class="tool-desc">broute 1.5.0 collects usage with broute quota --live and broute watch --live. Route picks read a snapshot with reset times and shared account pools.</p>
-<div class="tool-meta-line num">13.1 MB memory · 73/73 unit tests passed</div>
+<p class="tool-desc">broute 1.5.1 collects usage with broute quota --live and broute watch --live. Route picks read a snapshot with reset times and shared account pools.</p>
+<div class="tool-meta-line num">v1.5.1 · 13.1 MB memory · 106/106 unit tests passed</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">broute quota --live --json</code><button class="btn-copy-inline" type="button" data-copy="broute quota --live --json" aria-label="Copy broute command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/broute" target="_blank" rel="noopener noreferrer" aria-label="Open broute on GitHub">github.com/vilmerfrost/broute →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="context">
 <div class="tool-icon-bare"><svg class="tool-svg" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true"><path d="M22 18v29m0-14c0-7 20-2 20-15M18 18a4 4 0 1 1 8 0a4 4 0 1 1-8 0M38 17a4 4 0 1 1 8 0a4 4 0 1 1-8 0M18 47a4 4 0 1 1 8 0a4 4 0 1 1-8 0" fill="none" stroke="#E51732" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">10</span><h3 class="tool-name">bgit</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">0.07 ms log · 0.19 ms merge-tree</span></div>
-<p class="tool-desc">Read history, stage files with add, commit and merge trees natively. Missing targets exit 2. Use the same engine as a library, CLI or .bext extension.</p>
-<div class="tool-meta-line num">v2.5.0 · 67/67 tests · 24/24 torture</div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">10</span><h3 class="tool-name">bgit</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">3.00 ms init · git takes 7.50 ms</span></div>
+<p class="tool-desc">Run init and rev-parse, read history, stage files with add, commit and merge trees natively. Missing targets exit 2. Use the same engine as a library, CLI or .bext extension.</p>
+<div class="tool-meta-line num">v2.5.2 · 81/81 tests · 27/27 torture</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bgit --json log -n 5</code><button class="btn-copy-inline" type="button" data-copy="bgit --json log -n 5" aria-label="Copy bgit command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bgit" target="_blank" rel="noopener noreferrer" aria-label="Open bgit on GitHub">github.com/vilmerfrost/bgit →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="context">
 <div class="tool-icon-bare"><svg class="tool-svg" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true"><path d="m20 21-12 11 12 11m24-22 12 11-12 11M37 12 27 52" fill="none" stroke="#E51732" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">11</span><h3 class="tool-name">bcode</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">1.88 ms read · 1,938 B tools/list</span></div>
-<p class="tool-desc">Read, search, glob, outline and pack source files. The MCP server exposes code_pack and checks arguments strictly.</p>
-<div class="tool-meta-line num">v2.5.0 · 32/32 tests · 20/20 torture</div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">11</span><h3 class="tool-name">bcode</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">9.7 ms tree of 5,000 files · 2,160 B tools/list</span></div>
+<p class="tool-desc">Map a repository with bcode tree, then read, search, glob, outline and pack source files. The MCP server exposes code_pack and checks arguments strictly.</p>
+<div class="tool-meta-line num">v2.5.1 · 45/45 tests · 29/29 torture</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bcode read README.md --start 1 --end 10 --json</code><button class="btn-copy-inline" type="button" data-copy="bcode read README.md --start 1 --end 10 --json" aria-label="Copy bcode command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bcode" target="_blank" rel="noopener noreferrer" aria-label="Open bcode on GitHub">github.com/vilmerfrost/bcode →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="remote">
 <div class="tool-icon-bare"><svg class="tool-svg" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true"><path d="M10 10h32v32H10zM23 51h29V23" fill="none" stroke="#E51732" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">12</span><h3 class="tool-name">bsap</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">5.5 ms warm claim · 99.5% disk saved</span></div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">12</span><h3 class="tool-name">bsap</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">32.8 ms for 5,000 files · cp -R takes 773 ms</span></div>
 <p class="tool-desc">Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap.</p>
-<div class="tool-meta-line num">v2.5.0 · 16/16 tests · 15/15 torture</div>
+<div class="tool-meta-line num">v2.5.1 · 20/20 tests · 17/17 torture</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bsap list . --json</code><button class="btn-copy-inline" type="button" data-copy="bsap list . --json" aria-label="Copy bsap command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bsap" target="_blank" rel="noopener noreferrer" aria-label="Open bsap on GitHub">github.com/vilmerfrost/bsap →</a></div>
 </div>
 </article>
@@ -1335,16 +1335,16 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">13</span><h3 class="tool-name">blint</h3><span class="tool-cat-tag">Bug Hunting</span></div><span class="tool-stat-hi num">3–8 ms review</span></div>
 <p class="tool-desc">Pipe a patch to blint review --diff - or use blint review --help. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0.</p>
-<div class="tool-meta-line num">v2.5.0 · 24/24 tests · 19/19 torture</div>
+<div class="tool-meta-line num">v2.5.0 · 25/25 tests · 19/19 torture</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">blint review --base main --format sarif</code><button class="btn-copy-inline" type="button" data-copy="blint review --base main --format sarif" aria-label="Copy blint command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/blint" target="_blank" rel="noopener noreferrer" aria-label="Open blint on GitHub">github.com/vilmerfrost/blint →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="hunting">
 <div class="tool-icon-bare"><svg class="tool-svg" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true"><path d="M32 6 11 15v14q0 17 21 28 21-11 21-28V15zM23 32l6 6 12-14" fill="none" stroke="#E51732" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">14</span><h3 class="tool-name">bguard</h3><span class="tool-cat-tag">Bug Hunting</span></div><span class="tool-stat-hi num">Cold median · 1.591 ms Mac · 0.786 ms Linux</span></div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">14</span><h3 class="tool-name">bguard</h3><span class="tool-cat-tag">Bug Hunting</span></div><span class="tool-stat-hi num">2.24 ms cold · minimal Python hook takes 14.5 ms</span></div>
 <p class="tool-desc">Zero-Friction Hard-Denylist on all seven providers. Everyday commands and non-admin gh pr merge pass by default. Keep merge approval in the host. Group A blocks secrets via bsafe.fence, forced or deleting pushes, GitHub credentials, admin merges and catastrophic destruction. Repeat --policy-dir for local denies. Pair match_exec with allow_secret_globs for a trusted script. Use [[escalate]] for approval hooks. See bguard hook --help.</p>
-<div class="tool-meta-line num">v3.1.0 · 68/68 tests · 44/44 torture</div>
+<div class="tool-meta-line num">v3.2.2 · 94/94 tests · 66/66 torture</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bguard dispatch --provider claude --policy-dir DIR --escalate-cmd PATH</code><button class="btn-copy-inline" type="button" data-copy="bguard dispatch --provider claude --policy-dir DIR --escalate-cmd PATH" aria-label="Copy bguard command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bguard" target="_blank" rel="noopener noreferrer" aria-label="Open bguard on GitHub">github.com/vilmerfrost/bguard →</a></div>
 </div>
 </article>
@@ -1353,7 +1353,7 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">15</span><h3 class="tool-name">bcloud</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">520 probes · 0 bytes leaked</span></div>
 <p class="tool-desc">Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction.</p>
-<div class="tool-meta-line num">v2.5.0 · 66/66 tests · 11/11 torture</div>
+<div class="tool-meta-line num">v2.5.0 · 68/68 tests · 11/11 torture</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bcloud bicep audit .</code><button class="btn-copy-inline" type="button" data-copy="bcloud bicep audit ." aria-label="Copy bcloud command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bcloud" target="_blank" rel="noopener noreferrer" aria-label="Open bcloud on GitHub">github.com/vilmerfrost/bcloud →</a></div>
 </div>
 </article>
@@ -1365,7 +1365,7 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">16</span><h3 class="tool-name">bproxy</h3><span class="tool-cat-tag">Remote &amp; Fleet</span></div><span class="tool-stat-hi num">Live streams and offline replay</span></div>
 <p class="tool-desc">Record HTTP/SSE and MCP stdio calls, stop loops and replay from a local log. Export rate limits for broute.</p>
-<div class="tool-meta-line num">v1.0.0 · 24/24 tests · 24/24 torture</div>
+<div class="tool-meta-line num">v1.0.0 · 25/25 tests · 24/24 torture</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bproxy mcp --log calls.jsonl -- bcode mcp</code><button class="btn-copy-inline" type="button" data-copy="bproxy mcp --log calls.jsonl -- bcode mcp" aria-label="Copy bproxy command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bproxy" target="_blank" rel="noopener noreferrer" aria-label="Open bproxy on GitHub">github.com/vilmerfrost/bproxy →</a></div>
 </div>
 </article>
@@ -1377,23 +1377,47 @@ a:focus-visible, button:focus-visible {
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">17</span><h3 class="tool-name">bsandbox</h3><span class="tool-cat-tag">Bug Hunting</span></div><span class="tool-stat-hi num">Kernel policy on both platforms</span></div>
 <p class="tool-desc">Restrict command access to files and networks with macOS Seatbelt or Linux Landlock and seccomp.</p>
-<div class="tool-meta-line num">v1.0.0 · 23/23 tests · 64/64 torture</div>
+<div class="tool-meta-line num">v1.0.0 · 24/24 tests · 64/64 torture</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bsandbox run --no-net -- /usr/bin/true</code><button class="btn-copy-inline" type="button" data-copy="bsandbox run --no-net -- /usr/bin/true" aria-label="Copy bsandbox command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bsandbox" target="_blank" rel="noopener noreferrer" aria-label="Open bsandbox on GitHub">github.com/vilmerfrost/bsandbox →</a></div>
+</div>
+</article>
+<article class="tool-row" data-cat="context">
+<div class="tool-icon-bare"><svg class="tool-svg icon-broute" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+  <path class="broute-body" fill="#E51732" d="M32,1C37.5,13 55,24 55,40A23,23 0 0 1 28.5,62.73V43A4.5,4.5 0 0 1 33,38.5H37.5V45L49,35L37.5,25V31.5H33A11.5,11.5 0 0 0 21.5,43V60.46A23,23 0 0 1 9,40C9,24 26.5,13 32,1z"/>
+  <circle class="broute-ping" cx="44" cy="35" r="4.5" fill="none" stroke="#FF8293" stroke-width="1.8"/>
+</svg></div>
+<div class="tool-main">
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">18</span><h3 class="tool-name">bedit</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">2.1 ms one file · 0.28 ms over MCP</span></div>
+<p class="tool-desc">Edit exact text, line ranges or one symbol, or many files in one all-or-nothing batch. A miss prints the closest lines. Secrets and .git stay off limits.</p>
+<div class="tool-meta-line num">v1.0.0 · 32/32 tests · 31/31 torture</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bedit replace src/app.ts --symbol Store.save --old 'return null' --new 'return row' --dry-run</code><button class="btn-copy-inline" type="button" data-copy="bedit replace src/app.ts --symbol Store.save --old 'return null' --new 'return row' --dry-run" aria-label="Copy bedit command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bedit" target="_blank" rel="noopener noreferrer" aria-label="Open bedit on GitHub">github.com/vilmerfrost/bedit →</a></div>
+</div>
+</article>
+<article class="tool-row" data-cat="context">
+<div class="tool-icon-bare"><svg class="tool-svg icon-broute" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true">
+  <path class="broute-body" fill="#E51732" d="M32,1C37.5,13 55,24 55,40A23,23 0 0 1 28.5,62.73V43A4.5,4.5 0 0 1 33,38.5H37.5V45L49,35L37.5,25V31.5H33A11.5,11.5 0 0 0 21.5,43V60.46A23,23 0 0 1 9,40C9,24 26.5,13 32,1z"/>
+  <circle class="broute-ping" cx="44" cy="35" r="4.5" fill="none" stroke="#FF8293" stroke-width="1.8"/>
+</svg></div>
+<div class="tool-main">
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">19</span><h3 class="tool-name">bjq</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">10,000 lines in 4.0 ms · jq takes 17.2 ms</span></div>
+<p class="tool-desc">Run the jq language on JSON, JSONL, TOML and YAML. Edit files in place with -i, keeping TOML and YAML comments. bjq schema FILE prints the shape of a file.</p>
+<div class="tool-meta-line num">v1.0.0 · 32/32 tests · 41/41 torture</div>
+<div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bjq -c 'select(.level == &quot;error&quot;)' log.jsonl</code><button class="btn-copy-inline" type="button" data-copy="bjq -c 'select(.level == &quot;error&quot;)' log.jsonl" aria-label="Copy bjq command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bjq" target="_blank" rel="noopener noreferrer" aria-label="Open bjq on GitHub">github.com/vilmerfrost/bjq →</a></div>
 </div>
 </article>
 <article class="tool-row" data-cat="context">
 <div class="tool-icon-bare"><svg class="tool-svg" viewBox="0 0 64 64" width="52" height="52" aria-hidden="true"><path d="M7 12h50v40H7zM17 23l9 9-9 9m17 0h12" fill="none" stroke="#E51732" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/></svg></div>
 <div class="tool-main">
-<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">18</span><h3 class="tool-name">bloodtools</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">&lt; 5 ms warm inventory</span></div>
-<p class="tool-desc">Use bloodtools guide for command examples, doctor --pin FILE for drift and bloodtools sync --pin FILE across hosts. Blood 0.0.26 builds passed 395/395 torture checks and 50/50 btest mutation checks.</p>
-<div class="tool-meta-line num">v0.6.0 · 18 CLIs · 2 shared libraries</div>
+<div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">20</span><h3 class="tool-name">bloodtools</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">&lt; 5 ms warm inventory</span></div>
+<p class="tool-desc">Use bloodtools guide for command examples, bloodtools shims enable for drop-in git, pytest, rg and jq, doctor --pin FILE for drift and bloodtools sync --pin FILE across hosts. Blood 0.0.26 builds passed 514/514 torture checks and 50/50 btest mutation checks.</p>
+<div class="tool-meta-line num">v0.6.5 · 20 CLIs · 3 shared libraries</div>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bloodtools guide</code><button class="btn-copy-inline" type="button" data-copy="bloodtools guide" aria-label="Copy bloodtools command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer" aria-label="Open bloodtools on GitHub">github.com/vilmerfrost/bloodtools →</a></div>
 </div>
 </article>
 </div>
 </div>
 </section>
-<section class="bs-band" id="libraries"><div class="wrap bs-band-grid"><aside class="bs-rail"><div class="rail-num">03 / SOURCE PACKAGES</div><h2 class="rail-title">Shared Libraries</h2></aside><div><p class="doc-p">These two Pure-Blood packages ship as source dependencies. The installer adds no commands for them.</p><div class="tool-ref-list"><article class="tool-ref-card library"><div class="tool-ref-head"><h3 class="tool-ref-name">bsafe</h3><a class="tool-repo-link" href="https://github.com/vilmerfrost/bsafe">github.com/vilmerfrost/bsafe →</a></div><p class="tool-ref-summary">A .Fs-only secret fence pins files between checking and reading to prevent TOCTOU races. It also redacts sensitive output.</p><div class="tool-meta-line num">v0.1.0 · 31/31 tests</div></article><article class="tool-ref-card library"><div class="tool-ref-head"><h3 class="tool-ref-name">bcow</h3><a class="tool-repo-link" href="https://github.com/vilmerfrost/bcow">github.com/vilmerfrost/bcow →</a></div><p class="tool-ref-summary">Copy-on-write cloning for worktrees. A 38-line C11 shim calls clonefile on APFS and FICLONE on Linux.</p><div class="tool-meta-line num">v0.1.0 · 9/9 macOS APFS · 8/8 Linux ARM64</div></article></div></div></div></section>
+<section class="bs-band" id="libraries"><div class="wrap bs-band-grid"><aside class="bs-rail"><div class="rail-num">03 / SOURCE PACKAGES</div><h2 class="rail-title">Shared Libraries</h2></aside><div><p class="doc-p">These three Pure-Blood packages ship as source dependencies. The installer adds no commands for them.</p><div class="tool-ref-list"><article class="tool-ref-card library"><div class="tool-ref-head"><h3 class="tool-ref-name">bsafe</h3><a class="tool-repo-link" href="https://github.com/vilmerfrost/bsafe">github.com/vilmerfrost/bsafe →</a></div><p class="tool-ref-summary">A .Fs-only secret fence pins files between checking and reading to prevent TOCTOU races. It also redacts sensitive output.</p><div class="tool-meta-line num">v0.1.0 · 31/31 tests</div></article><article class="tool-ref-card library"><div class="tool-ref-head"><h3 class="tool-ref-name">bcow</h3><a class="tool-repo-link" href="https://github.com/vilmerfrost/bcow">github.com/vilmerfrost/bcow →</a></div><p class="tool-ref-summary">Copy-on-write cloning for worktrees. A 38-line C11 shim calls clonefile on APFS and FICLONE on Linux.</p><div class="tool-meta-line num">v0.1.0 · 9/9 macOS APFS · 8/8 Linux ARM64</div></article><article class="tool-ref-card library"><div class="tool-ref-head"><h3 class="tool-ref-name">btelemetry</h3><a class="tool-repo-link" href="https://github.com/vilmerfrost/btelemetry">github.com/vilmerfrost/btelemetry →</a></div><p class="tool-ref-summary">A local usage log with a 10 MiB limit. It records command, time, memory and exit status, never arguments or full paths. Read it with bloodtools stats.</p><div class="tool-meta-line num">v0.1.0 · 17/17 tests</div></article></div></div></div></section>
 <section class="bs-band" id="why-blood">
 <div class="wrap bs-band-grid">
 <aside class="bs-rail">
@@ -1412,7 +1436,7 @@ a:focus-visible, button:focus-visible {
 </article>
 <article class="manifesto-item">
 <div><div class="mf-badge">C // REMOTE FLEET &amp; IPHONE</div><h3 class="mf-title">bssh: Encrypted multi-machine hub in under 4 MB of RAM</h3><p class="mf-body">Replace sluggish remote shells and fragile tunnels with a 3.9 MB encrypted daemon featuring 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, --policy &lt;toml&gt; (exit 77), outbound phone relay with Face ID Passkey, and a zero-bloat Red &amp; Black Web/PWA UI.</p></div>
-<div class="mf-metrics"><div><div class="mf-m-val num">0.49 ms</div><div class="mf-m-lbl">PTY resume</div></div><div><div class="mf-m-val num">32 / 32</div><div class="mf-m-lbl">Stress checks PASS</div></div></div>
+<div class="mf-metrics"><div><div class="mf-m-val num">0.49 ms</div><div class="mf-m-lbl">PTY resume</div></div><div><div class="mf-m-val num">37 / 37</div><div class="mf-m-lbl">Stress checks PASS</div></div></div>
 </article>
 </div>
 </div>
@@ -1420,7 +1444,7 @@ a:focus-visible, button:focus-visible {
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>3.9 ms</strong> by pure Blood 0.0.26 · Audited <strong>0 bugs</strong> by bview</div>
+<div class="footer-stamp num">Generated in <strong>4.7 ms</strong> by pure Blood 0.0.26 · Audited <strong>0 bugs</strong> by bview</div>
 <div class="footer-links">
 <a class="footer-link" href="docs/">Docs</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
@@ -1431,7 +1455,7 @@ a:focus-visible, button:focus-visible {
 </footer>
 <script>
 (function() {
-var RACES = [{"tool":"bbrain","title":"Search 1,001,463 Linux kernel items","sub":"Across 11.49M postings, queries took 3.19 ms at p50 and 5.94 ms at p95. A warm --git-only refresh of VS Code took 1.12 ms.","bDisp":"3.19 ms","sDisp":"> 224 s","sName":"Full-repo search","badge":"12.16 MB RSS","mem":"1.24 GB+ baseline RAM · 19/19 torture checks","barPct":100,"bMs":3,"sMs":224000},{"tool":"btest","title":"Check 761 Postgres tests across 58 modules","sub":"A shared WAL reuses results across worktrees. A warm check took 41.0 ms. With a cold database, btest was 31.7× faster than stock pytest.","bDisp":"41.0 ms","sDisp":"48.22 s","sName":"Stock pytest","badge":"1,176× faster","mem":"13.3 MB peak · 33/33 torture · 50/50 mutation · 178/178 pytest parity","barPct":100,"bMs":41,"sMs":48220},{"tool":"bsynth","title":"Scan 3.15 million lines of VS Code","sub":"bsynth checked 10,086 files in 566 ms and simulated 2.41M crash timelines per second.","bDisp":"566 ms","sDisp":"15.83 s","sName":"Single-threaded scan","badge":"28.0× faster","mem":"33.2 MB peak · 13/13 torture checks","barPct":100,"bMs":566,"sMs":15830},{"tool":"bview","title":"Simulate 50 concurrent web users","sub":"bview sustained 34,492 requests per second with a 1.03 ms median response. Self-healing references help recover from page changes.","bDisp":"1.03 ms","sDisp":"462 ms","sName":"Browser per user","badge":"34,492 req/s","mem":"12.9 MB peak · 37/37 torture checks · 0 leaked Chrome tabs","barPct":100,"bMs":1,"sMs":462},{"tool":"bcomp","title":"Compress 8.46 GB of AI logs in 238,739 calls","sub":"At 57 µs per call, bcomp saved 99.87M tokens. Repeated failures used 98.73% fewer tokens with --session. The bars show one call and the estimated time for all 8.46 GB at 1.28 GB/s.","bDisp":"57 µs","sDisp":"≈6.61 s","sName":"Full log estimate (207.2M tokens)","badge":"1.28 GB/s","mem":"99.87M tokens saved · 16/16 torture checks · 0 dropped errors","barPct":100,"bMs":1,"sMs":6610},{"tool":"bsap","title":"Claim a warm Git worktree","sub":"A cold claim took 0.20 s for 384 MB across 1,536 files. Cloning 10 MiB used 52 KiB instead of 10.3 MB, saving 99.5% of disk space.","bDisp":"5.5 ms","sDisp":"550 ms","sName":"git worktree add","badge":"100× faster","mem":"15/15 torture checks · 0 branch races","barPct":100,"bMs":6,"sMs":550},{"tool":"bgit","title":"Merge three Git trees in memory","sub":"A warm merge-tree took 0.19 ms in process. Reading the last 50 commits with log -n 50 took 0.07 ms.","bDisp":"0.19 ms","sDisp":"4.2 ms","sName":"Spawned git","badge":"22× faster","mem":"0 child processes · 0 bytes written to disk · 14/14 torture checks","barPct":100,"bMs":1,"sMs":4},{"tool":"bguard","title":"Screen AI commands before execution","sub":"Direct hook on Apple Silicon: 28 µs streaming and 1.45 ms cold. Linux: 24.6 µs streaming and 0.85 ms cold.","bDisp":"28 µs","sDisp":"15.93 ms","sName":"Minimal python3 hook","badge":"569× faster","mem":"44/44 torture checks · 188/188 hostile inputs denied","barPct":100,"bMs":1,"sMs":16}];
+var RACES = [{"tool":"bbrain","title":"Search 1,001,463 Linux kernel items","sub":"Across 11.49M postings, queries took 3.19 ms at p50 and 5.94 ms at p95. A warm --git-only refresh of VS Code took 1.12 ms.","bDisp":"3.19 ms","sDisp":"> 224 s","sName":"Full-repo search","badge":"12.16 MB RSS","mem":"1.24 GB+ baseline RAM · 20/20 torture checks","barPct":100,"bMs":3.19,"sMs":224000.0},{"tool":"btest","title":"Run 400 Python tests that each start Python","sub":"20 unittest modules, each test starts its own Python child. btest 1.5.4 ran them in your own CPython through a warm fork zygote, without a cache. Stock pytest took 7.41 s. Medians of 5 runs on Apple Silicon.","bDisp":"296 ms","sDisp":"4.83 s","sName":"python3 -m unittest","badge":"16.3× faster","mem":"0 false greens · 40/40 torture · 50/50 mutation","barPct":100,"bMs":296.0,"sMs":4830.0},{"tool":"bsynth","title":"Scan 3.15 million lines of VS Code","sub":"bsynth checked 10,086 files in 566 ms and simulated 2.41M crash timelines per second.","bDisp":"566 ms","sDisp":"15.83 s","sName":"Single-threaded scan","badge":"28.0× faster","mem":"33.2 MB peak · 14/14 torture checks","barPct":100,"bMs":566.0,"sMs":15830.0},{"tool":"bview","title":"Simulate 50 concurrent web users","sub":"bview sustained 34,492 requests per second with a 1.03 ms median response. Self-healing references help recover from page changes.","bDisp":"1.03 ms","sDisp":"462 ms","sName":"Browser per user","badge":"34,492 req/s","mem":"12.9 MB peak · 37/37 torture checks · 0 leaked Chrome tabs","barPct":100,"bMs":1.03,"sMs":462.0},{"tool":"bcomp","title":"Compress 8.46 GB of AI logs in 238,739 calls","sub":"At 57 µs per call, bcomp saved 99.87M tokens. Repeated failures used 98.73% fewer tokens with --session. The bars show one call and the estimated time for all 8.46 GB at 1.28 GB/s.","bDisp":"57 µs","sDisp":"≈6.61 s","sName":"Full log estimate (207.2M tokens)","badge":"1.28 GB/s","mem":"99.87M tokens saved · 17/17 torture checks · 0 dropped errors","barPct":100,"bMs":0.057,"sMs":6610.0},{"tool":"bsap","title":"Clone a 5,000-file dependency folder","sub":"bsap 2.5.1 with --trust-cache for a folder you already checked. The default clone also scans for secrets and took 63.7 ms. Every file matched. Medians of 10 runs on APFS.","bDisp":"32.8 ms","sDisp":"773 ms","sName":"cp -R","badge":"23.6× faster","mem":"17/17 torture checks · copy-on-write · 387 ms with cp -cR","barPct":100,"bMs":32.8,"sMs":773.0},{"tool":"bgit","title":"Create a Git repository","sub":"bgit 2.5.2 init -q -b main against Git 2.98, process start included. rev-parse --show-toplevel took 2.22 ms against 3.76 ms. Medians of 60 interleaved runs on Apple Silicon.","bDisp":"3.00 ms","sDisp":"7.50 ms","sName":"git init","badge":"2.5× faster","mem":"0 child processes · 27/27 torture checks","barPct":100,"bMs":3.0,"sMs":7.5},{"tool":"bguard","title":"Screen an AI command before it runs","sub":"bguard 3.2.2 dispatch, cold: one new process for each tool call, process start included. An empty process takes 1.5 ms on the same Mac. Medians of 60 interleaved runs.","bDisp":"2.24 ms","sDisp":"14.5 ms","sName":"Minimal python3 hook","badge":"6.5× faster","mem":"66/66 torture checks · 7 providers","barPct":100,"bMs":2.24,"sMs":14.5}];
   var raceTabs = Array.prototype.slice.call(document.querySelectorAll('.race-tab'));
   var ledgerItems = Array.prototype.slice.call(document.querySelectorAll('[data-ledger-idx]'));
   var rTitle = document.getElementById('race-title');

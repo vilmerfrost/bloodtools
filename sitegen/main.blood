@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.6.0"
+    "0.6.5"
 }
 
 @derive(Copy, Eq, Show)
@@ -46,7 +46,7 @@ priv fn write_stdout(text: str) needs { std.sys.Stdio } {
 }
 
 pub fn usage_text() -> str {
-    "sitegen 0.6.0 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
+    "sitegen 0.6.5 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
 }
 
 pub fn format_ms_tenths(elapsed_ns: u64) -> str {
@@ -283,14 +283,15 @@ test "format_ms_tenths_rounding" {
 test "eight distinct speed races have matching tabs and ledger entries" {
     let races = all_races()
     assert races.len() == 8
-    let stock_ms = [224000u64, 48220u64, 15830u64, 462u64, 6610u64, 550u64, 4u64, 16u64]
+    let stock_ms = [224000.0f64, 4830.0, 15830.0, 462.0, 6610.0, 773.0, 7.5, 14.5]
+    let blood_ms = [3.19f64, 296.0, 566.0, 1.03, 0.057, 32.8, 3.0, 2.24]
     let tools: Vec<str> = []
     let h = std.bytes.Bytes.new()
     push_speed_race_band(mut h)
     let html = h.to_str()?
     for i in 0..races.len() {
         let race = races[i]
-        assert race.stock_anim_ms == stock_ms[i] && race.blood_bar_pct == 100u64
+        assert race.stock_anim_ms == stock_ms[i] && race.blood_anim_ms == blood_ms[i] && race.blood_bar_pct == 100u64
         assert !tools.contains(race.tool)
         tools.push(race.tool.clone())
         assert html.contains("data-race-idx=\"$i\"") && html.contains("data-ledger-idx=\"$i\"")
@@ -327,11 +328,11 @@ test "build_site_end_to_end" {
         for dir in ["Users", "home"] { assert !html.contains("/${dir}/") }
         assert(rep.docs_html_bytes > 10000u64)
         let docs_html = std.sys.Fs.read_text(rep.docs_path)?
-        assert all_tools().len() == 18 && all_tool_docs().len() == 19
+        assert all_tools().len() == 20 && all_tool_docs().len() == 21
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
         }
-        for label in ["v0.6.0", "bproxy", "bsandbox", "bloodtools guide", "v3.1.0", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "Zero-Friction Hard-Denylist", "Group A", "bsafe.fence", "gh pr merge", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "395/395", "34/34", "44/44", "73/73", "bguard dispatch", "[[escalate]]", "68/68", "1.591 ms", "0.786 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
+        for label in ["v0.6.5", "bedit", "bjq", "bloodtools shims enable", "vilmerfrost/btelemetry", "bproxy", "bsandbox", "bloodtools guide", "v3.2.2", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "Zero-Friction Hard-Denylist", "Group A", "bsafe.fence", "gh pr merge", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "514/514", "40/40", "66/66", "106/106", "bguard dispatch", "[[escalate]]", "94/94", "2.24 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert all_races().len() == 8

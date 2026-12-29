@@ -9,7 +9,7 @@ mkdir "$tmp/mock" "$tmp/tools"
 export ASSET="$tmp/asset"
 export PATH="$tmp/mock:$PATH"
 unset BLOODTOOLS_SHA256 BLOODTOOLS_VERSION
-tools="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox"
+tools="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq"
 test "$(sh install.sh --list-tools)" = "bloodtools $tools"
 for name in $tools; do
   printf '#!/bin/sh\necho %s\n' "$name" > "$tmp/tools/$name"
@@ -23,7 +23,7 @@ cat > "$tmp/mock/curl" <<'EOF'
 #!/bin/sh
 set -eu
 # Pinned installs must not consult the release checksum file.
-case "$2" in */SHA256SUMS) exit 2 ;; */v0.6.0/bloodtools-v0.6.0-*) ;; *) exit 3 ;; esac
+case "$2" in */SHA256SUMS) exit 2 ;; */v0.6.5/bloodtools-v0.6.5-*) ;; *) exit 3 ;; esac
 cp "$ASSET" "$4"
 EOF
 chmod +x "$tmp/mock/curl"
@@ -61,14 +61,24 @@ mkdir -p "$tmp/tools/stdlib/json"
 touch "$tmp/tools/stdlib/os.py" "$tmp/tools/stdlib/json/__init__.py"
 printf '#!/bin/sh\necho hub\n' > "$tmp/tools/bloodtools"
 tar -czf "$ASSET" -C "$tmp/tools" bloodtools $tools bpython stdlib
-mkdir -p "$tmp/releases/download/v0.6.0"
+mkdir -p "$tmp/releases/download/v0.6.5"
 for platform in darwin-arm64 linux-x86_64; do
-  cp "$ASSET" "$tmp/releases/download/v0.6.0/bloodtools-v0.6.0-$platform.tar.gz"
+  cp "$ASSET" "$tmp/releases/download/v0.6.5/bloodtools-v0.6.5-$platform.tar.gz"
 done
 if sh install.sh --base-url "file://$tmp/releases" --prefix "$tmp/mirror" > "$tmp/log" 2>&1; then exit 1; fi
 grep -q 'requires --sha256' "$tmp/log"
 sh install.sh --base-url "file://$tmp/releases/" --sha256 "$(digest)" --prefix "$tmp/mirror" > /dev/null
 test -x "$tmp/mirror/bloodtools"
+# v0.6.0 predates bedit and bjq. Its archive must still install.
+tar -czf "$ASSET" -C "$tmp/tools" bloodtools ${tools% bedit bjq}
+mkdir -p "$tmp/releases/download/v0.6.0"
+for platform in darwin-arm64 linux-x86_64; do
+  cp "$ASSET" "$tmp/releases/download/v0.6.0/bloodtools-v0.6.0-$platform.tar.gz"
+done
+sh install.sh --version v0.6.0 --base-url "file://$tmp/releases" --sha256 "$(digest)" --prefix "$tmp/v060" > /dev/null
+test -x "$tmp/v060/bsandbox"
+test ! -e "$tmp/v060/bedit"
+tar -czf "$ASSET" -C "$tmp/tools" bloodtools $tools bpython stdlib
 BLOODTOOLS_SHA256=$(digest) sh install.sh --prefix "$tmp/archive" --with-bpython > "$tmp/log"
 test "$("$tmp/archive/bpython")" = runtime
 test -f "$tmp/archive/stdlib/json/__init__.py"
@@ -195,4 +205,4 @@ for name in $tools; do
   test -x "$tmp/source/$name"
   test -L "$tmp/source-bundle/$name"
 done
-echo 'PASS 18 CLIs, pinning, source, bundle, uninstall and optional runtime'
+echo 'PASS 20 CLIs, pinning, source, bundle, uninstall and optional runtime'

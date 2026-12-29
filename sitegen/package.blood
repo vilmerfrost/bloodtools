@@ -1,5 +1,5 @@
 Package {
     name: "sitegen"
-    version: "0.6.0"
+    version: "0.6.5"
     entry: "sitegen.main"
 }
