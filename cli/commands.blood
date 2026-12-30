@@ -35,7 +35,6 @@ pub struct DoctorToolCheck {
     pub ok: bool,
     pub path: str = "",
     pub smoke: str = "skipped",
-    pub optional: bool = false,
 }
 
 pub struct DoctorDepCheck {
@@ -83,7 +82,7 @@ pub fn render_list_output(
     json_mode: bool,
 ) -> str needs { std.sys.Fs, std.sys.Env } fails { CliError } {
     let manifest = read_bundle_manifest(self_path)?
-    let tools = all_known_tools()
+    let tools = suite_tools()
     let out = std.bytes.Bytes.with_capacity(2048u64)
     if json_mode {
         out.push_str("{\"version\":\"${VERSION}\",\"bundled\":")
@@ -92,9 +91,6 @@ pub fn render_list_output(
         let first = true
         for t in tools {
             let info = resolve_tool_info(t.name, self_path, argv0_dir, manifest)
-            if t.optional && info.origin == .Missing {
-                continue
-            }
             if !first {
                 out.push_byte(44u8)
             }
@@ -110,9 +106,6 @@ pub fn render_list_output(
     out.push_str("${pad_right("----", 12u64)} ${pad_right("------", 11u64)} ${pad_right("----", 10u64)} ----\n")
     for t in tools {
         let info = resolve_tool_info(t.name, self_path, argv0_dir, manifest)
-        if t.optional && info.origin == .Missing {
-            continue
-        }
         let sz_str = if info.size > 0u64 { format_size(info.size) } else { "-" }
         let path_str = if info.path.is_empty() { "-" } else { info.path }
         out.push_str("${pad_right(t.name, 12u64)} ${pad_right(origin_label(info.origin), 11u64)} ${pad_right(sz_str, 10u64)} ${path_str}\n")
@@ -265,15 +258,12 @@ pub fn run_doctor(
     }
     let path_dir = find_bloodtools_path_dir(install_dir) ?? ""
     let on_path = !path_dir.is_empty()
-    let tools = all_known_tools()
+    let tools = suite_tools()
     let tool_checks: Vec<DoctorToolCheck> = []
     let healthy: u64 = 0u64
     let total: u64 = 0u64
     for t in tools {
         let info = resolve_tool_info(t.name, self_path, argv0_dir, manifest)
-        if t.optional && info.origin == .Missing {
-            continue
-        }
         total = total + 1u64
         if info.origin == .Missing {
             tool_checks.push(DoctorToolCheck {
@@ -291,6 +281,7 @@ pub fn run_doctor(
                     .Some(e) => {
                         let dest = std.path.join(root, e.name)
                         extract_bundle_entry(self_path, e, dest)?
+                        if e.name == "bpython" && !m.payload.is_empty() { cache_stdlib(self_path, m, root)? }
                         dest
                     },
                     .None => info.path.clone(),
@@ -306,7 +297,7 @@ pub fn run_doctor(
         }
         programs.push(program.clone())
         tool_checks.push(DoctorToolCheck {
-            name: t.name.clone(), path: move program, status: origin_label(info.origin), detail: "", ok: false, optional: t.optional,
+            name: t.name.clone(), path: move program, status: origin_label(info.origin), detail: "", ok: false,
         })
     }
     doctor_probes(mut tool_checks, programs, root)?
@@ -343,7 +334,8 @@ pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
             let tc = rep.tools[i]
             out.push_str("{\"name\":\"${json_escape(tc.name)}\",\"status\":\"${json_escape(tc.status)}\",\"ok\":")
             out.push_str(if tc.ok { "true" } else { "false" })
-            out.push_str(",\"path\":${std.json.encode(tc.path)},\"detail\":${std.json.encode(tc.detail)},\"smoke\":${std.json.encode(tc.smoke)},\"optional\":${tc.optional}}")
+            // No tool is optional since 0.6.8. The field stays for readers of the older report.
+            out.push_str(",\"path\":${std.json.encode(tc.path)},\"detail\":${std.json.encode(tc.detail)},\"smoke\":${std.json.encode(tc.smoke)},\"optional\":false}")
             i = i + 1u64
         }
         out.push_str("],\"deps\":[")
@@ -376,9 +368,8 @@ pub fn format_doctor_report(rep: DoctorReport, json_mode: bool) -> str {
     out.push_str("\nTools (${rep.healthy_tools}/${rep.total_tools} healthy):\n")
     for tc in rep.tools {
         let badge = if tc.ok { "PASS" } else { "FAIL" }
-        let note = if tc.optional { " (optional)" } else { "" }
         let smoke = if tc.ok { " · smoke passed" } else { "" }
-        out.push_str("  [${badge}] ${pad_right(tc.name, 12u64)} (${pad_right(tc.status, 9u64)}) ${tc.detail}$smoke$note\n")
+        out.push_str("  [${badge}] ${pad_right(tc.name, 12u64)} (${pad_right(tc.status, 9u64)}) ${tc.detail}$smoke\n")
     }
     out.push_str("\nEnvironment:\n")
     for dc in rep.deps {
@@ -436,7 +427,7 @@ pub fn run_install_links(
     let (st_self, line_self) = link_one_binary("bloodtools", self_path, prefix, force)?
     if st_self == 0u8 { linked = linked + 1u64 } else { skipped = skipped + 1u64 }
     lines.push(line_self)
-    let tools = all_known_tools()
+    let tools = suite_tools()
     let manifest = read_bundle_manifest(self_path)?
     for t in tools {
         let bin_path = std.path.join(std.path.join(src_root, t.name), t.name)
@@ -458,10 +449,8 @@ pub fn run_install_links(
                 continue
             }
         }
-        if !t.optional {
-            missing = missing + 1u64
-            lines.push("  [MISS] ${bin_path}")
-        }
+        missing = missing + 1u64
+        lines.push("  [MISS] ${bin_path}")
     }
     LinkResult { linked, skipped, missing, lines }
 }

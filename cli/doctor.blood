@@ -67,7 +67,8 @@ priv fn smoke_steps(name: str) -> Vec<SmokeStep> {
         "bcloud" => [SmokeStep { args: ["env-audit", "data.json", "--require", "a", "--json"], contains: "\"ok\":true" }],
         "bedit" => [SmokeStep { args: ["replace", "edit.txt", "--old", "before", "--new", "after"] }],
         "bjq" => [SmokeStep { args: ["-r", ".a", "data.json"], expect: "1" }],
-        "bpython" => [SmokeStep { args: ["-I", "-c", "import json"] }],
+        // Fails unless `bpython/stdlib` is complete enough to start and import from it.
+        "bpython" => [SmokeStep { args: ["-I", "-c", "import os, json; print(os.path.isfile(os.__file__), json.dumps([1]))"], expect: "True [1]" }],
         _ => [SmokeStep { args: ["--help"] }],
     }
 }
@@ -102,7 +103,7 @@ priv fn record_probe(mut check: DoctorToolCheck, step: SmokeStep, dir: str, out:
     check.smoke = if check.ok { "passed" } else { "failed" }
     if !check.ok {
         check.detail.push(", smoke ${std.text.join(step.args, " ")}: $issue")
-        if name == "bpython" { check.detail.push(" (needs stdlib/ beside bpython, reinstall with --with-bpython)") }
+        if name == "bpython" { check.detail.push(" (needs ../$SHARE_ROOT/$STDLIB_DIR beside its folder, run bloodtools update --force)") }
     }
 }
 

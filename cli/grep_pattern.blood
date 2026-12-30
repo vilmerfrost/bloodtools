@@ -1,0 +1,334 @@
+namespace bloodtools
+
+// Translates the part of grep's and ripgrep's pattern languages on which every implementation agrees.
+// Anything else (back references, collating symbols, stray escapes, empty branches, anchors in odd
+// places) gives `.None`, and the real program reads the pattern itself.
+
+@derive(Copy, Eq)
+priv enum Syntax { Basic, Extended, Rust }
+
+/// One pattern as two byte-level expressions. On ASCII text both say the same. Whether `.`, `\w` or
+/// `[^a]` matches a character outside ASCII depends on the locale and on the C library, so `low`
+/// matches none of those and `high` all of them. A line that only one of them matches is undecided.
+struct Expr {
+    low: str = "",
+    high: str = "",
+    /// Both are the same expression.
+    exact: bool = true,
+    /// Holds `^` or `$`, so lines are searched one at a time.
+    anchored: bool = false,
+    /// Holds a word edge, which is undecided beside a character outside ASCII.
+    edges: bool = false,
+}
+
+priv const WIDE: str = "[\\x80-\\xff]{1,4}"
+priv const EXPR_META: str = "\\.+*?()|[]{}^$$-&~#"
+
+priv fn is_meta(c: u8) -> bool { std.text.find_byte_in(EXPR_META, 0, EXPR_META.len(), c) < EXPR_META.len() }
+
+priv fn hex_byte(c: u8) -> str { "\\x${hex_encode([c])}" }
+
+/// `c` as itself, outside or inside a bracket expression.
+priv fn byte_text(c: u8) -> str {
+    if std.text.is_ascii_alnum(c) || c == '_' { std.text.from_utf8_lossy([c]) } else { hex_byte(c) }
+}
+
+fn Expr.push(mut e: Expr, text: str) { e.low.push(text); e.high.push(text) }
+
+/// A set of ASCII characters that may also hold some outside ASCII. `inner` is the inside of `[...]`.
+priv fn Expr.push_open_set(mut e: Expr, inner: str) {
+    e.low.push("[$inner]")
+    e.high.push("(?:[$inner]|$WIDE)")
+    e.exact = false
+}
+
+fn Expr.push_literal(mut e: Expr, text: str) { for c in std.bytes.of_str(text) { e.push(byte_text(c)) } }
+
+priv const CLASSES: [str; 12] = ["alpha", "digit", "alnum", "upper", "lower", "space", "blank", "xdigit", "cntrl", "print", "graph", "punct"]
+
+/// Every ASCII character except a line break and those in `member`.
+priv fn complement(member: Vec<bool>) -> str {
+    let out = ""
+    let c = 0u64
+    while c < 128 {
+        if member[c] || c == 10 { c += 1; continue }
+        let from = c
+        while c < 128 && !member[c] && c != 10 { c += 1 }
+        out.push("${hex_byte(from.to_u8())}-${hex_byte((c - 1).to_u8())}")
+    }
+    move out
+}
+
+/// Marks the characters of the inside of a set such as `A-Z\x20`.
+priv fn mark(mut member: Vec<bool>, from: u8, to: u8) { for c in from.to_u64()..to.to_u64() + 1 { member[c] = true } }
+
+priv fn same_kind(a: u8, b: u8) -> bool {
+    std.text.is_ascii_digit(a) && std.text.is_ascii_digit(b) || a >= 'a' && a <= 'z' && b >= 'a' && b <= 'z' || a >= 'A' && a <= 'Z' && b >= 'A' && b <= 'Z'
+}
+
+/// The bracket expression that starts at `i`. Moves `i` behind it.
+priv fn bracket(p: str, mut i: u64, rust: bool, fold: bool, mut e: Expr) -> Option<()> {
+    let member = Vec.filled<bool>(128, false)
+    let named = false
+    i += 1
+    let negated = i < p.len() && p.byte(i) == '^'
+    if negated { i += 1 }
+    let first = i
+    loop {
+        if i >= p.len() { return .None }
+        let c = p.byte(i)
+        if c == ']' && i > first { break }
+        if c >= 128 || c < ' ' && c != '\t' { return .None }
+        if c == '[' && i + 1 < p.len() && (p.byte(i + 1) == '.' || p.byte(i + 1) == '=') { return .None }
+        if c == '[' && i + 1 < p.len() && p.byte(i + 1) == ':' {
+            let end = std.text.find_from(p, ":]", i + 2) ?? return .None
+            let name = p[i + 2..end]
+            let known = for class in CLASSES { if class == name { break true } } else { false }
+            if !known || fold && (name == "upper" || name == "lower") { return .None }
+            for k in 0u64..128 { if k != 10 && in_class(name, k.to_u8()) { member[k] = true } }
+            named = true
+            i = end + 2
+            continue
+        }
+        // Programs differ on what a backslash does here. Before punctuation it stands for itself, but then
+        // it also is a member, which few authors expect. Only ripgrep has clear rules.
+        if c == '\\' {
+            if !rust || i + 1 >= p.len() { return .None }
+            let x = p.byte(i + 1)
+            let class = match x { 'w' => "alnum", 'd' => "digit", 's' => "space", _ => "" }
+            if !class.is_empty() {
+                for k in 0u64..128 { if k != 10 && in_class(class, k.to_u8()) { member[k] = true } }
+                if x == 'w' { member[95] = true }
+                named = true
+            } else if ".-[]\\^$$*+?(){}|".contains(p[i + 1..i + 2]) { mark(mut member, x, x) } else { return .None }
+            i += 2
+            // `\]-a` and `\w-` are ranges that nobody means.
+            if i + 1 < p.len() && p.byte(i) == '-' && p.byte(i + 1) != ']' { return .None }
+            continue
+        }
+        // Nested sets, and the operators `&&`, `--` and `~~`.
+        if rust && (c == '[' || (c == '&' || c == '~' || c == '-') && i + 1 < p.len() && p.byte(i + 1) == c) { return .None }
+        // A range, unless the dash is the last character.
+        if i + 2 < p.len() && p.byte(i + 1) == '-' && p.byte(i + 2) != ']' {
+            let to = p.byte(i + 2)
+            if !same_kind(c, to) || c > to { return .None }
+            mark(mut member, c, to)
+            i += 3
+            continue
+        }
+        if c == '-' && i > first && i + 1 < p.len() && p.byte(i + 1) != ']' { return .None }
+        mark(mut member, c, c)
+        i += 1
+    }
+    // `[:space:]` without the outer brackets is an error for some and a set of letters for others.
+    if p.byte(first) == ':' && p.byte(i - 1) == ':' { return .None }
+    i += 1
+    // Both cases go in before the set is turned around: `[^a]` with -i matches neither "a" nor "A".
+    if fold { for k in 65u64..91 { let both = member[k] || member[k + 32]; member[k] = both; member[k + 32] = both } }
+    if negated { e.push_open_set(complement(member)); return .Some(()) }
+    let set = ""
+    for k in 0u64..128 { if member[k] { set.push(hex_byte(k.to_u8())) } }
+    if named { e.push_open_set(set) } else { e.push("[$set]") }
+    .Some(())
+}
+
+priv fn in_class(name: str, c: u8) -> bool {
+    match name {
+        "alpha" => std.text.is_ascii_alpha(c),
+        "digit" => std.text.is_ascii_digit(c),
+        "alnum" => std.text.is_ascii_alnum(c),
+        "upper" => c >= 'A' && c <= 'Z',
+        "lower" => c >= 'a' && c <= 'z',
+        "space" => c == ' ' || c >= 9 && c <= 13,
+        "blank" => c == ' ' || c == '\t',
+        "xdigit" => std.text.is_ascii_digit(c) || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F',
+        "cntrl" => c < ' ' || c == 127,
+        "print" => c >= ' ' && c < 127,
+        "graph" => c > ' ' && c < 127,
+        _ => c > ' ' && c < 127 && !std.text.is_ascii_alnum(c),
+    }
+}
+
+/// `{2}`, `{2,}` or `{2,5}` at `i`, with `\}` as the end in a basic expression.
+priv fn bounds(p: str, mut i: u64, basic: bool) -> Option<str> {
+    let close = if basic { "\\}" } else { "}" }
+    let end = std.text.find_from(p, close, i) ?? return .None
+    let inner = p[i..end].clone()
+    let parts = inner.split(",")
+    if parts.len() > 2 { return .None }
+    let low = short_number(parts[0])?
+    let text = "{$low"
+    if parts.len() == 2 {
+        text.push(",")
+        if !parts[1].is_empty() {
+            let high = short_number(parts[1])?
+            if high < low { return .None }
+            text.push("$high")
+        }
+    }
+    i = end + close.len()
+    .Some("$text}")
+}
+
+/// Up to 255, the smallest limit that a system may have.
+priv fn short_number(s: str) -> Option<u64> {
+    if s.is_empty() || s.len() > 3 { return .None }
+    for k in 0..s.len() { if !std.text.is_ascii_digit(s.byte(k)) { return .None } }
+    let n = std.num.parse_u64(s) ?? return .None
+    if n > 255 { .None } else { .Some(n) }
+}
+
+@derive(Copy, Eq)
+priv enum Last { Start, Anchor, Atom, Repeat, End }
+
+/// `strict` also refuses an escape without a meaning, such as `\-`: GNU grep 3.8 warns about it.
+/// `fold` prepares the sets for a search that ignores case.
+priv fn translate(p: str, syntax: Syntax, strict: bool, fold: bool = false) -> Option<Expr> {
+    let e = Expr {}
+    let basic = syntax == .Basic
+    let depth = 0u64
+    // What came last in this branch, and what may follow it.
+    let last: Last = .Start
+    let i = 0u64
+    while i < p.len() {
+        let c = p.byte(i)
+        // First the operators, which a basic expression spells with a backslash.
+        let op = c
+        let width = 1u64
+        if c == '\\' {
+            if i + 1 == p.len() { return .None }
+            let x = p.byte(i + 1)
+            op = 0
+            if basic && (x == '(' || x == ')' || x == '{' || x == '|' || x == '+' || x == '?') { op = x; width = 2 }
+        } else if basic && (c == '(' || c == ')' || c == '{' || c == '|' || c == '+' || c == '?') { op = 0 }
+        match op {
+            '(' => {
+                if syntax == .Rust && p[i..].starts_with("(?:") { width = 3 }
+                else if !basic && p[i..].starts_with("(?") { return .None }
+                if last == .End { return .None }
+                e.push("(?:")
+                depth += 1
+                last = .Start
+                i += width
+                continue
+            },
+            ')' => {
+                if depth == 0 || last == .Start || last == .Anchor { return .None }
+                e.push(")")
+                depth -= 1
+                // An anchor inside a group also ends what may follow the group.
+                last = .Atom
+                i += width
+                continue
+            },
+            '|' => {
+                if last == .Start || last == .Anchor { return .None }
+                e.push("|")
+                last = .Start
+                i += width
+                continue
+            },
+            '*' | '+' | '?' | '{' => {
+                // A star at the very start of a basic expression stands for itself.
+                if basic && op == '*' && i == 0 { e.push("\\x2a"); last = .Atom; i += 1; continue }
+                if last != .Atom { return .None }
+                i += width
+                if op == '{' { e.push(bounds(p, mut i, basic)?) } else { e.push(std.text.from_utf8_lossy([op])) }
+                last = .Repeat
+                continue
+            },
+            '^' => {
+                if last == .Start { e.push("^"); e.anchored = true; last = .Anchor; i += 1; continue }
+                if !basic || last == .Anchor { return .None }
+            },
+            '$' => {
+                let rest = p[i + 1..]
+                let close = if basic { "\\" } else { "" }
+                if rest.is_empty() || rest.starts_with("$close)") && depth > 0 || rest.starts_with("$close|") {
+                    // `^$` finds empty lines. A lone `$` in a longer expression is unusual enough for grep itself.
+                    if last == .Start && (p.len() > 1) { return .None }
+                    e.push("$$")
+                    e.anchored = true
+                    last = .End
+                    i += 1
+                    continue
+                }
+                if !basic { return .None }
+            },
+            '}' => if !basic { return .None },
+            _ => (),
+        }
+        if last == .End { return .None }
+        if c == '.' { e.push_open_set("\\x00-\\x09\\x0b-\\x7f"); last = .Atom; i += 1; continue }
+        if c == '[' { bracket(p, mut i, syntax == .Rust, fold, mut e)?; last = .Atom; continue }
+        if c == '\\' {
+            last = escape(p.byte(i + 1), syntax, strict, mut e)?
+            i += 2
+            continue
+        }
+        if c < 128 { e.push(byte_text(c)); last = .Atom; i += 1; continue }
+        // A character of several bytes cannot be repeated byte by byte.
+        let n = std.text.scalar_len(c)
+        for k in i..i + n { e.push(hex_byte(p.byte(k))) }
+        i += n
+        last = .Repeat
+        if i < p.len() && (p.byte(i) == '*' || !basic && "+?{".contains(p[i..i + 1]) || basic && p[i..].starts_with("\\") && i + 1 < p.len() && "+?{".contains(p[i + 1..i + 2])) { return .None }
+    }
+    if depth > 0 || last == .Start || last == .Anchor { return .None }
+    .Some(move e)
+}
+
+/// `\x` outside brackets.
+priv fn escape(x: u8, syntax: Syntax, strict: bool, mut e: Expr) -> Option<Last> {
+    match x {
+        'w' => e.push_open_set("0-9A-Z_a-z"),
+        'W' => e.push_open_set("\\x00-\\x09\\x0b-\\x2f\\x3a-\\x40\\x5b-\\x5e\\x60\\x7b-\\x7f"),
+        's' => e.push_open_set("\\x09\\x0b-\\x0d\\x20"),
+        'S' => e.push_open_set("\\x00-\\x08\\x0e-\\x1f\\x21-\\x7f"),
+        'd' => { if syntax != .Rust { return .None }; e.push_open_set("0-9") },
+        'b' | '<' | '>' => {
+            if x != 'b' && syntax == .Rust { return .None }
+            // `high` leaves the edge out, which only adds matches.
+            e.low.push(match x { 'b' => "\\b", '<' => "\\b{start}", _ => "\\b{end}" })
+            e.edges = true
+            e.exact = false
+            // An edge cannot be repeated.
+            return .Some(.Repeat)
+        },
+        '.' | '[' | ']' | '*' | '^' | '$' | '\\' => e.push(hex_byte(x)),
+        '+' | '?' | '(' | ')' | '{' | '}' | '|' => { if syntax == .Basic { return .None }; e.push(hex_byte(x)) },
+        '-' | '/' | '"' | ':' | '=' | ',' | '@' | '#' | '%' | '&' | '!' | ';' | '~' | ' ' => { if strict || syntax == .Rust { return .None }; e.push(hex_byte(x)) },
+        _ => return .None,
+    }
+    .Some(.Atom)
+}
+
+priv fn hit(p: str, syntax: Syntax, line: str) -> bool {
+    let e = translate(p, syntax, false) ?? return false
+    let m = regex.Matcher.compile(e.low, unicode: false, budget: .Runtime, longest: true) ?? return false
+    m.is_match_bytes_at(line, 0)
+}
+
+test "patterns that every grep reads alike" {
+    for (p, line) in [("a.b", "a-b"), ("^fn ", "fn x"), ("x$$", "ax"), ("^$$", ""), ("a\\+b", "aab"), ("a|b", "a|b"), ("a\\|b", "b"), ("[]a]", "]"), ("[a-c]x", "bx"), ("*a", "*a"),
+        ("a\\{2\\}", "caa"), ("\\(ab\\)*c", "c"), ("\\bfoo\\b", "a foo b"), ("\\<foo", "x foo1"), ("a\\.b", "a.b"), ("a^b", "a^b"), ("a$$b", "a$$b"), ("å", "hå"), ("[[:digit:]]\\{2\\}", "a42")] {
+        assert hit(p, .Basic, line)
+    }
+    for (p, line) in [("a|b", "b"), ("(foo|bar)+baz", "barbaz"), ("^(a|b)$$", "b"), ("a{2,3}", "aa"), ("fn \\w+\\(", "fn main()"), ("[^a-z]x", "1x"), ("^a|b$$", "xb"), ("\"[^\"]*\"", "x \"y\""), ("a\\|b", "a|b"), ("\\s", "a\tb")] {
+        assert hit(p, .Extended, line)
+    }
+    for (p, line) in [("a.b", "ab"), ("a.b", "aéb"), ("[^a]", "a"), ("[^a]", "é"), ("\\w", "é"), ("a|b", "a"), ("\\<foo", "xfoo")] { assert !hit(p, .Basic, line) }
+    for p in ["", "\\(a\\)\\1", "a**", "a*\\{2\\}", "[[.a.]]", "[[=a=]]", "[a", "[:space:]", "[\\d]", "[z-a]", "[A-z]", "[é]", "a\\", "\\n", "\\t", "\\d", "\\(a", "a\\)", "a\\|", "\\|a", "\\(\\)", "^*", "a\\{1", "a\\{300\\}", "a\\{,2\\}", "é*", "\\'", "\\`", "^", "\\(^\\)"] {
+        assert translate(p, .Basic, false).is_none()
+    }
+    for p in ["a|", "|a", "()", "(a", "a)", "+a", "a+?", "a{", "a}", "a^b", "a$$b", "(?:a)", "(?i)a", "a||b", "é+", "\\bfoo\\b+"] { assert translate(p, .Extended, false).is_none() }
+    assert translate("a\\-b", .Basic, false).is_some() && translate("a\\-b", .Basic, true).is_none() && translate("a\\-b", .Rust, false).is_none()
+    for (p, line) in [("\\d+", "a1"), ("(?:ab)+c", "ababc"), ("[\\w.-]+@x", "a.b@x"), ("[^\\s\\]]x", "yx")] { assert hit(p, .Rust, line) }
+    for p in ["[a&&b]", "[a--b]", "[[a]b]", "[\\n]", "(?P<n>a)", "a+?", "\\<a", "a{", "[\\w-z]"] { assert translate(p, .Rust, false).is_none() }
+    assert translate("[^a]", .Basic, false, true) is .Some(folded) && !folded.low.contains("\\x61")
+    // `high` says yes wherever some locale might.
+    let e = translate("a.b", .Basic, false) ?? Expr {}
+    let m = regex.Matcher.compile(e.high, unicode: false, budget: .Runtime)?
+    assert m.is_match_bytes_at("aéb", 0) && m.is_match_bytes_at("a-b", 0) && !m.is_match_bytes_at("ab", 0) && !e.exact
+    assert translate("a[bc]", .Basic, false) is .Some(plain) && plain.exact && !plain.anchored
+}

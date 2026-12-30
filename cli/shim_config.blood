@@ -54,29 +54,46 @@ priv fn git_matches(condition: str, dir: str, gitdir: str) -> Option<bool> needs
     .Some(matched[parts.len()])
 }
 
+/// Which settings can change an answer. Formats for scripts ignore most of them.
+@derive(Copy)
+priv struct GitScope {
+    form: GitForm = .Long,
+    /// The call settles the quoting of paths, renames or untracked files itself.
+    quoting: bool = false, renames: bool = false, untracked: bool = false,
+}
+
 // Compare section and key names. A remote URL or alias can contain any of these words.
-priv fn changes_git_output(section: str, line: str) -> bool {
+priv fn changes_git_output(scope: GitScope, section: str, line: str) -> bool {
     let at = line.find("=") ?? line.len()
     let key = line[..at].trim()
+    let plain = scope.form == .Porcelain || scope.form == .Names
     match section {
         "color" => {
-            if at == line.len() { return false }
+            if plain || at == line.len() { return false }
             let value = line[at + 1..].trim().replace("\"", "")
             value.starts_with("always") || value.contains("\\")
         },
-        "core" => key == "quotepath" || key.starts_with("sparsecheckout"),
+        "core" => key == "quotepath" && !scope.quoting || key.starts_with("sparsecheckout"),
         "diff" => match key {
             "tool" | "guitool" | "colormoved" | "colormovedws" | "mnemonicprefix" | "noprefix" => false,
+            "algorithm" | "context" | "interhunkcontext" | "indentheuristic" | "statgraphwidth" | "wordregex" | "submodule" | "external" => !plain,
+            "renames" | "renamelimit" => !(plain && scope.renames),
             _ => true,
         },
-        "status" | "advice" | "column" | "submodule" => true,
+        "status" => match scope.form {
+            .Names | .Stat => false,
+            .Porcelain => key == "showuntrackedfiles" && !scope.untracked || (key == "renames" || key == "renamelimit") && !scope.renames,
+            _ => true,
+        },
+        "advice" | "column" => scope.form == .Long,
+        "submodule" => key != "recurse" && key != "fetchjobs",
         _ => false,
     }
 }
 
 /// Missing top-level settings are normal. A required include must exist and be readable.
 /// Unsupported syntax (including continuations and onbranch) always leaves Git in charge.
-priv fn git_settings_plain(path: str, gitdir: str, depth: u64) -> bool needs { std.sys.Fs, std.sys.Env } {
+priv fn git_settings_plain(path: str, gitdir: str, depth: u64, scope: GitScope = GitScope {}) -> bool needs { std.sys.Fs, std.sys.Env } {
     if depth > 4 { return false }
     if is_missing(path) { return depth == 0 }
     let data = std.sys.Fs.read_regular_bounded_nofollow(path, 1_048_576) ?? return false
@@ -112,8 +129,8 @@ priv fn git_settings_plain(path: str, gitdir: str, depth: u64) -> bool needs { s
             if value.len() >= 2 && value.starts_with("\"") && value.ends_with("\"") { value = value[1..value.len() - 1].clone() }
             else if value.contains("#") || value.contains(";") { return false }
             let next = config_path(value, dir) ?? return false
-            if !git_settings_plain(next, gitdir, depth + 1) { return false }
-        } else if !line.starts_with("[") && changes_git_output(section, lower) { return false }
+            if !git_settings_plain(next, gitdir, depth + 1, scope) { return false }
+        } else if !line.starts_with("[") && changes_git_output(scope, section, lower) { return false }
     }
     true
 }

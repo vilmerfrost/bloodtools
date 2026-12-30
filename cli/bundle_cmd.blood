@@ -1,0 +1,96 @@
+namespace bloodtools
+
+// `pack`, `unpack` and `verify`.
+
+/// Names each executable. The library has hundreds of files, so it gets one line.
+priv fn payload_line(files: Vec<BundleEntry>) -> str {
+    let bytes = 0u64
+    for f in files { bytes += f.size }
+    "${files.len()} files, ${format_size(bytes)}"
+}
+
+/// Reads `--flag value` pairs into the matching slot, and switches without a value.
+priv fn command_flags(args: Vec<str>, cmd: str, valued: Vec<str>, switches: Vec<str>) -> Map<str, str> fails { CliError } {
+    let out: Map<str, str> = Map.new()
+    let i = 1u64
+    while i < args.len() {
+        let flag = args[i]
+        if out.contains(flag) { fail CliError.InvalidArgs { detail: "duplicate flag '$flag'" } }
+        if switches.contains(flag) { out.insert(flag.clone(), "1"); i += 1; continue }
+        if !valued.contains(flag) { fail CliError.InvalidArgs { detail: "unknown flag '$flag' for $cmd" } }
+        out.insert(flag.clone(), take_flag_value(args, i, flag)?)
+        i += 2
+    }
+    move out
+}
+
+priv fn run_pack_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    if args.len() > 1 && args[1] == "compare" { return run_pack_compare(args.slice(2, args.len())) }
+    let flags = command_flags(args, "pack", ["--bin-dir", "--share-dir", "--out", "--self"], []) catch {
+        e => { std.sys.Stdio.eprintln("bloodtools pack: ${e.describe()}"); return 2 },
+    }
+    let (bin_dir, out) = (flags.lookup("--bin-dir") ?? "", flags.lookup("--out") ?? "")
+    if bin_dir.is_empty() || out.is_empty() {
+        std.sys.Stdio.eprintln("bloodtools pack: requires --bin-dir <dir> and --out <file>")
+        return 2
+    }
+    let summary = pack_bundle(flags.lookup("--self") ?? self_path, bin_dir, out, flags.lookup("--share-dir")) catch {
+        e => { std.sys.Stdio.eprintln("bloodtools pack: ${e.describe()}"); return 1 },
+    }
+    write_stdout("Packed ${summary.entries.len()} tool(s) into ${summary.out_path} (${format_size(summary.total_size)}, base ${format_size(summary.base_size)})\n")
+    for e in summary.entries {
+        write_stdout("  + ${pad_right(e.name, 12)} ${pad_right(format_size(e.size), 10)} sha256:${sha12_prefix(e.sha256_hex)}\n")
+    }
+    if !summary.payload.is_empty() { write_stdout("  + $SHARE_ROOT: ${payload_line(summary.payload)}\n") }
+    0
+}
+
+priv fn run_unpack_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+    let parsed = try {
+        let flags = command_flags(args, "unpack", ["--prefix", "--share-dir"], ["--symlinks", "--share-only"])?
+        if flags.contains("--share-dir") && !flags.contains("--share-only") { fail CliError.InvalidArgs { detail: "--share-dir needs --share-only" } }
+        if flags.contains("--share-only") && flags.contains("--symlinks") { fail CliError.InvalidArgs { detail: "--share-only extracts no executables to link" } }
+        flags
+    }
+    let flags = match move parsed {
+        .Ok(f) => f,
+        .Err(e) => { std.sys.Stdio.eprintln("bloodtools unpack: ${e.describe()}"); return 2 },
+    }
+    let prefix = flags.lookup("--prefix") ?? default_prefix()
+    let share = flags.lookup("--share-dir") ?? share_dir_for(prefix)
+    try {
+        if flags.contains("--share-only") {
+            let n = unpack_payload(self_path, share)?
+            write_stdout("Unpacked $n verified payload file(s) into $share\n")
+            return 0
+        }
+        let rows = unpack_bundle(self_path, prefix, flags.contains("--symlinks"))?
+        write_stdout("Unpacked ${rows.len()} verified tool(s) into ${prefix}\n")
+        for r in rows {
+            write_stdout("  [OK] ${pad_right(r.name, 12)} ${pad_right(format_size(r.size), 10)} ${r.dest_path}\n")
+        }
+        let payload = need_manifest(self_path)?.payload.clone()
+        if !payload.is_empty() { write_stdout("  [OK] ${payload_line(payload)} in $share\n") }
+        0
+    } catch { e => { std.sys.Stdio.eprintln("bloodtools unpack: ${e.describe()}"); 1 } }
+}
+
+priv fn run_verify_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let flags = command_flags(args, "verify", ["--file"], []) catch {
+        e => { std.sys.Stdio.eprintln("bloodtools verify: ${e.describe()}"); return 2 },
+    }
+    let target = flags.lookup("--file") ?? self_path
+    let rows = verify_bundle(target) catch {
+        e => { std.sys.Stdio.eprintln("bloodtools verify: ${e.describe()}"); return 1 },
+    }
+    let (tools, tools_ok, files, files_ok) = (0u64, 0u64, 0u64, 0u64)
+    for r in rows {
+        let is_tool = is_valid_tool_name(r.name)
+        if is_tool { tools += 1; if r.ok { tools_ok += 1 } } else { files += 1; if r.ok { files_ok += 1 } }
+        if !is_tool && r.ok { continue }
+        write_stdout("  [${if r.ok { "PASS" } else { "FAIL" }}] ${pad_right(r.name, 12)} ${pad_right(format_size(r.size), 10)} sha256:${sha12_prefix(r.actual_sha256)}\n")
+    }
+    if files > 0 { write_stdout("  [${if files_ok == files { "PASS" } else { "FAIL" }}] $files_ok/$files files for $SHARE_ROOT\n") }
+    write_stdout("Verified $tools_ok/$tools embedded tool(s) in $target\n")
+    if tools_ok == tools && files_ok == files { 0 } else { 1 }
+}

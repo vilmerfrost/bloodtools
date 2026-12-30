@@ -1,13 +1,15 @@
 namespace bloodtools
 
-pub const VERSION: str = "0.6.7"
-pub const BUNDLE_MAGIC: str = "BLDTLS01"
+pub const VERSION: str = "0.6.8"
+/// Entries may lie in folders and carry a mode. Hubs up to 0.6.7 wrote and read only `BUNDLE_MAGIC_V1`:
+/// a flat list of executables.
+pub const BUNDLE_MAGIC: str = "BLDTLS02"
+pub const BUNDLE_MAGIC_V1: str = "BLDTLS01"
 pub const TRAILER_LEN: u64 = 16u64
 
 pub struct ToolSpec {
     pub name: str,
     pub summary: str,
-    pub optional: bool,
     pub has_mcp: bool,
 }
 
@@ -31,44 +33,40 @@ pub fn CliError.describe(err: CliError) -> str {
 }
 
 pub fn suite_tools() -> Vec<ToolSpec> {
-    let out: Vec<ToolSpec> = Vec.with_capacity(19u64)
-    out.push(ToolSpec { name: "btest", summary: "Native Python/Postgres test & chaos runner", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "bview", summary: "Headless Chrome pool, A11y/visual QA & load tester", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bbrain", summary: "Offline million-symbol codebase memory & search", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bsynth", summary: "Multi-language crash & race chaos prover", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bcomp", summary: "Sub-millisecond agent log & context compressor", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bdiff-live", summary: "Real-time cross-worktree conflict & contract watch", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bmerge", summary: "Batch branch folder, parallel bisect & atomic CAS land", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "broute", summary: "Live quota snapshots, compact routing & spin watch", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bssh", summary: "Encrypted remote exec, delta sync, PTY & federated hub", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bgit", summary: "Read Git history, stage files and commit natively", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "bcode", summary: "Read, search, glob, outline and pack code over CLI or MCP", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bsap", summary: "Copy-on-write Git worktrees and warm pools", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "blint", summary: "Review changes and emit multi-language SARIF reports", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "bguard", summary: "Check PreToolUse policy and route Claude hooks with dispatch", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "bcloud", summary: "Inspect PostgreSQL, Docker, Bicep and environment files", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bproxy", summary: "Record HTTP/SSE and MCP, break loops, replay and extract quotas", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "bsandbox", summary: "Run commands under Seatbelt or Landlock and seccomp", optional: false, has_mcp: false })
-    out.push(ToolSpec { name: "bedit", summary: "Atomic text, line and symbol edits across files", optional: false, has_mcp: true })
-    out.push(ToolSpec { name: "bjq", summary: "Query and edit JSON, JSONL, TOML and YAML", optional: false, has_mcp: false })
-    out
-}
-
-pub fn all_known_tools() -> Vec<ToolSpec> {
-    let out = suite_tools()
-    out.push(ToolSpec { name: "bpython", summary: "Optional pure-Blood Python runtime", optional: true, has_mcp: false })
+    let out: Vec<ToolSpec> = Vec.with_capacity(20u64)
+    out.push(ToolSpec { name: "btest", summary: "Native Python/Postgres test & chaos runner", has_mcp: false })
+    out.push(ToolSpec { name: "bview", summary: "Headless Chrome pool, A11y/visual QA & load tester", has_mcp: true })
+    out.push(ToolSpec { name: "bbrain", summary: "Offline million-symbol codebase memory & search", has_mcp: true })
+    out.push(ToolSpec { name: "bsynth", summary: "Multi-language crash & race chaos prover", has_mcp: true })
+    out.push(ToolSpec { name: "bcomp", summary: "Sub-millisecond agent log & context compressor", has_mcp: true })
+    out.push(ToolSpec { name: "bdiff-live", summary: "Real-time cross-worktree conflict & contract watch", has_mcp: true })
+    out.push(ToolSpec { name: "bmerge", summary: "Batch branch folder, parallel bisect & atomic CAS land", has_mcp: false })
+    out.push(ToolSpec { name: "broute", summary: "Live quota snapshots, compact routing & spin watch", has_mcp: true })
+    out.push(ToolSpec { name: "bssh", summary: "Encrypted remote exec, delta sync, PTY & federated hub", has_mcp: true })
+    out.push(ToolSpec { name: "bgit", summary: "Read Git history, stage files and commit natively", has_mcp: false })
+    out.push(ToolSpec { name: "bcode", summary: "Read, search, glob, outline and pack code over CLI or MCP", has_mcp: true })
+    out.push(ToolSpec { name: "bsap", summary: "Copy-on-write Git worktrees and warm pools", has_mcp: false })
+    out.push(ToolSpec { name: "blint", summary: "Review changes and emit multi-language SARIF reports", has_mcp: false })
+    out.push(ToolSpec { name: "bguard", summary: "Check PreToolUse policy and route Claude hooks with dispatch", has_mcp: false })
+    out.push(ToolSpec { name: "bcloud", summary: "Inspect PostgreSQL, Docker, Bicep and environment files", has_mcp: true })
+    out.push(ToolSpec { name: "bproxy", summary: "Record HTTP/SSE and MCP, break loops, replay and extract quotas", has_mcp: false })
+    out.push(ToolSpec { name: "bsandbox", summary: "Run commands under Seatbelt or Landlock and seccomp", has_mcp: false })
+    out.push(ToolSpec { name: "bedit", summary: "Atomic text, line and symbol edits across files", has_mcp: true })
+    out.push(ToolSpec { name: "bjq", summary: "Query and edit JSON, JSONL, TOML and YAML", has_mcp: false })
+    // By Jeff Garzik, https://github.com/jgarzik/bpython (MIT). Its standard library travels beside it, see payload.blood.
+    out.push(ToolSpec { name: "bpython", summary: "Python 3.12 in pure Blood, by Jeff Garzik (jgarzik/bpython, MIT)", has_mcp: false })
     out
 }
 
 // The hub is part of the installed fleet but is never a dispatch target.
 pub fn fleet_names() -> Vec<str> {
     let names: Vec<str> = ["bloodtools"]
-    for tool in all_known_tools() { names.push(tool.name.clone()) }
+    for tool in suite_tools() { names.push(tool.name.clone()) }
     names
 }
 
 pub fn is_known_tool(name: str) -> bool {
-    let tools = all_known_tools()
+    let tools = suite_tools()
     for t in tools {
         if t.name == name {
             return true

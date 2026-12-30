@@ -23,26 +23,31 @@ bloodtools stats shows how many calls Blood answered and the top three fallback 
   --bin-dir BIN_DIR  directory of the bloodtools binary to link (default: this binary)
   --tools CSV        names to link (default git,pytest,rg,jq,grep,python3)
 
-Blood answers only what it can answer exactly like the real tool. The rest runs the real tool:
-  git     bgit 2.5.4: init, rev-parse and noninteractive add (also with -C DIR).
-          Git handles fresh init when it may print default branch advice.
-          Git handles a single ignored path. Fence refusals stay final, even with -f.
-          Use -P, --no-pager, repeated -C DIR and --no-optional-locks. From subdirectories try
-          status --porcelain, diff --name-only, simple diff --stat, merge-base A B and branch --show-current.
-          Git handles log --oneline, complex stats and settings that affect output.
-  pytest  btest: -k EXPR, -x or --exitfirst with btest 1.5.2+, unless settings such as addopts apply
-  rg      bcode: a literal pattern in one named file
-  grep    bcode: one named text file with -niFlHhc. BLOODTOOLS_SHIM_GREP_DIRS=1 allows
-          -r or -R for a directory with one regular leaf. grep confirms misses.
-  python3 btest: noninteractive -m pytest or -m unittest, including leading -u and -B.
-          Scripts, -c and other modules use the original interpreter in PATH order.
-  jq      bjq 1.0.1: -rcsneSMjRa, --raw-output0, --indent 1..7, --tab, --arg, --argjson, -f,
-          --rawfile, --slurpfile, --args, --jsonargs and --. Use - for piped input.
-          bjq ships with the suite. Terminal output and unsupported options go to jq.
+Blood answers only what it can answer exactly like the real tool. The rest runs the real tool.
+bloodtools shim explain -- COMMAND names the route and the reason for one call and runs nothing.
 
-Off:  BLOODTOOLS_SHIMS_OFF=1 (all), BGIT_OFF=1, BTEST_OFF=1, BCODE_OFF=1, BJQ_OFF=1,
+  git    bgit 2.6.0: init, add, rev-parse, status, merge-base, diff --name-only, simple diff --stat and
+          branch --show-current, and read-only config, remote, symbolic-ref, for-each-ref and ls-files.
+          Also with -P, --no-pager, --no-optional-locks, repeated -C DIR and a -c that cannot change
+          the answer, such as -c core.quotepath=false. Fence refusals of add stay final, even with -f.
+          Git handles log, plain diff, unfinished merges, submodules and settings that affect output.
+  grep    no second program: named files and piped input with -niEFqvclLhHwoxs, -m N, -e PATTERN,
+          -A, -B and -C. Text only, up to 16 MiB. Files that look like secrets go to grep unread.
+          BLOODTOOLS_SHIM_GREP_DIRS=1 allows -r or -R for a folder with one regular file.
+  rg      the same for one named file or piped input. Folders go to rg.
+  pytest  btest: -k EXPR, -x or --exitfirst, unless settings such as addopts apply
+  python3 btest: noninteractive -m pytest or -m unittest, including leading -u and -B.
+          Everything else runs the original interpreter in PATH order. The bundled bpython takes its
+          place when there is none, or on request (below).
+  jq      bjq 1.1.0: -rcsneSMjRa, --raw-output0, --indent 1..7, --tab, --arg, --argjson, -f,
+          --rawfile, --slurpfile, --args, --jsonargs and --. Use - for piped input.
+          Terminal output and unsupported options go to jq.
+
+Off:  BLOODTOOLS_SHIMS_OFF=1 (all), BGIT_OFF=1, BTEST_OFF=1, BCODE_OFF=1 (grep and rg), BJQ_OFF=1,
       BLOODTOOLS_SHIM_GIT=0, BLOODTOOLS_SHIM_JQ=0, BLOODTOOLS_SHIM_GREP=0, BLOODTOOLS_SHIM_PYTHON=0
-More: BLOODTOOLS_SHIM_GIT_COMMIT=1 sends git commit to bgit, which runs NO Git hooks.
+More: BLOODTOOLS_SHIM_BPYTHON=1 sends python3 -c CODE and python3 FILE.py to bpython when they import
+      only plain modules of the standard library, outside of virtual environments.
+      BLOODTOOLS_SHIM_GIT_COMMIT=1 sends git commit to bgit, which runs NO Git hooks.
       BLOODTOOLS_SHIM_RG_DIRS=1 sends rg directory searches to bcode, which skips binary files,
       files over 2 MiB, hard links and files that look like secrets.
 "#
@@ -106,8 +111,15 @@ priv fn find_real(tool: str, self_path: str, depth: u64) -> Option<str> needs { 
     for d in order {
         if d.is_empty() { continue }
         let path = std.path.join(d, tool)
-        let .Ok(st) = stat_follow(path) else { continue }
+        // Most entries of PATH do not have the name. One call tells, and a plain file cannot lead back here.
+        let st = std.sys.Fs.lstat(path) ?? continue
+        let link = st.kind == .Symlink
+        if link { let .Ok(to) = stat_follow(path) else { continue }; st = to }
         if st.kind != .File || st.mode != 0u16 && (st.mode & 0o111u16) == 0u16 { continue }
+        if !link {
+            if hub.stat is .Some(me) && me.file_id() is .Some(id) && st.file_id() == .Some(id) { continue }
+            return .Some(path)
+        }
         if reaches_hub(path, st, hub) || tool != "python3" && is_shim_dir(d, hub, tool) { continue }
         return .Some(path)
     }
@@ -125,11 +137,76 @@ priv fn path_without_shims(self_path: str) -> str needs { std.sys.Fs, std.sys.En
     std.text.join(kept, ":")
 }
 
-priv struct ShimCall { tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path: str, depth: u64 }
+/// `tty`, `stdin_tty` and `stderr_tty`: that stream is a terminal.
+priv struct ShimCall { tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path: str, depth: u64, tty: bool = false, stdin_tty: bool = false, stderr_tty: bool = false }
+
+/// The real tool has to answer. `why` is one of the constant words of ROUTE_REASONS.
+priv struct NoRoute { why: str }
+
+/// A Blood tool that a shim starts.
+priv struct ProbeJob {
+    /// The tool, and the command that the shim logs for it. Empty when the tool logs its own calls.
+    tool: str, logged: str = "",
+    path: str, argv: Vec<str>, env: std.sys.EnvMap,
+    /// The call reads standard input, so a second try needs it again.
+    stdin: bool = false,
+    /// The program sets its own exit status, so no status asks for a second try.
+    halt: bool = false,
+}
+
+/// What a shim does with a call. It is decided before any program starts.
+priv enum ShimJob {
+    /// This process reads the files or the input itself.
+    Search { job: GrepJob },
+    /// bcode searches a folder for rg.
+    Folder { bcode: str, plan: RgPlan },
+    Git { job: GitJob },
+    /// The output is held back until the exit status is known, so the real tool can still answer.
+    Probe { job: ProbeJob },
+    /// The Blood tool takes the place of this process, and its answer is final.
+    Become { job: ProbeJob },
+}
+
+priv fn prepare_shim(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc } fails { NoRoute } {
+    match call.tool {
+        "git" => prepare_git(call)?, "pytest" => prepare_pytest(call)?, "jq" => prepare_jq(call)?,
+        "grep" => .Search { job: prepare_grep(call)? }, "python3" => prepare_python(call)?, _ => prepare_rg(call)?,
+    }
+}
+
+/// `replay` names a file with input that this process took from a pipe. The real tool must see it first.
+priv fn shim_answer(call: ShimCall, mut span: btelemetry.Span, mut replay: str) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, ShimSys, btelemetry.TelemetrySys }
+    fails { NoRoute }
+{
+    let (tool, logged, code) = match prepare_shim(call)? {
+        .Search { job } => ("bcode", call.tool.clone(), run_search(job, mut replay)?),
+        .Folder { bcode, plan } => {
+            write_stdout(rg_dir(bcode, plan) ?? { fail NoRoute { why: "retry" } })
+            ("bcode", "rg", 0u8)
+        },
+        .Git { job } => ("bgit", "git-${job.verb}", run_git(call, job)?),
+        .Probe { job } => (job.tool.clone(), job.logged.clone(), probe_shim(call, job)?),
+        .Become { job } => {
+            // After execve nothing of this process is left to record.
+            if !job.logged.is_empty() { span.tool = job.tool.clone(); span.cmd = job.logged.clone(); btelemetry.finish(span, 0) }
+            return become(job.path, job.argv, job.env)
+        },
+    }
+    // The Blood tool kept silent about this call, so that a rejected answer is not in the log.
+    if !logged.is_empty() { span.tool = tool; span.cmd = logged; btelemetry.finish(span, code) }
+    code
+}
 
 priv fn next_env(call: ShimCall) -> std.sys.EnvMap needs { std.sys.Env } {
     let env = std.sys.Env.snapshot()
     std.sys.EnvMap.set(move env, DEPTH_VAR, "${call.depth + 1}") catch { std.Malformed { .. } => std.sys.Env.snapshot() }
+}
+
+/// The environment of a Blood tool whose call the shim logs.
+priv fn quiet_env(call: ShimCall) -> std.sys.EnvMap needs { std.sys.Env } {
+    let env = next_env(call)
+    std.sys.EnvMap.set(move env, "BLOODTOOLS_TELEMETRY", "0") catch { std.Malformed { .. } => std.sys.Env.snapshot() }
 }
 
 priv fn exit_byte(e: std.sys.Exit) -> u8 {
@@ -159,9 +236,13 @@ priv fn run_inherit(path: str, lead: Vec<str>, raw: Vec<std.bytes.Bytes>, env: s
     exit_byte(done)
 }
 
+/// GNU grep starts its messages with the name it was called by. `$1` is its path.
+priv const NAMED_GREP: str = r#"PATH=${1%/*}; shift; exec grep "$@""#
+
 /// Becomes `path`. Returns only when execve fails.
 priv fn become(path: str, args: Vec<str>, env: std.sys.EnvMap) -> u8 needs { std.sys.ProcSys, std.sys.Stdio } {
-    let argv: Vec<str> = [path.clone()]
+    // Only grep gets its bare name: Python finds its environment from the path in this word.
+    let argv: Vec<str> = [if path.ends_with("/grep") { "grep" } else { path.clone() }]
     for a in args { argv.push(a.clone()) }
     try { std.sys.exec_replace(path, argv, env)? } catch {
         _ => std.sys.Stdio.eprintln("bloodtools shim: cannot run $path"),
@@ -169,17 +250,27 @@ priv fn become(path: str, args: Vec<str>, env: std.sys.EnvMap) -> u8 needs { std
     126
 }
 
-priv fn passthrough(call: ShimCall, span: btelemetry.Span) -> u8
+priv fn passthrough(call: ShimCall, span: btelemetry.Span, replay: str) -> u8
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, btelemetry.TelemetrySys }
 {
     let .Some(path) = find_real(call.tool, call.self_path, call.depth) else {
         std.sys.Stdio.eprintln("bloodtools shim: no real ${call.tool} on PATH")
+        if !replay.is_empty() {
+            std.sys.Fs.remove(replay) catch { std.sys.IoError { .. } => std.sys.Stdio.eprintln("bloodtools shim: a copy of the input is left at $replay") }
+        }
         return 127
+    }
+    if !replay.is_empty() {
+        finish_fallback(span, 0)
+        let argv: Vec<str> = ["-c", REPLAY, "sh", replay.clone(), path]
+        for a in call.args { argv.push(a.clone()) }
+        return become("/bin/sh", argv, next_env(call))
     }
     // `args` replaces bytes that are not UTF-8. Such words go to a child as they are.
     for i in 0..call.raw.len() {
         if call.raw[i].view_of() != std.bytes.of_str(call.args[i]).view_of() {
-            let code = run_inherit(path, [], call.raw, next_env(call))
+            let code = if path.ends_with("/grep") { run_inherit("/bin/sh", ["-c", NAMED_GREP, "sh", path.clone()], call.raw, next_env(call)) }
+                else { run_inherit(path, [], call.raw, next_env(call)) }
             finish_fallback(span, code)
             return code
         }
@@ -189,10 +280,11 @@ priv fn passthrough(call: ShimCall, span: btelemetry.Span) -> u8
     become(path, call.args, next_env(call))
 }
 
-/// The output of a Blood tool, when it succeeded in silence.
-priv fn blood_answer(path: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+/// The output of a Blood tool, when it succeeded in silence. The shim logs the call.
+priv fn quiet_answer(path: str, args: Vec<str>, env: std.sys.EnvMap) -> Option<str> needs { std.sys.Process } {
     let cmd = std.sys.command(path)
     cmd.args = args.clone()
+    cmd.env = .Some(env_words(env)?)
     cmd.timeout_ns = 30_000_000_000
     let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None }
     if out.status is .Code { code: 0 } && out.stderr.is_empty() { .Some(out.stdout.clone()) } else { .None }
@@ -253,16 +345,19 @@ priv fn pytest_settings_plain(args: Vec<str>) -> bool needs { std.sys.Fs, std.sy
     true
 }
 
-priv fn route_pytest(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
-    let btest = find_blood("btest", call.self_path)?
+priv fn prepare_pytest(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { NoRoute } {
+    let btest = find_blood("btest", call.self_path) ?? { fail NoRoute { why: "missing" } }
     let has_real = find_real("pytest", call.self_path, call.depth).is_some()
     // Without a real pytest, btest names the flag that it does not know.
-    if has_real && !btest_knows(call.args) || !pytest_settings_plain(call.args) { return .None }
+    if has_real && !btest_knows(call.args) { fail NoRoute { why: "flags" } }
+    if !pytest_settings_plain(call.args) { fail NoRoute { why: "config" } }
     let env = next_env(call)
     // Tests and the stock runner of btest must reach real tools.
-    let clean = std.sys.EnvMap.set(move env, "PATH", path_without_shims(call.self_path)) catch { std.Malformed { .. } => return .None }
-    if has_real { return probe_shim(call, btest, ["pytest"], clean, false, false) }
-    .Some(run_inherit(btest, ["pytest"], call.raw, clean))
+    let clean = std.sys.EnvMap.set(move env, "PATH", path_without_shims(call.self_path)) catch { std.Malformed { .. } => fail NoRoute { why: "env" } }
+    let argv: Vec<str> = ["pytest"]
+    for a in call.args { argv.push(a.clone()) }
+    let job = ProbeJob { tool: "btest", path: btest, argv, env: move clean }
+    if has_real { .Probe { job: move job } } else { .Become { job: move job } }
 }
 
 priv fn shim_off_by(name: str) -> str needs { std.sys.Env } {
@@ -288,26 +383,24 @@ pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path:
         std.sys.Stdio.eprintln("bloodtools shim: $tool keeps calling itself ($DEPTH_VAR=$depth). Run bloodtools shims status")
         return 126
     }
-    let call = ShimCall { tool: tool.clone(), args: args.clone(), raw: raw.clone(), self_path: self_path.clone(), depth }
-
-    let jq_attempted = false
-    let exact = for i in 0..raw.len() { if raw[i].view_of() != std.bytes.of_str(args[i]).view_of() { break false } } else { true }
-    if exact && depth < DIRECT_DEPTH && shim_off_by(tool).is_empty() {
-        let answer = match tool {
-            "git" => route_git(call), "pytest" => route_pytest(call), "jq" => route_jq(call, mut jq_attempted),
-            "grep" => route_grep(call), "python3" => route_python(call), _ => route_rg(call),
-        }
-        if answer is .Some(code) {
-            if tool == "grep" || tool == "python3" {
-                span.tool = blood_tool(tool)
-                span.cmd = if tool == "grep" { "grep" } else { "python3" }
-                btelemetry.finish(span, code)
-            }
-            return code
-        }
+    let call = ShimCall { tool: tool.clone(), args: args.clone(), raw: raw.clone(), self_path: self_path.clone(), depth,
+        tty: std.sys.Stdio.is_tty(1), stdin_tty: std.sys.Stdio.is_tty(0), stderr_tty: std.sys.Stdio.is_tty(2) }
+    let replay = ""
+    let why = early_reason(call)
+    if why.is_empty() {
+        let begun = span.clone()
+        match (try shim_answer(call, mut begun, mut replay)) { .Ok(code) => return code, .Err(no) => why = no.why.clone() }
     }
-    span.cmd = if jq_attempted { "jq-fallback:retry" } else { fallback_reason(tool, args) }
-    passthrough(call, span)
+    span.cmd = fallback_reason(tool, args, why)
+    passthrough(call, span, replay)
+}
+
+/// Why no Blood tool is asked at all, or "".
+priv fn early_reason(call: ShimCall) -> str needs { std.sys.Env } {
+    // The words went through a decoder that replaces bytes that are not UTF-8.
+    for i in 0..call.raw.len() { if call.raw[i].view_of() != std.bytes.of_str(call.args[i]).view_of() { return "bytes" } }
+    if call.depth >= DIRECT_DEPTH { return "nested" }
+    if shim_off_by(call.tool).is_empty() { "" } else { "off" }
 }
 
 priv struct ShimsOptions { dir: str, bin_dir: str = "", tools: Vec<str>, json: bool = false }

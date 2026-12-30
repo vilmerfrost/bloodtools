@@ -1,16 +1,26 @@
 #!/bin/sh
-# Build the hub first. Needs git, rg, jq, grep, python3 with pytest, bgit 2.5.4+, bcode, bjq 1.0.1+ and jq 1.8.2 and btest 1.5.2+ on PATH.
+# Build the hub first. Needs git, rg, jq, grep, python3 with pytest, and the suite on PATH: bgit 2.6.0, bcode, btest 1.6.0,
+# bjq 1.1.0 and bpython 0.1.0 with its library.
 # Compares every shim call with the real tool, in a temporary directory. Nothing outside it changes.
 set -eu
 cd "$(dirname "$0")"
 tmp=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$tmp"' EXIT
+parity=
+trap '[ -z "$parity" ] || kill "$parity" 2> /dev/null || true; rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/real" "$tmp/home"
 cp "${BLOODTOOLS_BIN:-./bloodtools}" "$tmp/bin/bloodtools"
+# The matrix of grep, rg and git calls runs beside the checks below. Their results come at the end.
+BLOODTOOLS_BIN="$tmp/bin/bloodtools" ./shims_parity.sh > "$tmp/parity" 2>&1 &
+parity=$!
 log="$tmp/log"
 # Each tool runs behind a script that notes its name, so the log shows the route.
 note() { printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$1" "$log" "$3" > "$2/$1"; chmod +x "$2/$1"; }
-for t in bgit bcode btest bjq; do note "$t" "$tmp/bin" "$(command -v "$t")"; done
+for t in bgit bcode btest bjq bpython; do note "$t" "$tmp/bin" "$(command -v "$t")"; done
+# The hub looks for the library of bpython beside the program, and here that is the script above.
+bpython_dir=$(cd "$(dirname "$(command -v bpython)")" && pwd -P)
+mkdir -p "$tmp/share/bloodtools"; ln -s "$bpython_dir/../share/bloodtools/bpython" "$tmp/share/bloodtools/bpython"
+# A route of its own: grep and rg read files and pipes inside the shim, so no program notes anything.
+shim=
 python_bin=$(command -v python3)
 grep_bin=$(command -v grep)
 for t in git rg jq; do note "$t" "$tmp/real" "$(command -v "$t")"; done
@@ -18,7 +28,8 @@ printf '#!/bin/sh\necho pytest >> "%s"\necho "pytest got $*"\ncase "$*" in *boom
 chmod +x "$tmp/real/pytest"
 hub="$tmp/bin/bloodtools"
 shims="$tmp/shims"
-unset PYTHONPATH BLOODTOOLS_SHIM_PYTHON BLOODTOOLS_SHIM_GREP BLOODTOOLS_SHIM_GREP_DIRS GREP_OPTIONS BJQ_OFF BLOODTOOLS_SHIM_JQ BLOODTOOLS_NO_TELEMETRY PYTEST_ADDOPTS BLOODTOOLS_SHIMS_OFF BGIT_OFF BLOODTOOLS_SHIM_GIT BTEST_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_SHIM_GIT_COMMIT BLOODTOOLS_SHIM_RG_DIRS RIPGREP_CONFIG_PATH || true
+unset PYTHONPATH PYTHONHOME PYTHONSTARTUP VIRTUAL_ENV CONDA_PREFIX BLOODTOOLS_SHIM_BPYTHON BLOODTOOLS_SHIM_PYTHON BLOODTOOLS_SHIM_GREP BLOODTOOLS_SHIM_GREP_DIRS GREP_OPTIONS BJQ_OFF BLOODTOOLS_SHIM_JQ BLOODTOOLS_NO_TELEMETRY PYTEST_ADDOPTS BLOODTOOLS_SHIMS_OFF BGIT_OFF BLOODTOOLS_SHIM_GIT BTEST_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_SHIM_GIT_COMMIT BLOODTOOLS_SHIM_RG_DIRS RIPGREP_CONFIG_PATH \
+  BLOODTOOLS_TELEMETRY_MODEL BLOODTOOLS_TELEMETRY_ACCOUNT BLOODTOOLS_TELEMETRY_PROVIDER || true
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 export HOME="$tmp/home" BLOODTOOLS_TELEMETRY=0 LC_ALL=C TMPDIR="$tmp"
 unset XDG_CONFIG_HOME || true
@@ -97,7 +108,9 @@ unset GIT_DIR
 git config --global --unset init.defaultBranch
 fresh_init git
 fresh_init git --bare
-fresh_init bgit -q
+# The Git of Apple has a setting of its own for the first branch, so a quiet init belongs to Git as well.
+fresh_init git -q
+fresh_init bgit -q -b main
 fresh_init bgit -b main
 PATH="$shims:$plain" git init --quiet --initial-branch main stage
 [ "$(route)" = bgit ] || die "git init DIR"; ok
@@ -195,11 +208,13 @@ same bgit git -C "$repo" branch --show-current
 git tag main; same git git branch --show-current; git tag -d main > /dev/null
 same bgit git merge-base HEAD HEAD~1
 same bgit git --no-optional-locks -C "$repo" merge-base main origin/main
-same git git merge-base --is-ancestor HEAD~1 HEAD
-same git git merge-base --all HEAD HEAD
+same bgit git merge-base --is-ancestor HEAD~1 HEAD
+same bgit git merge-base --is-ancestor HEAD HEAD~1
+[ "$b" = 1 ] || die "is-ancestor"
+same bgit git merge-base --all HEAD HEAD
 same git git merge-base HEAD nowhere
 same git git merge-base HEAD main origin/main
-other=$(git commit-tree HEAD^{tree} -m unrelated)
+other=$(git commit-tree 'HEAD^{tree}' -m unrelated)
 same bgit git merge-base HEAD "$other"
 git checkout -q --detach
 same bgit git branch --show-current
@@ -228,24 +243,28 @@ same bgit git diff --stat HEAD~1 HEAD
 same bgit git diff --stat --cached
 same git git diff --stat --cached HEAD~1..HEAD
 same git git log --oneline -1
+# A setting counts only for the commands that read it.
 for section in diff status; do
   printf '[%s]\nrenames = false\n' "$section" > "$HOME/profile"
   same git git -C "$repo" status --porcelain
-  same git git --no-optional-locks diff --name-only
+  same bgit git -C "$repo" status --porcelain --no-renames
+  if [ "$section" = diff ]; then want=git; else want=bgit; fi
+  same "$want" git --no-optional-locks diff --name-only
 done
 rm "$HOME/profile" "$HOME/.gitconfig"
 git add a; echo 5 >> a; echo n > new; echo m > d/m; mkdir u; echo u > u/f; git add new
 for f in "status" "status --porcelain" "status --porcelain=v1 -b" "status -s" "status -sb" "status --short --branch -uno" "status -s -uall" \
   "status --porcelain --no-renames" "diff --name-only" "diff --name-only --cached" "diff --staged --name-only" "diff --name-only HEAD~1" \
-  "diff --name-only HEAD~2 HEAD" "diff --name-only HEAD~2..HEAD" "diff --name-only origin/main"; do
+  "diff --name-only HEAD~2 HEAD" "diff --name-only HEAD~2..HEAD" "diff --name-only origin/main" "status -z" "status -sz" "status --porcelain -z -b" "-c core.quotepath=false status --porcelain" \
+  "config user.name" "config --get --bool core.bare" "config --get no.such" "remote -v" "remote get-url origin" "ls-files" "ls-files -z" "for-each-ref --format=%(refname:short) refs/heads" "symbolic-ref --short HEAD"; do
   # shellcheck disable=SC2086
   same bgit git $f
 done
 rm b; same bgit git status
 same bgit git diff --name-only
-for f in "status --ignored" "status --porcelain=v2" "status -z" "status -sz" "status --renames" "status -- a" "log -n 2" "log --oneline -n 2" "log --format=%H" \
+for f in "status --ignored" "status --porcelain=v2" "status --renames" "status -- a" "log -n 2" "log --oneline -n 2" "log --format=%H" \
   "log --stat" "log --graph --oneline" "log -p -1" "diff" "diff --cached" "diff --stat" "diff --name-status" "diff --name-only -z" "diff --name-only HEAD~1...HEAD" \
-  "diff --name-only no-such-rev" "rev-parse HEAD~1..HEAD" "rev-parse --unknown-option" "rev-parse --" "worktree list" "stash list" "config user.name" "no-such-command" "--version" "push --help-me"; do
+  "diff --name-only no-such-rev" "rev-parse HEAD~1..HEAD" "rev-parse --unknown-option" "rev-parse --" "worktree list" "stash list" "config demo.written yes" "-c user.name=X config user.name" "remote show" "symbolic-ref demo refs/heads/main" "no-such-command" "--version" "push --help-me"; do
   # shellcheck disable=SC2086
   same git git $f
 done
@@ -262,7 +281,7 @@ git rm -q --cached d/c; git mv a moved; same git git status; same git git status
 same git git diff --name-only --cached; same bgit git diff --name-only --cached --no-renames
 git reset -q --hard
 echo 'sp ace' > 'sp ace'; same git git status; same bgit git status --porcelain; rm 'sp ace'
-echo i > ita; git add -N ita; same git git status --porcelain; git reset -q; rm ita
+echo i > ita; git add -N ita; same git git status; same bgit git status --porcelain; git reset -q; rm ita
 echo q > main; same git git diff --name-only main; rm main
 git config status.short true; same git git status; git config --unset status.short
 printf '[include]\n\tpath = x\n' > "$HOME/.gitconfig"; same git git status; rm "$HOME/.gitconfig"
@@ -293,34 +312,48 @@ echo "PASS git"
 mkdir -p "$tmp/literal/one"; cd "$tmp/literal"
 note grep "$tmp/real" "$grep_bin"
 printf 'needle needle\nNeedle\nn.e\nother\n' > one/sample
-for flag in -n -in -F -l -H -h -c -Hc -Hn -hn; do same bcode grep "$flag" needle one/sample; done
+for flag in -n -in -F -l -H -h -c -Hc -Hn -hn -v -q -o -w -x -m1 -C1 -E; do same "$shim" grep "$flag" needle one/sample; done
+# What lies beside the file does not matter.
 mkdir one/nested; cp one/sample one/nested/sample
-same grep grep needle one/sample
-[ "$(cat "$log")" = grep ] || die "grep walked a subtree"
+same "$shim" grep needle one/sample
 rm one/nested/sample; rmdir one/nested
-same bcode grep -F n.e one/sample
-same grep grep missing one/sample
-same grep grep -c missing one/sample
-same grep grep 'n.e' one/sample
-same grep grep -v needle one/sample
-same grep grep needle one/sample one/sample
+same "$shim" grep -F n.e one/sample
+same "$shim" grep missing one/sample
+[ "$b" = 1 ] || die "a search without a match"
+same "$shim" grep -c missing one/sample
+same "$shim" grep 'n.e' one/sample
+same "$shim" grep -e Needle -e other -A 1 -B 1 -n -- one/sample
+same "$shim" grep needle one/sample one/sample
+ln -s one/sample link
+same "$shim" grep needle link
 same grep grep needle missing
+same grep grep needle one/sample missing
 same grep grep -r needle one
+same grep grep -b needle one/sample
+same grep grep '\(n\)eedl\1' one/sample
 export BLOODTOOLS_SHIM_GREP_DIRS=1
-same bcode grep -rn needle one
-same bcode grep -Rh needle one
+same "$shim" grep -rn needle one
+same "$shim" grep -Rh needle one
 unset BLOODTOOLS_SHIM_GREP_DIRS
 printf 'needle\0\n' > binary
-ln -s one/sample link
-ln one/sample hard
-for f in link hard binary; do same grep grep needle "$f"; done
-rm hard
+same grep grep needle binary
+# The fence: this process never reads a file with the name of a secret, or a second name of any file.
+ln one/sample hard; echo 'needle=PRIVATE' > server.pem; ln -s server.pem harmless
+for f in hard server.pem harmless; do same grep grep needle "$f"; done
+rm hard harmless server.pem
 for v in BCODE_OFF=1 BLOODTOOLS_SHIM_GREP=0 BLOODTOOLS_SHIMS_OFF=1; do
-  export "$v"; same grep grep needle one/sample; unset "${v%%=*}"
+  export "${v?}"; same grep grep needle one/sample; unset "${v%%=*}"
 done
 : > "$log"
 printf 'needle\n' | PATH="$shims:$plain" grep -n needle > "$tmp/pipe"
-[ "$(route)" = grep ] && [ "$(cat "$tmp/pipe")" = 1:needle ] || die 'grep pipe'; ok
+[ ! -s "$log" ] && [ "$(cat "$tmp/pipe")" = 1:needle ] || die 'grep pipe'; ok
+: > "$log"; code=0
+printf 'needle\n' | PATH="$shims:$plain" grep missing || code=$?
+[ ! -s "$log" ] && [ "$code" = 1 ] || die 'grep pipe without a match'; ok
+# What was read before the surprise reaches the real program too.
+printf 'needle one\nneedle \0 two\n' | grep -c needle > "$tmp/a.out"; : > "$log"
+printf 'needle one\nneedle \0 two\n' | PATH="$shims:$plain" grep -c needle > "$tmp/b.out"
+cmp "$tmp/a.out" "$tmp/b.out" && [ "$(route)" = grep ] || die 'grep pipe with a binary tail'; ok
 rm "$tmp/real/grep"
 echo "PASS grep"
 
@@ -329,12 +362,13 @@ mkdir -p "$tmp/src/sub"; cd "$tmp/src"
 printf 'one\nneedle a\nthree\nfour\nNeedle b\nsix\nseven\neight\nnine\nneedle (c)\nå needle\n' > sub/f.txt
 printf 'needle g' > sub/g.txt; printf 'needle\r\n' > sub/crlf.txt; printf 'needle \0 x\n' > sub/bin.txt; echo top needle > top.txt
 for f in "needle sub/f.txt" "-n needle sub/f.txt" "-in needle ./sub/f.txt" "-i needle sub/f.txt" "-l needle sub/f.txt" "-F (c) sub/f.txt" "-iF (C) sub/f.txt" "-n -C 1 needle sub/f.txt" "-nC2 needle sub/f.txt" \
-  "-A 1 -B 0 needle sub/f.txt" "-C 1 -A 5 needle sub/f.txt" "--context=9 --line-number needle sub/f.txt" "needle sub/g.txt" "-inB1 needle sub/f.txt"; do
+  "-A 1 -B 0 needle sub/f.txt" "--context=9 --line-number needle sub/f.txt" "needle sub/g.txt" "-inB1 needle sub/f.txt" "needle top.txt" "need.e sub/f.txt" "-F need.e sub/f.txt" "absent sub/f.txt" \
+  "-c needle sub/f.txt" "-e needle sub/f.txt" "-v needle sub/f.txt" "-nq needle sub/f.txt" "-w needle sub/f.txt" "needle sub/crlf.txt"; do
   # shellcheck disable=SC2086
-  same bcode rg $f
+  same "$shim" rg $f
 done
-for f in "needle" "needle ." "needle sub" "absent sub/f.txt" "needle sub/crlf.txt" "needle sub/bin.txt" "needle top.txt" "needle missing.txt" "need.e sub/f.txt" "-F need.e sub/f.txt" "-g *.txt needle sub/f.txt" \
-  "--type py needle sub/f.txt" "--json needle sub/f.txt" "-P needle sub/f.txt" "--replace x needle sub/f.txt" "-c needle sub/f.txt" "-e needle sub/f.txt" "-v needle sub/f.txt" "needle sub/f.txt sub/g.txt" "--files" "--version" "-nq needle sub/f.txt"; do
+for f in "needle" "needle ." "needle sub" "-C 1 -A 5 needle sub/f.txt" "-o needle|top sub/f.txt" "needle sub/bin.txt" "needle missing.txt" "-g *.txt needle sub/f.txt" \
+  "--type py needle sub/f.txt" "--json needle sub/f.txt" "-P needle sub/f.txt" "--replace x needle sub/f.txt" "needle sub/f.txt sub/g.txt" "--files" "--version"; do
   # rg prints several files in any order.
   # shellcheck disable=SC2086
   case "$f" in needle|"needle ."|"needle sub"|"needle sub/f.txt sub/g.txt"|--files)
@@ -344,7 +378,7 @@ for f in "needle" "needle ." "needle sub" "absent sub/f.txt" "needle sub/crlf.tx
   --json*) : > "$log"; PATH="$shims:$plain" rg $f | grep -q '"type":"match"' && [ "$(route)" = rg ] || die "rg $f"; ok ;; # holds timings
   *) same rg rg $f ;; esac
 done
-[ "$(echo piped needle | PATH="$shims:$plain" rg needle)" = 'piped needle' ] || die "rg stdin"; ok
+: > "$log"; [ "$(echo piped needle | PATH="$shims:$plain" rg needle)" = 'piped needle' ] && [ ! -s "$log" ] || die "rg stdin"; ok
 rm sub/crlf.txt sub/bin.txt
 export BLOODTOOLS_SHIM_RG_DIRS=1
 for f in "needle" "-n needle ." "needle sub/" "-l needle sub" "-n -g f*.txt needle" "-in -C1 needle sub"; do
@@ -391,7 +425,8 @@ same bjq jq -n '[range(4)] | reduce .[] as $x (0; .+$x)'
 same bjq jq -n '"hello" | sub("e";"E"), gsub("l";"L")'
 same bjq jq -n '[1,2,3] | del(.[0]) | [limit(1;.[])]'
 same bjq jq -n '[try ("x" | fromjson) catch "bad", (1 | tojson | fromjson)]'
-same bjq jq -n '"  abc " | trim | ltrimstr("a") | rtrimstr("c")'
+# jq has trim since 1.7.1.
+if jq -n '"" | trim' > /dev/null 2>&1; then same bjq jq -n '"  abc " | trim | ltrimstr("a") | rtrimstr("c")'; fi
 same bjq jq -n '0 | in([1,2])'
 same bjq jq -n 'INDEX([{"a":"x"}][]; .a)'
 same bjq jq -n '[-1.2 | floor,ceil,round,abs]'
@@ -528,7 +563,7 @@ touch conftest.py; runner python3 -m pytest test_ok.py; rm conftest.py
 PYTEST_ADDOPTS=-x; export PYTEST_ADDOPTS; runner python3 -m pytest test_ok.py; unset PYTEST_ADDOPTS
 export PYTHONPATH="$tmp"; runner python3 -m unittest test_bad; unset PYTHONPATH
 for v in BTEST_OFF=1 BLOODTOOLS_SHIM_PYTHON=0 BLOODTOOLS_SHIMS_OFF=1; do
-  export "$v"; runner python3 -m unittest tests/test_good.py; unset "${v%%=*}"
+  export "${v?}"; runner python3 -m unittest tests/test_good.py; unset "${v%%=*}"
 done
 same python3 python3 -c 'import sys; print(sys.executable); sys.exit(3)'
 echo 'print("script")' > example.py
@@ -539,8 +574,40 @@ for depth in 0 2 3; do
   exe=$(BLOODTOOLS_SHIM_DEPTH="$depth" PATH="$shims:$VIRTUAL_ENV/bin:$plain" python3 -c 'import sys; print(sys.executable)')
   [ "$exe" = "$VIRTUAL_ENV/bin/python3" ] || die "venv depth $depth: $exe"; ok
 done
+rm -r .venv
 unset VIRTUAL_ENV
-echo "PASS Python test runners, passthrough and nested virtualenv"
+# bpython takes the place of a missing interpreter. Next to one it runs on request, for plain programs.
+export BLOODTOOLS_SHIM_BPYTHON=1
+same bpython python3 -c 'import json, sys; print(json.dumps({"a": [1, 2.5]})); sys.exit(3)'
+[ "$b" = 3 ] || die "bpython lost the exit status"
+printf 'import re, sys\nfrom collections import Counter\nprint(sorted(Counter(re.findall("[a-z]", sys.argv[1])).items()))\n' > count.py
+same bpython python3 count.py banana
+same bpython python3 -B -u count.py banana
+same python3 python3 -c 'import sys; print(sys.version)'
+same python3 python3 -c 'import ctypes; print(ctypes.sizeof(ctypes.c_int))'
+same python3 python3 -X utf8 count.py banana
+echo 'import helper' > uses.py; echo 'print("beside")' > helper.py
+same python3 python3 uses.py
+export VIRTUAL_ENV="$PWD/env"; same python3 python3 count.py banana; unset VIRTUAL_ENV
+mkdir .venv; same python3 python3 count.py banana; rmdir .venv
+unset BLOODTOOLS_SHIM_BPYTHON
+same python3 python3 count.py banana
+if [ ! -x /usr/bin/python3 ]; then
+  : > "$log"; [ "$(PATH="$shims" python3 -c 'import ssl, sqlite3; print("alone")')" = alone ] && [ "$(route)" = bpython ] || die "no bpython without a real python3"; ok
+fi
+echo "PASS Python test runners, bpython, passthrough and nested virtualenv"
+
+# shim explain takes the same decision and runs nothing.
+cd "$repo"; : > "$log"
+explain() { PATH="$shims:$plain" "$hub" shim explain --json -- "$@"; }
+explain git -c core.quotepath=false status --porcelain | jq -e --arg bgit "$tmp/bin/bgit" '.route=="blood" and .tool=="bgit" and .path==$bgit and .argv==["status","--porcelain"] and .logged=="bgit/git-status"' > /dev/null || die "explain git status"; ok
+explain grep -n a a | jq -e '.route=="blood" and .in_process and .reason=="exact"' > /dev/null || die "explain grep"; ok
+explain git log -1 | jq -e --arg git "$tmp/real/git" '.route=="stock" and .path==$git and .reason=="flags" and .logged=="bshim/git-fallback:log"' > /dev/null || die "explain git log"; ok
+explain python3 count.py | jq -e '.route=="stock" and .reason=="stock"' > /dev/null || die "explain python3"; ok
+BGIT_OFF=1 explain git status | jq -e '.reason=="off" and (.detail|contains("BGIT_OFF"))' > /dev/null || die "explain a switch"; ok
+"$hub" shim explain -- git log -1 | grep -q 'goes to  the real git'; ok
+! grep -q -v jq "$log" || die "shim explain ran a tool: $(cat "$log")"; ok
+echo "PASS shim explain"
 
 # Loops.
 cd "$repo"
@@ -588,7 +655,7 @@ END
 cd "$repo"
 note grep "$tmp/real" "$grep_bin"
 # The assertion helpers also call grep, so remove the wrapper before later route checks.
-falls grep repo 0 'a.*PRIVATE' a
+falls grep repo 0 -b 'a.*PRIVATE' a
 rm "$tmp/real/grep"
 falls python3 repo 0 -c 'print("PRIVATE")'
 falls git repo 0 log --grep=PRIVATE; falls git repo 0 rev-parse HEAD..no-such-PRIVATE; (cd d && falls git repo 0 status)
@@ -607,7 +674,7 @@ rm "$events"; ok
 falls git repo 128 rev-parse "$bad"
 for v in BGIT_OFF BLOODTOOLS_SHIMS_OFF; do export "$v=1"; falls git repo 0 status; unset "$v"; done
 cd "$tmp/src"
-falls rg src 0 'need.e|PRIVATE' sub/f.txt; falls rg src 0 absent-PRIVATE sub/f.txt; falls rg src 0 'top needle' .
+falls rg src 0 -o 'needle|PRIVATE' sub/f.txt; falls rg src 0 --stats-PRIVATE needle sub/f.txt; falls rg src 0 'top needle' .
 export BCODE_OFF=1; falls rg src 0 needle sub/f.txt; unset BCODE_OFF
 cd "$tmp/py"
 falls pytest py 0 --tb=short -k PRIVATE; export BTEST_OFF=1; falls pytest py 0 test_ok.py; unset BTEST_OFF
@@ -630,12 +697,20 @@ rm "$events"
 export BLOODTOOLS_SHIM_JQ=0; falls jq json 0 . one.json; unset BLOODTOOLS_SHIM_JQ
 same bjq jq -r .a one.json
 # Blood logs its own hits.
-cd "$repo"; same bgit git status --porcelain; cd "$tmp/src"; same bcode rg needle sub/f.txt; cd "$tmp/py"; py btest 0 test_ok.py
+cd "$repo"; same bgit git status --porcelain; cd "$tmp/src"; same "$shim" rg needle sub/f.txt; same "$shim" grep PRIVATE sub/f.txt; cd "$tmp/py"; py btest 0 test_ok.py
 [ ! -e "$events" ] || ! grep -q bshim "$events" || die "a hit wrote a bshim row"; ok
+# The shim answers grep itself and still logs the call: once, with the exit status and without its words.
+[ "$(grep -c '"tool":"bcode","cmd":"grep",.*"exit":1}$' "$events")" = 1 ] && [ "$(grep -c '"tool":"bcode"' "$events")" = 2 ] && ! grep -q PRIVATE "$events" || die "the rows of grep and rg: $(cat "$events")"; ok
+rm -f "$events"
+# Who ran the call, when the caller says so in the environment.
+export BLOODTOOLS_TELEMETRY_MODEL=demo-1 BLOODTOOLS_TELEMETRY_ACCOUNT=work BLOODTOOLS_TELEMETRY_PROVIDER=example
+cd "$repo"; same git git log -n 1; same bgit git rev-parse HEAD; cd "$tmp/src"; same "$shim" grep needle sub/f.txt
+[ "$(grep -c '"exit":0,"model":"demo-1","account":"work","provider":"example"}$' "$events")" = 3 ] || die "attribution: $(cat "$events")"; ok
+unset BLOODTOOLS_TELEMETRY_MODEL BLOODTOOLS_TELEMETRY_ACCOUNT BLOODTOOLS_TELEMETRY_PROVIDER
 rm -f "$events"
 cd "$repo"
 for v in BLOODTOOLS_TELEMETRY=0 BLOODTOOLS_NO_TELEMETRY=1; do
-  export "${v?}"; same git git log -n 1; same pytest pytest --tb=short; same rg rg need.e "$tmp/src/sub/f.txt"
+  export "${v?}"; same git git log -n 1; same pytest pytest --tb=short; same rg rg -o 'needle|top' "$tmp/src/sub/f.txt"; same "$shim" rg needle "$tmp/src/sub/f.txt"
   same jq jq -nC true
   [ ! -e "$events" ] || die "$v wrote a row"; ok
   unset "${v%%=*}"
@@ -651,7 +726,7 @@ stats() { BLOODTOOLS_TELEMETRY=0 "$hub" stats --file "$events" "$@"; }
 stats > "$tmp/before"; ! grep -q Shims "$tmp/before" || die "stats shows shims without fallbacks"; ok
 ! stats --json | grep -q shims || die "stats --json shows shims without fallbacks"; ok
 PATH="$shims:$plain" git log -n 1 > /dev/null
-for _ in 1 2 3; do PATH="$shims:$plain" rg need.e "$tmp/src/sub/f.txt" > /dev/null; done
+for _ in 1 2 3; do PATH="$shims:$plain" rg -o 'needle|top' "$tmp/src/sub/f.txt" > /dev/null; done
 PATH="$shims:$plain" jq -nC true > /dev/null
 stats | grep -Fqx 'Shims: git 3 Blood / 1 fallback (75%) · pytest 1 Blood / 0 fallback (100%) · rg 1 Blood / 3 fallback (25%) · jq 1 Blood / 1 fallback (50%)' || die "stats: $(stats)"; ok
 stats --json | grep -Fq '"shims":[{"name":"git","blood_tool":"bgit","blood_calls":3,"fallback_calls":1,"hit_rate_pct":75' || die "stats --json: $(stats --json)"; ok
@@ -667,3 +742,9 @@ grep -q '"removed":\["pytest","rg","jq","grep","python3"\],"left":\["git"\]' "$t
 "$hub" shims disable --dir "$tmp/none" | grep -q 'No shims'; ok
 [ ! -e "$HOME/.local" ] || die "the default directory was touched"; ok
 echo "PASS disable. $checks checks"
+
+code=0; wait "$parity" || code=$?
+parity=
+cat "$tmp/parity"
+[ "$code" = 0 ] || die "the matrix of shims_parity.sh"
+echo "PASS every check of shims_e2e.sh"

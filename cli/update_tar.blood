@@ -1,7 +1,15 @@
 namespace bloodtools
 
-// The release packager writes a flat tar of short file names. Parse only that
-// subset. Never hand a path, link target, owner or permissions to the OS.
+// The release packager writes the executables as short file names and the payload below
+// `share/bloodtools/`. Parse only that subset. Never hand a link target, owner or raw path to the OS.
+
+priv const MAX_RELEASE: u64 = 536_870_912
+
+/// A regular file in a release archive. Its bytes are `data[start..start + size]`.
+priv struct TarMember { name: str, start: u64, size: u64, exec: bool }
+
+priv struct ReleaseArchive { data: Vec<u8>, members: Vec<TarMember> }
+
 priv fn tar_octal(field: [u8]) -> u64 fails { CliError } {
     let n = 0u64
     let digits = false
@@ -28,63 +36,97 @@ priv fn tar_header(header: [u8]) -> u64 fails { CliError } {
     tar_octal(header[124..136])?
 }
 
-priv fn tar_leaf(header: [u8]) -> str fails { CliError } {
-    if (header[156] != 48 && header[156] != 0) || header[345] != 0 ||
-        (tar_octal(header[100..108])? & 0o111u64) == 0 {
-        fail CliError.BundleInvalid { detail: "expected a regular executable in release archive" }
-    }
-    let end = 0u64
-    while end < 100 && header[end] != 0 { end = end + 1 }
-    let name = try { std.text.from_utf8_slice(header[0..end])? } catch {
-        std.Malformed { .. } => fail CliError.BundleInvalid { detail: "invalid tar name" },
-    }
-    if name.starts_with("./") { return name[2..name.len()].clone() }
-    name
+priv fn tar_text(field: [u8]) -> str fails { CliError } {
+    let end = std.bytes.find_byte(field, 0, field.len(), 0)
+    std.text.from_utf8_slice(field[..end]) catch { std.Malformed { .. } => fail CliError.BundleInvalid { detail: "invalid tar name" } }
 }
 
-priv fn write_release_tool(path: str, data: [u8]) needs { std.sys.Fs }
-    fails { std.sys.IoError } {
-    let fd = std.sys.Fs.open(path, .CreateNew)?
-    defer std.sys.Fs.close(move fd)?
-    std.sys.Fs.write_all(fd, data)?
-    std.sys.set_file_mode(fd, 0o755u32)?
+/// The path of an entry without a leading `./` and, for a folder, without the final `/`.
+priv fn tar_name(header: [u8]) -> str fails { CliError } {
+    let name = tar_text(header[..100])?
+    // The path prefix exists only in the POSIX format. GNU tar keeps other data there.
+    if header[345] != 0 {
+        if header[257..263] != b"ustar\0" { fail CliError.BundleInvalid { detail: "unsupported tar format" } }
+        name = "${tar_text(header[345..500])?}/$name"
+    }
+    if name.starts_with("./") { name = name[2..].clone() }
+    if header[156] == '5' && name.ends_with("/") { name = name[..name.len() - 1].clone() }
+    move name
 }
 
-priv fn extract_release(path: str, out: str, names: Vec<str>) needs { std.sys.Fs }
-    fails { CliError, std.sys.IoError } {
+/// BSD tar adds timestamps and extended attributes to a file as PAX records, which are safe to ignore.
+/// A record that renames or resizes the next file is not.
+priv fn check_pax(data: [u8]) fails { CliError } {
+    let pos = 0u64
+    while pos < data.len() {
+        let space = std.bytes.find_byte(data, pos, data.len(), ' ')
+        let len = std.num.parse_u64(std.text.from_utf8_lossy(data[pos..space])) ?? 0
+        if len < 5 || len > data.len() - pos || space + 1 >= pos + len { fail CliError.BundleInvalid { detail: "malformed PAX record" } }
+        let end = pos + len
+        let eq = std.bytes.find_byte(data, space + 1, end, '=')
+        let key = std.text.from_utf8_lossy(data[space + 1..eq])
+        if key == "path" || key == "linkpath" || key == "size" || key.starts_with("GNU.sparse") {
+            fail CliError.BundleInvalid { detail: "unsupported PAX record '$key'" }
+        }
+        pos = end
+    }
+}
+
+/// Reads and checks the whole archive before anything is written: plain files with known kinds of names,
+/// no links, no duplicates, no path outside `share/bloodtools/`.
+priv fn read_release(path: str) -> ReleaseArchive needs { std.sys.Fs } fails { CliError, std.sys.IoError } {
     let gz = std.sys.Fs.read(path)?
-    let tar = try { std.compress.gzip.decompress(gz.view_of(), 536_870_912u64)? } catch {
+    let tar = std.compress.gzip.decompress(gz.view_of(), MAX_RELEASE) catch {
         err => fail CliError.BundleInvalid { detail: "cannot decompress release: $err" },
     }
     let data = tar.view_of()
     let pos = 0u64
-    let seen: Vec<str> = []
+    let seen = PathSet.new()
+    let members: Vec<TarMember> = []
     while pos + 512 <= data.len() && data[pos] != 0 {
         let header = data[pos..pos + 512]
         let size = tar_header(header)?
         let start = pos + 512
+        if size > data.len() - start { fail CliError.BundleInvalid { detail: "truncated archive" } }
         pos = start + ((size + 511) / 512) * 512
         if pos > data.len() { fail CliError.BundleInvalid { detail: "truncated archive" } }
-        // BSD tar emits per-file PAX timestamps and extended attributes.
-        // Ignore all metadata, including any path or size overrides.
-        if header[156] == 120 { continue }
-        let name = tar_leaf(header)?
-        if !names.contains(name) || seen.contains(name) || size == 0 {
-            fail CliError.BundleInvalid { detail: "unexpected, duplicate or empty archive member: $name" }
+        let kind = header[156]
+        if kind == 'x' { check_pax(data[start..start + size])?; continue }
+        let name = tar_name(header)?
+        if kind == '5' {
+            let known = name.is_empty() || name == "." || name == "share" || name == SHARE_ROOT || is_valid_payload_path(name)
+            if !known || size != 0 { fail CliError.BundleInvalid { detail: "unexpected folder in archive: $name" } }
+            continue
         }
-        write_release_tool(std.path.join(out, name), data[start..start + size])?
-        seen.push(name.clone())
-    }
-    if pos + 1024 > data.len() || seen.len() != names.len() {
-        fail CliError.BundleInvalid { detail: "incomplete release archive" }
-    }
-    for b in data[pos..data.len()] {
-        if b != 0 { fail CliError.BundleInvalid { detail: "trailing archive data" } }
-    }
-    for name in names {
-        let st = std.sys.Fs.stat(std.path.join(out, name))?
-        if st.kind != .File || st.len == 0 || (st.mode & 0o111u16) == 0 {
-            fail CliError.BundleInvalid { detail: "invalid executable: $name" }
+        if kind != '0' && kind != 0 { fail CliError.BundleInvalid { detail: "'$name' is no regular file in the release archive" } }
+        let mode = tar_octal(header[100..108])? & 0o7777u64
+        let is_tool = is_valid_tool_name(name)
+        if !is_tool && (!is_valid_payload_path(name) || size > MAX_PAYLOAD_FILE) || mode != 0o755 && (is_tool || mode != 0o644) || is_tool && size == 0 {
+            fail CliError.BundleInvalid { detail: "unexpected, empty or oversized archive member, or wrong mode: $name" }
         }
+        if !seen.add(name) { fail CliError.BundleInvalid { detail: "duplicate or conflicting archive member: $name" } }
+        members.push(TarMember { name, start, size, exec: mode == 0o755 })
+        if members.len() > MAX_ENTRIES { fail CliError.BundleInvalid { detail: "more than $MAX_ENTRIES archive members" } }
+    }
+    if pos + 1024 > data.len() { fail CliError.BundleInvalid { detail: "incomplete release archive" } }
+    for b in data[pos..] { if b != 0 { fail CliError.BundleInvalid { detail: "trailing archive data" } } }
+    ReleaseArchive { data: move tar, members }
+}
+
+/// Writes exactly the executables `names` to `out` and the payload to `share`. Both must be empty folders.
+priv fn extract_release(path: str, out: str, share: str, names: Vec<str>) needs { std.sys.Fs }
+    fails { CliError, std.sys.IoError } {
+    let archive = read_release(path)?
+    let bins = [m.name.clone() for m in archive.members if is_valid_tool_name(m.name)]
+    for name in names { if !bins.contains(name) { fail CliError.BundleInvalid { detail: "release archive has no $name" } } }
+    for name in bins { if !names.contains(name) { fail CliError.BundleInvalid { detail: "unexpected executable in release archive: $name" } } }
+    let problem = payload_problem([m.name.clone() for m in archive.members])
+    if !problem.is_empty() { fail CliError.BundleInvalid { detail: "incomplete release archive: $problem" } }
+    let data = archive.data.view_of()
+    for m in archive.members {
+        let at = if is_valid_tool_name(m.name) { "$out/${m.name}" } else { "$share/${payload_leaf(m.name)}" }
+        let fd = create_payload_file(at, m.exec)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, data[m.start..m.start + m.size])?
     }
 }

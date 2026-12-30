@@ -1,7 +1,6 @@
 #!/bin/sh
 # Run from the repository root. No network or existing installation required.
 set -eu
-cmp install.sh docs/install.sh
 sh -n install.sh
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -9,21 +8,19 @@ mkdir "$tmp/mock" "$tmp/tools"
 export ASSET="$tmp/asset"
 export PATH="$tmp/mock:$PATH"
 unset BLOODTOOLS_SHA256 BLOODTOOLS_VERSION
-tools="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq"
+version=$(sed -n 's/^DEFAULT_VERSION="\(.*\)"$/\1/p' install.sh)
+export version
+tools="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython"
 test "$(sh install.sh --list-tools)" = "bloodtools $tools"
 for name in $tools; do
   printf '#!/bin/sh\necho %s\n' "$name" > "$tmp/tools/$name"
 done
-mock_bundle() {
-  printf '#!/bin/sh\n'
-  for name in $tools; do printf 'echo "[PASS] %s 1 B"\n' "$name"; done
-}
 
 cat > "$tmp/mock/curl" <<'EOF'
 #!/bin/sh
 set -eu
 # Pinned installs must not consult the release checksum file.
-case "$2" in */SHA256SUMS) exit 2 ;; */v0.6.7/bloodtools-v0.6.7-*) ;; *) exit 3 ;; esac
+case "$2" in */SHA256SUMS) exit 2 ;; */"$version"/bloodtools-"$version"-*) ;; *) exit 3 ;; esac
 cp "$ASSET" "$4"
 EOF
 chmod +x "$tmp/mock/curl"
@@ -50,111 +47,126 @@ reject_pin "$(printf '%064d' 0 | tr 0 g)" '64 hex'
 printf 'invalid archive' > "$ASSET"
 reject_pin "$(printf '%064d' 0)" 'SHA-256 mismatch'
 
-# Like the real runtime, this one starts anywhere but imports only with stdlib/ beside it.
+# Like the real runtime, this one starts anywhere but imports only with its library in ../share.
 cat > "$tmp/tools/bpython" <<'EOF'
 #!/bin/sh
-case "$*" in *'import json'*) test -d "$(dirname "$0")/stdlib/json" || exit 1 ;; esac
+case "$*" in *'import json'*) test -d "$(dirname "$0")/../share/bloodtools/bpython/stdlib/json" || exit 1 ;; esac
 echo runtime
 EOF
 chmod +x "$tmp/tools/bpython"
-mkdir -p "$tmp/tools/stdlib/json"
-touch "$tmp/tools/stdlib/os.py" "$tmp/tools/stdlib/json/__init__.py"
+share="$tmp/tools/share/bloodtools"
+mkdir -p "$share/bpython/stdlib/json" "$share/bpython/stdlib/test"
+touch "$share/bpython/stdlib/os.py" "$share/bpython/stdlib/json/__init__.py" "$share/bpython/stdlib/test/big.py"
+echo 'Copyright (c) 2026 Jeff Garzik' > "$share/THIRD_PARTY_LICENSES.md"
 printf '#!/bin/sh\necho hub\n' > "$tmp/tools/bloodtools"
-tar -czf "$ASSET" -C "$tmp/tools" bloodtools $tools bpython stdlib
-mkdir -p "$tmp/releases/download/v0.6.7"
+pack_all() { tar -czf "$ASSET" -C "${1:-$tmp/tools}" bloodtools $tools share; }
+
+# Each prefix gets a folder of its own: share/ lies beside it.
+pack_all
+mkdir -p "$tmp/releases/download/$version"
 for platform in darwin-arm64 linux-x86_64; do
-  cp "$ASSET" "$tmp/releases/download/v0.6.7/bloodtools-v0.6.7-$platform.tar.gz"
+  cp "$ASSET" "$tmp/releases/download/$version/bloodtools-$version-$platform.tar.gz"
 done
-if sh install.sh --base-url "file://$tmp/releases" --prefix "$tmp/mirror" > "$tmp/log" 2>&1; then exit 1; fi
+if sh install.sh --base-url "file://$tmp/releases" --prefix "$tmp/mirror/bin" > "$tmp/log" 2>&1; then exit 1; fi
 grep -q 'requires --sha256' "$tmp/log"
-sh install.sh --base-url "file://$tmp/releases/" --sha256 "$(digest)" --prefix "$tmp/mirror" > /dev/null
-test -x "$tmp/mirror/bloodtools"
-# v0.6.0 predates bedit and bjq. Its archive must still install.
-tar -czf "$ASSET" -C "$tmp/tools" bloodtools ${tools% bedit bjq}
-mkdir -p "$tmp/releases/download/v0.6.0"
+sh install.sh --base-url "file://$tmp/releases/" --sha256 "$(digest)" --prefix "$tmp/mirror/bin" > /dev/null
+test -x "$tmp/mirror/bin/bloodtools"
+# Older archives have fewer tools and no bpython. They must still install.
+tar -czf "$ASSET" -C "$tmp/tools" bloodtools ${tools% bedit bjq bpython}
+mkdir -p "$tmp/releases/download/v0.6.0" "$tmp/releases/download/v0.6.7"
 for platform in darwin-arm64 linux-x86_64; do
   cp "$ASSET" "$tmp/releases/download/v0.6.0/bloodtools-v0.6.0-$platform.tar.gz"
 done
-sh install.sh --version v0.6.0 --base-url "file://$tmp/releases" --sha256 "$(digest)" --prefix "$tmp/v060" > /dev/null
-test -x "$tmp/v060/bsandbox"
-test ! -e "$tmp/v060/bedit"
-tar -czf "$ASSET" -C "$tmp/tools" bloodtools $tools bpython stdlib
-BLOODTOOLS_SHA256=$(digest) sh install.sh --prefix "$tmp/archive" --with-bpython > "$tmp/log"
-test "$("$tmp/archive/bpython")" = runtime
-test -f "$tmp/archive/stdlib/json/__init__.py"
-grep -q 'import check passed' "$tmp/log"
-
-for name in bloodtools $tools; do
-  test -x "$tmp/archive/$name" && test ! -L "$tmp/archive/$name" || exit 1
+sh install.sh --version v0.6.0 --base-url "file://$tmp/releases" --sha256 "$(digest)" --prefix "$tmp/v060/bin" > /dev/null
+test -x "$tmp/v060/bin/bsandbox"
+test ! -e "$tmp/v060/bin/bedit"
+tar -czf "$ASSET" -C "$tmp/tools" bloodtools ${tools% bpython}
+for platform in darwin-arm64 linux-x86_64; do
+  cp "$ASSET" "$tmp/releases/download/v0.6.7/bloodtools-v0.6.7-$platform.tar.gz"
 done
-sh install.sh --sha256 "$(digest)" --prefix "$tmp/subset" --tool bgit --tool bcloud > /dev/null
-test -x "$tmp/subset/bgit"
-test -x "$tmp/subset/bcloud"
-test ! -e "$tmp/subset/bsap"
-printf 'changed' > "$tmp/subset/bgit"
-sh install.sh --uninstall --prefix "$tmp/subset" > /dev/null
-test -f "$tmp/subset/bgit"
-test ! -e "$tmp/subset/bcloud"
+sh install.sh --version v0.6.7 --base-url "file://$tmp/releases" --sha256 "$(digest)" --prefix "$tmp/v067/bin" --with-bpython > /dev/null 2> "$tmp/log"
+grep -q 'Install v0.6.8 or later' "$tmp/log"
+test -x "$tmp/v067/bin/bjq" && test ! -e "$tmp/v067/bin/bpython" && test ! -e "$tmp/v067/share"
 
-# Reinstalling replaces its own stdlib/ and leaves no staging directories.
-touch "$tmp/archive/stdlib/stale.py"
-sh install.sh --sha256 "$(digest)" --prefix "$tmp/archive" --with-bpython > /dev/null
-test ! -e "$tmp/archive/stdlib/stale.py"
-test "$(find "$tmp/archive" -maxdepth 1 -name 'stdlib*' | wc -l | tr -d ' ')" = 1
+pack_all
+BLOODTOOLS_SHA256=$(digest) sh install.sh --prefix "$tmp/archive/bin" > "$tmp/log"
+grep -q 'import check passed' "$tmp/log"
+for name in bloodtools $tools; do
+  test -x "$tmp/archive/bin/$name" && test ! -L "$tmp/archive/bin/$name" || exit 1
+done
+lib="$tmp/archive/share/bloodtools"
+test "$("$tmp/archive/bin/bpython")" = runtime
+test -f "$lib/bpython/stdlib/json/__init__.py" && test ! -e "$lib/bpython/stdlib/test" && test ! -e "$tmp/archive/bin/stdlib"
+grep -q 'Jeff Garzik' "$lib/THIRD_PARTY_LICENSES.md"
+sh install.sh --sha256 "$(digest)" --prefix "$tmp/subset/bin" --tool bgit --tool bcloud > /dev/null
+test -x "$tmp/subset/bin/bgit"
+test -x "$tmp/subset/bin/bcloud"
+test ! -e "$tmp/subset/bin/bsap" && test ! -e "$tmp/subset/share"
+printf 'changed' > "$tmp/subset/bin/bgit"
+sh install.sh --uninstall --prefix "$tmp/subset/bin" > /dev/null
+test -f "$tmp/subset/bin/bgit"
+test ! -e "$tmp/subset/bin/bcloud"
 
-# An unrelated stdlib/ in the prefix is never replaced.
-mkdir -p "$tmp/foreign/stdlib"
-touch "$tmp/foreign/stdlib/mine"
-if sh install.sh --sha256 "$(digest)" --prefix "$tmp/foreign" --with-bpython > "$tmp/log" 2>&1; then
-  exit 1
-fi
-grep -q 'not a Python standard library' "$tmp/log"
-test -f "$tmp/foreign/stdlib/mine"
+# Reinstalling replaces its own library, accepts the old flag and leaves no staging folders.
+touch "$lib/bpython/stdlib/stale.py"
+sh install.sh --sha256 "$(digest)" --prefix "$tmp/archive/bin" --with-bpython > /dev/null
+test ! -e "$lib/bpython/stdlib/stale.py"
+test "$(find "$lib" -maxdepth 2 | wc -l | tr -d ' ')" = 4
 
-# An archive without stdlib/ counts as having no runtime.
-tar -czf "$ASSET" -C "$tmp/tools" bloodtools $tools bpython
-sh install.sh --sha256 "$(digest)" --prefix "$tmp/no-stdlib" --with-bpython 2> "$tmp/log" > /dev/null
-test ! -e "$tmp/no-stdlib/bpython"
-grep -q -- '--from-source --with-bpython' "$tmp/log"
+# Something else in the place of the library is never replaced, and no binary changes either.
+for kind in folder link; do
+  mkdir -p "$tmp/foreign-$kind/share/bloodtools/bpython"
+  target="$tmp/foreign-$kind/share/bloodtools/bpython/stdlib"
+  if [ "$kind" = folder ]; then mkdir "$target"; touch "$target/mine"; else ln -s "$share/bpython/stdlib" "$target"; fi
+  if sh install.sh --sha256 "$(digest)" --prefix "$tmp/foreign-$kind/bin" > "$tmp/log" 2>&1; then exit 1; fi
+  grep -q 'not a Python standard library' "$tmp/log"
+  test ! -e "$tmp/foreign-$kind/bin/bloodtools"
+done
+test -f "$tmp/foreign-folder/share/bloodtools/bpython/stdlib/mine" && test -L "$tmp/foreign-link/share/bloodtools/bpython/stdlib"
+
+# An archive without the library or the notices is incomplete.
+for missing in share/bloodtools/bpython/stdlib/os.py share/bloodtools/THIRD_PARTY_LICENSES.md; do
+  rm -rf "$tmp/partial-tools"; mkdir "$tmp/partial-tools"; cp -R "$tmp/tools/." "$tmp/partial-tools"; rm "$tmp/partial-tools/$missing"
+  pack_all "$tmp/partial-tools"
+  if sh install.sh --sha256 "$(digest)" --prefix "$tmp/partial/bin" > "$tmp/log" 2>&1; then exit 1; fi
+  grep -q 'not found at' "$tmp/log"
+  test ! -e "$tmp/partial/bin/bloodtools"
+done
 
 # A runtime that still cannot import is an error, not a success.
 mkdir "$tmp/unusable-tools"
 cp -R "$tmp/tools/." "$tmp/unusable-tools"
 printf '#!/bin/sh\nexit 1\n' > "$tmp/unusable-tools/bpython"
-tar -czf "$ASSET" -C "$tmp/unusable-tools" bloodtools $tools bpython stdlib
-if sh install.sh --sha256 "$(digest)" --prefix "$tmp/unusable" --with-bpython > "$tmp/log" 2>&1; then
-  exit 1
-fi
+pack_all "$tmp/unusable-tools"
+if sh install.sh --sha256 "$(digest)" --prefix "$tmp/unusable/bin" > "$tmp/log" 2>&1; then exit 1; fi
 grep -q "cannot run 'import json'" "$tmp/log"
 
+# A stand-in for a bundle: it proves its members and unpacks the library.
+mock_bundle() {
+  printf '#!/bin/sh\ncase "$1" in\nverify)\n'
+  for name in $tools; do printf 'echo "[PASS] %s 1 B"\n' "$name"; done
+  printf ';;\nunpack) [ "$2" = --share-only ] && [ "$3" = --share-dir ] && mkdir -p "$4" && cp -R "%s/." "$4" ;;\nesac\n' "$share"
+}
 mock_bundle > "$ASSET"
-printf 'echo "[PASS] bpython 1 B"\n' >> "$ASSET"
-BLOODTOOLS_SHA256=invalid sh install.sh --sha256 "$(digest)" --single-file --with-bpython --prefix "$tmp/bundle"
-test -L "$tmp/bundle/bpython"
-mock_bundle > "$ASSET"
-sh install.sh --sha256 "$(digest)" --single-file --with-bpython --prefix "$tmp/missing" 2> "$tmp/log"
-test ! -L "$tmp/missing/bpython"
-grep -q -- '--from-source --with-bpython' "$tmp/log"
+BLOODTOOLS_SHA256=invalid sh install.sh --sha256 "$(digest)" --single-file --prefix "$tmp/bundle/bin" > /dev/null
+for name in $tools; do test "$(readlink "$tmp/bundle/bin/$name")" = bloodtools; done
+test -f "$tmp/bundle/share/bloodtools/bpython/stdlib/os.py"
 
-# A bundled runtime that cannot import never replaces the bpython already in the prefix.
-mock_bundle > "$ASSET"
-printf 'case "$*" in *json*) exit 1 ;; esac\necho "[PASS] bpython 1 B"\n' >> "$ASSET"
-sh install.sh --sha256 "$(digest)" --single-file --with-bpython --prefix "$tmp/archive" > /dev/null 2>&1
-test ! -L "$tmp/archive/bpython"
-test "$("$tmp/archive/bpython")" = runtime
-
-for name in $tools; do
-  test "$(readlink "$tmp/missing/$name")" = bloodtools
-done
-for prefix in archive missing; do
-  sh install.sh --uninstall --prefix "$tmp/$prefix" > /dev/null
+# Uninstall removes what it recorded, keeps what changed, and leaves other files in share/ alone.
+mkdir "$tmp/bundle/share/bloodtools/shims"
+mkdir "$lib/bpython/stdlib/__pycache__"; touch "$lib/bpython/stdlib/__pycache__/os.pyc"
+for prefix in archive bundle; do
+  sh install.sh --uninstall --prefix "$tmp/$prefix/bin" > /dev/null
   for name in bloodtools $tools; do
-    test ! -e "$tmp/$prefix/$name"
-    test ! -L "$tmp/$prefix/$name"
+    test ! -e "$tmp/$prefix/bin/$name"
+    test ! -L "$tmp/$prefix/bin/$name"
   done
+  test ! -e "$tmp/$prefix/share/bloodtools/bpython" && test ! -e "$tmp/$prefix/share/bloodtools/THIRD_PARTY_LICENSES.md"
 done
-test -x "$tmp/archive/bpython"
-test -f "$tmp/archive/stdlib/os.py"
+test ! -e "$lib" && test -d "$tmp/bundle/share/bloodtools/shims"
+echo '# mine' >> "$tmp/mirror/share/bloodtools/bpython/stdlib/os.py"
+sh install.sh --uninstall --prefix "$tmp/mirror/bin" > /dev/null
+test -f "$tmp/mirror/share/bloodtools/bpython/stdlib/os.py" && test ! -e "$tmp/mirror/bin/bpython"
 
 # Reject an incomplete release before installing the hub.
 for mode in archive bundle; do
@@ -165,12 +177,12 @@ for mode in archive bundle; do
     printf '#!/bin/sh\necho "[PASS] btest 1 B"\n' > "$ASSET"
     set -- --single-file
   fi
-  if sh install.sh --prefix "$tmp/incomplete" --sha256 "$(digest)" "$@" > "$tmp/log" 2>&1; then exit 1; fi
+  if sh install.sh --prefix "$tmp/incomplete/bin" --sha256 "$(digest)" "$@" > "$tmp/log" 2>&1; then exit 1; fi
   grep -q 'missing bview' "$tmp/log"
-  test ! -e "$tmp/incomplete/bloodtools"
+  test ! -e "$tmp/incomplete/bin/bloodtools"
 done
 
-# Source builds copy stdlib/ too, and keep bpython outside the single-file bundle.
+# Source builds install the library too, also with a single-file bundle.
 cat > "$tmp/mock/git" <<'EOF'
 #!/bin/sh
 set -eu
@@ -178,8 +190,8 @@ set -eu
 for dest in "$@"; do :; done
 mkdir -p "$dest/.git"
 case "$dest" in
-  */bloodtools) mkdir -p "$dest/cli" && touch "$dest/cli/package.blood" ;;
-  */bpython) cp -R "$MOCK_TOOLS/stdlib" "$dest/stdlib" ;;
+  */bloodtools) mkdir -p "$dest/cli" && touch "$dest/cli/package.blood" && cp "$MOCK_SHARE/THIRD_PARTY_LICENSES.md" "$dest/" ;;
+  */bpython) cp -R "$MOCK_SHARE/bpython/stdlib" "$dest/stdlib" ;;
 esac
 EOF
 cat > "$tmp/mock/blood" <<'EOF'
@@ -188,21 +200,34 @@ set -eu
 for out in "$@"; do :; done
 case "$out" in
   */bpython.tmp.*) cp "$MOCK_TOOLS/bpython" "$out" ;;
+  */bloodtools) cp "$MOCK_TOOLS/packer" "$out" ;;
   *) printf '#!/bin/sh\nexit 0\n' > "$out" ;;
 esac
 EOF
-chmod +x "$tmp/mock/git" "$tmp/mock/blood"
-export MOCK_TOOLS="$tmp/tools"
+# The hub of a source build packs its folder. The result behaves like the bundle above and like bpython.
+cat > "$tmp/tools/packer" <<'EOF'
+#!/bin/sh
+case "$1" in
+  pack) [ "$2" = --bin-dir ] && [ -x "$3/bpython" ] && [ "$4" = --share-dir ] && [ -f "$5/bpython/stdlib/os.py" ] && [ "$6" = --out ] && cp "$0" "$7" ;;
+  unpack) mkdir -p "$4" && cp -R "$MOCK_SHARE/." "$4" ;;
+esac
+EOF
+chmod +x "$tmp/mock/git" "$tmp/mock/blood" "$tmp/tools/packer"
+export MOCK_TOOLS="$tmp/tools" MOCK_SHARE="$share"
 source_install() {
-  SRC_DIR="$tmp/src" sh install.sh --from-source --with-bpython --prefix "$@" > "$tmp/log" 2>&1
-  test -f "$1/stdlib/os.py"
-  test ! -L "$1/bpython"
+  SRC_DIR="$tmp/src" sh install.sh --from-source --prefix "$@" > "$tmp/log" 2>&1 || { cat "$tmp/log"; exit 1; }
+  test -f "$1/../share/bloodtools/bpython/stdlib/os.py" && test -f "$1/../share/bloodtools/THIRD_PARTY_LICENSES.md"
   grep -q 'import check passed' "$tmp/log"
 }
-source_install "$tmp/source"
-source_install "$tmp/source-bundle" --single-file
+source_install "$tmp/source/bin"
+test ! -e "$tmp/source/share/bloodtools/bpython/stdlib/test"
+source_install "$tmp/source-bundle/bin" --single-file
 for name in $tools; do
-  test -x "$tmp/source/$name"
-  test -L "$tmp/source-bundle/$name"
+  test -x "$tmp/source/bin/$name"
+  test -L "$tmp/source-bundle/bin/$name"
 done
-echo 'PASS 20 CLIs, pinning, source, bundle, uninstall and optional runtime'
+echo 'PASS 21 CLIs, bpython library, pinning, source, bundle, uninstall and older releases'
+
+# The site serves a copy.
+cmp install.sh docs/install.sh || { echo 'docs/install.sh is not the current install.sh: copy it before the release' >&2; exit 1; }
+echo 'PASS the copy in docs/'

@@ -1,0 +1,234 @@
+#!/bin/sh
+# Compares grep, rg and git behind the shims with the real tools over a matrix of flags, patterns and files.
+# shims_e2e.sh calls it. Alone: BLOODTOOLS_BIN=./bloodtools ./shims_parity.sh [grep|rg|git [SHARD/COUNT]]
+# Without arguments the parts run side by side. PARITY_LOG=FILE lists the calls that Blood left.
+# Needs bgit 2.6.0 for git, and rg for rg. Everything happens in a temporary directory.
+set -eu
+cd "$(dirname "$0")"
+here=$(pwd -P)
+tmp=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf "$tmp"' EXIT
+case "${BLOODTOOLS_BIN:-./bloodtools}" in /*) hub=$BLOODTOOLS_BIN ;; *) hub="$here/${BLOODTOOLS_BIN:-bloodtools}" ;; esac
+if [ "$#" = 0 ]; then
+  export BLOODTOOLS_BIN="$hub"
+  code=0
+  # Eight parts at once keep eight processors busy at most. A smaller machine gets four and four.
+  set -- 'grep:1/2 grep:2/2 rg:1/1 git:1/5 git:2/5 git:3/5 git:4/5 git:5/5'
+  [ "$(getconf _NPROCESSORS_ONLN)" -ge 10 ] || set -- 'grep:1/2 grep:2/2 rg:1/1 git:1/5' 'git:2/5 git:3/5 git:4/5 git:5/5'
+  for batch in "$@"; do
+    pids=
+    for part in $batch; do
+      "$here/shims_parity.sh" "${part%%:*}" "${part#*:}" > "$tmp/$(echo "$part" | tr ':/' '--')" 2>&1 &
+      pids="$pids $!"
+    done
+    for pid in $pids; do wait "$pid" || code=1; done
+  done
+  cat "$tmp"/*-*
+  exit "$code"
+fi
+mkdir "$tmp/bin" "$tmp/home" "$tmp/t"
+cp "$hub" "$tmp/bin/bloodtools"
+if command -v bgit > /dev/null; then ln -s "$(command -v bgit)" "$tmp/bin/bgit"; fi
+"$tmp/bin/bloodtools" shims enable --dir "$tmp/shims" > /dev/null
+unset GREP_OPTIONS GREP_COLORS RIPGREP_CONFIG_PATH BLOODTOOLS_SHIMS_OFF BGIT_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_NO_TELEMETRY XDG_CONFIG_HOME \
+  BLOODTOOLS_SHIM_GIT BLOODTOOLS_SHIM_GREP BLOODTOOLS_SHIM_GREP_DIRS BLOODTOOLS_SHIM_RG_DIRS || true
+for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
+stock=$PATH
+export HOME="$tmp/home" TMPDIR="$tmp/t" BLOODTOOLS_TELEMETRY=1 BLOODTOOLS_TELEMETRY_FILE="$tmp/events"
+only=$1
+shard=${2:-1/1}
+turn=0
+cases=0
+input=/dev/null
+
+fail() { echo "FAIL $*" >&2; exit 1; }
+case "$(readlink "$(command -v "$only")" || true)" in *bloodtools*) fail "$only on PATH is a shim itself, so there is nothing to compare with" ;; esac
+
+# both TOOL ARGS...: the same bytes on both streams and the same exit status. $input is standard input, $piped sends it through a pipe.
+piped=
+both() {
+  turn=$((turn + 1))
+  [ "$((turn % ${shard#*/} + 1))" = "${shard%/*}" ] || return 0
+  a=0; b=0
+  if [ -n "$piped" ]; then
+    cat "$input" | "$@" > "$tmp/a.out" 2> "$tmp/a.err" || a=$?
+    cat "$input" | PATH="$tmp/shims:$stock" "$@" > "$tmp/b.out" 2> "$tmp/b.err" || b=$?
+  else
+    "$@" > "$tmp/a.out" 2> "$tmp/a.err" < "$input" || a=$?
+    PATH="$tmp/shims:$stock" "$@" > "$tmp/b.out" 2> "$tmp/b.err" < "$input" || b=$?
+  fi
+  # Two empty files need no program to compare them.
+  same=yes
+  for stream in out err; do
+    if [ -s "$tmp/a.$stream" ] || [ -s "$tmp/b.$stream" ]; then cmp -s "$tmp/a.$stream" "$tmp/b.$stream" || same=; fi
+  done
+  if [ "$a" != "$b" ] || [ -z "$same" ]; then
+    printf ' [%s]' "$@" >&2
+    printf '\n in %s, input %s %s: exit %s, expected %s\n' "$(pwd)" "$input" "$piped" "$b" "$a" >&2
+    diff "$tmp/a.out" "$tmp/b.out" | head -20 >&2 || true
+    diff "$tmp/a.err" "$tmp/b.err" | head -5 >&2 || true
+    fail "$1 differs"
+  fi
+  [ -z "${PARITY_LOG:-}" ] || ! tail -1 "$tmp/events" | command grep -q bshim || echo "${PWD##*/} [$input $piped] $*" >> "$PARITY_LOG"
+  cases=$((cases + 1))
+}
+
+# answered TOOL MINIMUM: prints the share that Blood answered, and fails below the minimum.
+answered() {
+  fell=$(grep -c "\"cmd\":\"$1-fallback" "$tmp/events" || true)
+  share=$(((cases - fell) * 100 / cases))
+  echo "PASS $1 $shard: $cases calls equal, Blood answered $((cases - fell)) ($share%)"
+  [ "$share" -ge "$2" ] || fail "Blood answered only $share% of the $1 calls, expected $2%"
+  rm -f "$tmp/events"; cases=0
+}
+
+if [ "$only" = grep ] || [ "$only" = rg ]; then
+  mkdir "$tmp/text"; cd "$tmp/text"
+  printf 'alpha beta\nfoo bar\nFOO foo\n\nfoobar foo_bar foo-bar\na.b a+b (x) [y] {z}\n\ttab and  spaces\nbeta alpha beta\n12 345 6\nlast foo\n' > words
+  printf 'one\ntwo foo\nthree' > noeol
+  : > empty
+  printf '\n\n\n' > blank
+  awk 'BEGIN { for (i = 0; i < 400; i++) print "line " i (i % 37 == 0 ? " foo" : "") }' > long
+  printf 'sm\303\266rg\303\245s foo\nplain foo\n\303\205NGSTR\303\226M\n' > utf8
+  printf 'foo\r\nbar\r\n' > crlf
+  printf 'foo\000bar\nfoo\n' > nul
+  printf 'foo \377 bar\nfoo\n' > latin
+  mkdir dir; printf 'foo\n' > dir/leaf
+fi
+
+if [ "$only" = grep ]; then
+  for locale in C "${PARITY_LOCALE:-en_US.UTF-8}"; do
+    export LC_ALL="$locale"
+    for flags in '' -n -i -v -c -l -L -q -o -w -x -h -H -s -in -vn -vc -wn -xi -on -oi -E -F -G -En -Fi -Ew -Fx -Fo -Eo -m1 '-m 2 -n' -A1 '-B 1 -n' -C1 -2 '-A1 -B2 -n' -cv -lv -Lv -qv -ic -Hn -hn -Hc -on\ -H \
+      --count --line-number --invert-match --quiet --context=1 --max-count=1 --only-matching '--color=never -n' '--color=auto'; do
+      for pattern in foo 'fo*' '^foo' 'foo$' 'a.b' 'a\.b' '[a-c]' '[^a-z ]' '[[:digit:]]\{2,\}' '[[:upper:]]' 'foo\|bar' 'foo|bar' '(x)' 'x\{1\}' '^$' '' zzz '\bfoo' '\<foo\>' '\w' 'a+b' 'o\{2\}' 'b.*a' '.' '*a'; do
+        # shellcheck disable=SC2086
+        both grep $flags -e "$pattern" words
+      done
+      for file in noeol empty blank long utf8 crlf nul latin dir missing; do
+        # shellcheck disable=SC2086
+        both grep $flags foo "$file"
+      done
+      # shellcheck disable=SC2086
+      both grep $flags foo words noeol empty long
+      # shellcheck disable=SC2086
+      both grep $flags -e foo -e beta words
+      for file in words noeol empty blank long utf8 latin; do
+        input=$file
+        # shellcheck disable=SC2086
+        both grep $flags foo
+        piped=yes
+        # shellcheck disable=SC2086
+        both grep $flags foo
+        piped=
+        input=/dev/null
+      done
+    done
+    for pattern in 'fo{2}' '(foo|bar)+' 'a|b|' 'x{,2}' '(' ')' '[' 'a**' '+a' '\(x\)' '(a)(b)\1' '[[:alpha:]]+ [0-9]' 'foo?$' '\.' '\-' '[a\]' '[]x]' '[^]x]' '[a-]' '[z-a]' '\d' '\s' '{' 'a{' '}' '\t' '[[.a.]]' 'å' '[å]' 'ö.g' '\' '\\' '/' '\/'; do
+      for flags in -E -G -F -Eo -Go -Ei -Ev -Ew; do
+        both grep "$flags" -e "$pattern" words utf8
+      done
+    done
+    both grep -e "$(printf 'foo\nbeta')" words; both grep -F "$(printf 'foo\n\nzz')" words
+    both grep foo -- words; both grep -- -b words; both grep foo words -n; both grep -r foo dir; both grep -rn foo dir/leaf; both grep -R foo dir; both grep
+    both grep -P 'fo+' words; both grep -b foo words; both grep --include='*' -r foo .; both grep -n foo words dir; both grep -A x foo words
+    # A word that is no UTF-8 takes another way to the real program, which names itself in its messages.
+    both grep "$(printf 'foo\377')" words missing; both grep "$(printf '\377')" latin
+  done
+  # After an early end the position of a file is where the real program leaves it.
+  for command in 'grep -q foo; cat' 'grep -m1 foo; cat' 'grep foo; cat' 'grep zzz; cat'; do input=words both sh -c "$command"; done
+  # More than the memory limit goes to the real program, with every byte.
+  awk 'BEGIN { for (i = 0; i < 300000; i++) print "a line that is long enough to fill the memory of the scanner " i }' > "$tmp/big"
+  input="$tmp/big"; both grep -c 9; both grep 299999; piped=yes; both grep -c 9; both grep 299999
+  # A surprise late in a pipe.
+  cat words nul > "$tmp/late"; input="$tmp/late"; both grep foo; both grep -c foo; both grep -v foo; piped=; input=/dev/null
+  # A slow producer still shows its lines while it runs.
+  (yes 'a foo line that fills the buffer of the pipe' | head -300; sleep 3) | PATH="$tmp/shims:$stock" grep foo > "$tmp/slow" &
+  slow=$!; sleep 2; [ -s "$tmp/slow" ] || fail "no output from a slow producer after two seconds"; wait "$slow"
+  [ "$(wc -l < "$tmp/slow")" -eq 300 ] || fail "a slow producer lost lines"
+  # A reader that goes away ends the search.
+  code=$( (PATH="$tmp/shims:$stock" grep -n line long; echo "$?" >&2) 2>&1 > /dev/null | cat); [ "$code" = 0 ] || fail "exit $code with a reader"
+  [ -z "$(ls "$tmp/t")" ] || fail "files stay in TMPDIR: $(ls "$tmp/t")"
+  answered grep 55
+  export LC_ALL=C
+fi
+
+if [ "$only" = rg ] && command -v rg > /dev/null; then
+  for flags in '' -n -i -v -c -l -q -o -w -x -H -I -in -vn -cv -on -oi -F -Fi -m1 -A1 '-B1 -n' -C1 --no-heading '--no-heading -n' --count --color=never -N -s '-n -N'; do
+    for pattern in foo 'fo*' '^foo' 'foo$' 'a.b' 'a\.b' '[a-c]' '[^a-z ]' '[[:digit:]]{2,}' 'foo|bar' '\(x\)' 'x{1}' '^$' zzz '\bfoo' '\w+' '\d+' '\s' 'b.*a' '.' '(?:foo)+' '[\w.]+' '(' 'a{' '\/' '\-' '(?i)foo' 'fo+?' 'å' 'foo|foobar' 'fo|foo' '(a|al)(pha)?' 'fo?o?' 'foo_?' 'b?a'; do
+      # shellcheck disable=SC2086
+      both rg $flags -e "$pattern" words
+    done
+    # shellcheck disable=SC2086
+    both rg $flags -e fo -e foo -e beta words
+    for file in noeol empty blank long utf8 crlf nul latin dir missing; do
+      # shellcheck disable=SC2086
+      both rg $flags foo "$file"
+    done
+    for file in words noeol empty long utf8 latin; do
+      input=$file; piped=yes
+      # shellcheck disable=SC2086
+      both rg $flags foo
+      # shellcheck disable=SC2086
+      both rg $flags foo -
+      piped=; input=/dev/null
+    done
+  done
+  answered rg 55
+fi
+
+if [ "$only" = git ] && command -v bgit > /dev/null; then
+  mkdir "$tmp/git"; cd "$tmp/git"
+  printf '[user]\n\tname = Example\n\temail = example@example.invalid\n[init]\n\tdefaultBranch = main\n[advice]\n\tstatusHints = true\n' > "$HOME/.gitconfig"
+  git init -q up; cd up; echo a > a; echo b > 'with space'; printf 'c\n' > "$(printf 'sm\303\266r')"; mkdir sub; echo d > sub/d; echo t > '-odd'
+  git add .; git commit -qm one; git tag v1; git tag -a v2 -m two; cd ..
+  git clone -q up work 2> /dev/null; cd work
+  git config branch.main.description text; git config alias.st status; git config --add demo.multi 1; git config --add demo.multi 2; git config demo.flag yes; git config demo.size 2k
+  echo x >> a; echo new > new; mkdir folder; echo n > folder/n; echo e >> sub/d; git add sub/d; git commit -qm two -- sub/d; git branch topic HEAD~1; git branch other
+  git checkout -q topic; echo y > y; git add y; git commit -qm three; git checkout -q main; echo staged > staged; git add staged; git mv 'with space' moved
+  git worktree add -q ../linked topic
+  cd "$tmp/git"; git init -q unborn; git init -q --bare bare.git; mkdir plain
+  git clone -q work detached 2> /dev/null; git -C detached checkout -q --detach; echo z > "detached/$(printf '\303\245')"
+  cp -R work conflict; (cd conflict; git reset -q --hard; git checkout -qb left; echo l > a; git commit -qam l; git checkout -qb right HEAD~1; echo r > a; git commit -qam r; git merge -q left > /dev/null 2>&1 || true)
+  questions() {
+    for o in '' '--no-optional-locks' '-c core.quotepath=false' '--no-pager -c color.ui=never' '-c core.quotePath=true'; do
+      for q in 'status' 'status --porcelain' 'status --porcelain=v1' 'status -s' 'status --short --branch' 'status -sb' 'status -z' 'status --porcelain -b' 'status --porcelain -z -b' 'status --porcelain -uno' 'status --porcelain -uall' \
+        'status -s --no-renames' 'status --porcelain --no-renames -uall' 'status --porcelain --ignore-submodules=all' 'status --porcelain --untracked-files=normal' 'diff --name-only' 'diff --name-only --cached' 'diff --name-only HEAD~1' 'diff --name-only --no-renames HEAD' \
+        'ls-files' 'ls-files -z' 'ls-files --cached' 'ls-files sub' 'ls-files -- a sub' 'ls-files --error-unmatch a' 'ls-files --error-unmatch nothing' 'ls-files *' \
+        'rev-parse HEAD' 'rev-parse --short HEAD' 'rev-parse --show-toplevel' 'rev-parse --git-dir' 'rev-parse --git-common-dir' 'rev-parse --absolute-git-dir' 'rev-parse --abbrev-ref HEAD' 'rev-parse --git-path hooks' 'rev-parse --is-inside-work-tree' \
+        'rev-parse --verify topic' 'rev-parse --verify -q nothing' 'rev-parse --symbolic-full-name @{u}' 'rev-parse --abbrev-ref main@{upstream}' 'rev-parse --show-superproject-working-tree' 'rev-parse --is-bare-repository' 'rev-parse nothing' \
+        'merge-base main topic' 'merge-base --all main topic' 'merge-base --is-ancestor topic main' 'merge-base --is-ancestor HEAD~1 HEAD' 'merge-base main nothing' \
+        'symbolic-ref HEAD' 'symbolic-ref --short HEAD' 'symbolic-ref -q HEAD' 'symbolic-ref --short -q HEAD' 'symbolic-ref nothing' 'symbolic-ref refs/remotes/origin/HEAD' \
+        'for-each-ref' 'for-each-ref refs/heads' 'for-each-ref --format=%(refname:short) refs/heads' 'for-each-ref --format=%(refname:short)%0a%(objectname:short) refs/tags' 'for-each-ref --count=1 --sort=-refname' 'for-each-ref --format=%(upstream:short) refs/heads' 'for-each-ref --sort=-creatordate --format=%(refname)' \
+        'remote' 'remote -v' 'remote get-url origin' 'remote get-url --push origin' 'remote get-url nothing' 'branch --show-current'; do
+        # shellcheck disable=SC2086
+        both git $o $q
+      done
+    done
+    for q in 'user.name' '--get user.name' '--get user.missing' '--get-all demo.multi' 'demo.multi' '--bool demo.flag' '--get --bool demo.flag' '--type=bool --get demo.flag' '--int demo.size' '--bool user.name' '--list' '-l' '--local --list' '--global --list' '--local user.name' '--global user.name' \
+      '--get-regexp ^demo' '--get-regexp ^nothing' '-z --list' '-z --get demo.flag' '--default fallback --get user.missing' '--get remote.origin.url' '--get core.bare' '--get branch.main.merge' '--get alias.st' '--show-origin --get user.name' '--get nothing'; do
+      # shellcheck disable=SC2086
+      both git config $q
+    done
+  }
+  set -f
+  for place in work work/sub up linked linked/sub unborn bare.git plain detached conflict work/.git; do cd "$tmp/git/$place"; questions; done
+  cd "$tmp/git"; both git -C work status --porcelain; both git -C work/sub ls-files; both git -C work -C sub rev-parse --show-prefix; both git -C missing status --porcelain; both git -C missing -C /tmp rev-parse HEAD
+  set +f
+  # A setting in the file of the user, where a format for scripts may ignore it and `git status` may not.
+  for setting in 'status.short true' 'status.showUntrackedFiles no' 'status.branch true' 'status.renames false' 'status.relativePaths false' 'status.aheadBehind false' 'core.quotePath false' 'color.ui always' 'color.ui auto' 'color.status always' 'color.status auto' 'diff.renames copies' \
+    'diff.algorithm patience' 'diff.noprefix true' 'advice.statusHints false' 'column.ui always' 'status.submoduleSummary true' 'diff.orderFile /dev/null' 'status.showStash true'; do
+    # shellcheck disable=SC2086
+    git config --global $setting
+    for place in work work/sub detached; do
+      cd "$tmp/git/$place"
+      for q in 'status' 'status --porcelain' 'status --porcelain -b' 'status -s' 'status -sb' 'status -z' 'status --porcelain -uall --no-renames' 'diff --name-only' 'diff --name-only --cached' 'diff --name-only --no-renames HEAD' 'ls-files' 'branch --show-current' 'for-each-ref' "config ${setting%% *}"; do
+        # shellcheck disable=SC2086
+        both git $q
+      done
+    done
+    git config --global --unset "${setting%% *}"
+  done
+  git -C "$tmp/git/work" worktree list > /dev/null
+  answered git 55
+fi

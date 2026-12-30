@@ -1,0 +1,330 @@
+namespace bloodtools
+
+// Finds and prints lines for the grep and rg shims. The caller has checked that the data is valid
+// UTF-8 without NUL bytes. A line whose verdict could depend on the locale sets `undecided`, and then
+// nothing may be printed: the real program answers instead.
+
+/// How to search and what to print, for one or more files.
+priv struct ScanPlan {
+    patterns: Vec<str> = [],
+    syntax: Syntax = .Basic,
+    fixed: bool = false,
+    ignore_case: bool = false,
+    word: bool = false,
+    whole_line: bool = false,
+    invert: bool = false,
+    only: bool = false,
+    numbers: bool = false,
+    count: bool = false,
+    /// `-l`, and `-L` with `list_misses`.
+    list: bool = false,
+    list_misses: bool = false,
+    quiet: bool = false,
+    max: Option<u64> = .None,
+    before: u64 = 0,
+    after: u64 = 0,
+}
+
+/// `word` looks at both sides of a literal. With `words` the expression itself covers the sides.
+priv struct Finder { low: regex.Matcher, high: regex.Matcher, exact: bool, by_line: bool, edges: bool, word: bool, words: bool }
+
+/// Letters outside ASCII whose other case is an ASCII letter: K (Kelvin), long s, and the Turkish i's.
+priv const FOLDS: [str; 4] = ["\u{212A}", "\u{17F}", "\u{130}", "\u{131}"]
+
+/// Whether more than one part of `p` can repeat. Also true for signs that only look like it.
+priv fn repeats_inside(p: str) -> bool {
+    let n = 0u64
+    for i in 0..p.len() { let c = p.byte(i); if c == '*' || c == '+' || c == '?' || c == '{' { n += 1 } }
+    n > 1
+}
+
+/// `.None`: the real program must read these patterns.
+priv fn make_finder(plan: ScanPlan, strict: bool) -> Option<Finder> {
+    let low: Vec<str> = []
+    let high: Vec<str> = []
+    let exact = true
+    let anchored = false
+    let edges = false
+    let words = false
+    for p in plan.patterns {
+        if p.len() > 4096 || p.contains("\0") || p.contains("\r") || plan.ignore_case && !is_ascii(p) { return .None }
+        let e = Expr {}
+        if p.is_empty() {
+            // Finds every line, but the programs differ on what else it does.
+            if plan.patterns.len() > 1 || plan.only || plan.word || plan.syntax == .Rust { return .None }
+            e.push("(?:)")
+        } else if plan.fixed || is_literal(p) { e.push_literal(p) } else {
+            // With -w a longer match can fail where a shorter one fits. GNU grep and ripgrep look for that one, BSD grep does not.
+            if plan.word && !strict { return .None }
+            // ripgrep prints the first branch that fits, grep the longest match. Without branches these are the same.
+            // The engine of BSD grep overlooks matches where parts of an expression overlap: with branches, or
+            // when something follows a repeated part.
+            if plan.only && (plan.syntax == .Rust || !strict) && (p.contains("|") || p.contains("(")) { return .None }
+            if plan.only && !strict && repeats_inside(p) { return .None }
+            words = plan.word
+            e = translate(p, plan.syntax, strict, plan.ignore_case)?
+        }
+        low.push("(?:${e.low})")
+        high.push("(?:${e.high})")
+        exact = exact && e.exact
+        anchored = anchored || e.anchored
+        edges = edges || e.edges
+    }
+    if low.is_empty() || low.len() > 1 && (plan.word || plan.only && plan.syntax == .Rust) { return .None }
+    let start = if plan.ignore_case { "(?i)" } else { "" }
+    let (open, close) = if plan.whole_line { ("^(?:", ")$$") } else { ("(?:", ")") }
+    let first = "$start$open${std.text.join(low, "|")}$close"
+    let last = "$start$open${std.text.join(high, "|")}$close"
+    let a = regex.Matcher.compile(first, unicode: false, budget: .Runtime, longest: true) ?? return .None
+    // The programs disagree on which parts -o prints for an anchor or an empty match, and on empty words.
+    if (plan.only || plan.word) && a.is_match_bytes_at("", 0) || plan.only && (anchored || plan.whole_line) { return .None }
+    if words {
+        // Whether some match, long or short, stands between two other characters or ends.
+        let wrapped = "$start(?:^|[^0-9A-Za-z_])$open${low[0]}$close(?:[^0-9A-Za-z_]|$$)"
+        a = regex.Matcher.compile(wrapped, unicode: false, budget: .Runtime, longest: true) ?? return .None
+    }
+    let b = if exact || words { a.clone() } else { regex.Matcher.compile(last, unicode: false, budget: .Runtime, longest: true) ?? return .None }
+    .Some(Finder { low: move a, high: move b, exact, by_line: anchored || plan.whole_line || plan.word, edges, word: plan.word && !words, words })
+}
+
+@derive(Copy, Eq)
+priv enum Verdict { Yes, No, Undecided }
+
+priv fn is_word_byte(c: u8) -> bool { c == '_' || std.text.is_ascii_alnum(c) }
+
+/// An occurrence with no word character on either side.
+priv fn word_verdict(f: Finder, line: [u8]) -> Verdict {
+    let from = 0u64
+    while from <= line.len() {
+        let hit = f.low.find_bytes_at(line, from) ?? return .No
+        let left = hit.lo == 0 || !is_word_byte(line[hit.lo - 1])
+        let right = hit.hi == line.len() || !is_word_byte(line[hit.hi])
+        if left && right {
+            // Beside a letter outside ASCII the locale decides.
+            if hit.lo > 0 && line[hit.lo - 1] >= 128 || hit.hi < line.len() && line[hit.hi] >= 128 { return .Undecided }
+            return .Yes
+        }
+        from = hit.lo + 1
+    }
+    .No
+}
+
+priv fn line_verdict(f: Finder, line: [u8]) -> Verdict {
+    if f.word { return word_verdict(f, line) }
+    // Outside ASCII the locale says what a word is.
+    if f.words && std.bytes.find_non_ascii(line, 0, line.len()) < line.len() { return .Undecided }
+    if f.exact || std.bytes.find_non_ascii(line, 0, line.len()) == line.len() {
+        return if f.low.is_match_bytes_at(line, 0) { .Yes } else { .No }
+    }
+    if !f.high.is_match_bytes_at(line, 0) { return .No }
+    if !f.edges && f.low.is_match_bytes_at(line, 0) { .Yes } else { .Undecided }
+}
+
+/// The state of one search. `out` holds everything that will be printed.
+struct Scan {
+    out: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// Selected lines in this file.
+    selected: u64 = 0,
+    /// Whether any file printed lines, for the `--` between groups.
+    printed: bool = false,
+    /// End of the last printed line of this file, and the end of what was looked at.
+    shown: u64 = 0,
+    pos: u64 = 0,
+    after_left: u64 = 0,
+    /// Lines before `counted`.
+    line_no: u64 = 0,
+    counted: u64 = 0,
+    ascii: bool = false,
+    done: bool = false,
+    undecided: bool = false,
+}
+
+fn Scan.next_file(mut s: Scan) {
+    s.selected = 0
+    s.shown = 0
+    s.pos = 0
+    s.after_left = 0
+    s.line_no = 0
+    s.counted = 0
+    s.done = false
+}
+
+priv fn line_end(data: [u8], from: u64, to: u64) -> u64 { std.bytes.find_byte(data, from, to, '\n') }
+
+/// The next line in `data[from..to]` that matches, as its start. `to` when there is none.
+priv fn next_match(f: Finder, mut s: Scan, data: [u8], from: u64, to: u64) -> u64 {
+    let at = from
+    while at < to {
+        let start = at
+        let sure = false
+        if !f.by_line {
+            sure = f.exact || s.ascii
+            let hit = (if sure { f.low.find_bytes_at(data[..to], at) } else { f.high.find_bytes_at(data[..to], at) }) ?? return to
+            // An empty match behind the last line break is on no line.
+            if hit.lo >= to { return to }
+            start = match std.bytes.rfind_byte(data[at..hit.lo], '\n') { .Some(k) => at + k + 1, .None => at }
+        }
+        let end = line_end(data, start, to)
+        match if sure { Verdict.Yes } else { line_verdict(f, data[start..end]) } {
+            .Yes => return start,
+            .Undecided => { s.undecided = true; return to },
+            .No => at = end + 1,
+        }
+    }
+    to
+}
+
+priv fn put_line(mut s: Scan, plan: ScanPlan, name: str, data: [u8], from: u64, end: u64, sep: u8) {
+    if !name.is_empty() { s.out.push_str(name); s.out.push_byte(sep) }
+    if plan.numbers {
+        s.line_no += std.bytes.count_byte(data[s.counted..from], '\n')
+        s.counted = from
+        s.out.push_u64(s.line_no + 1)
+        s.out.push_byte(sep)
+    }
+    s.out.push_bytes(data[from..end])
+    s.out.push_byte('\n')
+}
+
+/// Prints one selected line with the context before it.
+priv fn select_line(f: Finder, plan: ScanPlan, mut s: Scan, name: str, data: [u8], from: u64, end: u64) {
+    s.selected += 1
+    if plan.quiet || plan.list || plan.list_misses { s.done = true; return }
+    if plan.max is .Some(max) && s.selected >= max { s.done = true }
+    if plan.count { return }
+    if plan.only {
+        let line = data[from..end]
+        if !f.exact && std.bytes.find_non_ascii(line, 0, line.len()) < line.len() { s.undecided = true; return }
+        let at = 0u64
+        while at < line.len() {
+            let hit = f.low.find_bytes_at(line, at) ?? break
+            if hit.hi > hit.lo { put_line(mut s, plan, name, data, from + hit.lo, from + hit.hi, ':') }
+            at = std.num.max(hit.hi, hit.lo + 1)
+        }
+        return
+    }
+    let first = from
+    for _ in 0..plan.before {
+        if first <= s.shown { break }
+        first = match std.bytes.rfind_byte(data[s.shown..first - 1], '\n') { .Some(k) => s.shown + k + 1, .None => s.shown }
+    }
+    if plan.before + plan.after > 0 && s.printed && (first > s.shown || s.shown == 0) { s.out.push_str("--\n") }
+    while first < from {
+        let stop = line_end(data, first, from)
+        put_line(mut s, plan, name, data, first, stop, '-')
+        first = stop + 1
+    }
+    put_line(mut s, plan, name, data, from, end, ':')
+    s.printed = true
+    s.shown = end + 1
+    s.after_left = plan.after
+}
+
+/// Lines that are not selected: some of them follow a selected one closely enough to be printed.
+priv fn skip_lines(plan: ScanPlan, mut s: Scan, name: str, data: [u8], from: u64, to: u64) {
+    let at = from
+    while s.after_left > 0 && at < to {
+        let end = line_end(data, at, to)
+        put_line(mut s, plan, name, data, at, end, '-')
+        s.after_left -= 1
+        at = end + 1
+        s.shown = at
+    }
+}
+
+/// Searches `data[s.pos..to]`, which holds whole lines. Earlier lines stay in `data` for the context.
+priv fn scan_lines(f: Finder, plan: ScanPlan, mut s: Scan, name: str, data: [u8], to: u64) {
+    while s.pos < to && !s.done && !s.undecided {
+        let start = next_match(f, mut s, data, s.pos, to)
+        if s.undecided { return }
+        if plan.invert {
+            while s.pos < start && !s.done {
+                let end = line_end(data, s.pos, to)
+                select_line(f, plan, mut s, name, data, s.pos, end)
+                s.pos = end + 1
+            }
+            if s.done || start >= to { return }
+        } else { skip_lines(plan, mut s, name, data, s.pos, start) }
+        if start >= to { s.pos = to; return }
+        let end = line_end(data, start, to)
+        if plan.invert { skip_lines(plan, mut s, name, data, start, std.num.min(end + 1, to)) }
+        else { select_line(f, plan, mut s, name, data, start, end) }
+        s.pos = end + 1
+    }
+}
+
+/// What comes after the last line of a file.
+priv fn finish_file(plan: ScanPlan, mut s: Scan, prefix: str, name: str) {
+    if plan.quiet { return }
+    if plan.list || plan.list_misses {
+        if (s.selected > 0) != plan.list_misses { s.out.push_str("$name\n") }
+    } else if plan.count && (s.selected > 0 || plan.syntax != .Rust) {
+        // ripgrep leaves out a count of zero.
+        if !prefix.is_empty() { s.out.push_str("$prefix:") }
+        s.out.push_u64(s.selected)
+        s.out.push_byte('\n')
+    }
+}
+
+/// Text that every grep reads as text, in every locale.
+priv fn is_plain(data: [u8], fold: bool) -> bool {
+    if std.bytes.find_byte(data, 0, data.len(), 0) < data.len() || !std.bytes.is_valid_utf8(data) { return false }
+    if fold && std.bytes.find_non_ascii(data, 0, data.len()) < data.len() {
+        for c in FOLDS { if std.bytes.find(data, 0, data.len(), std.bytes.of_str(c)) < data.len() { return false } }
+    }
+    true
+}
+
+/// The largest file and the most piped input that is searched here.
+priv const SCAN_MAX: u64 = 16_777_216
+
+/// Reads a regular file that is no secret. Everything else is for the real program to open or refuse.
+priv fn scan_file(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let full = if path.starts_with("/") { path.clone() } else { "${std.sys.Fs.resolve(".") ?? return .None}/$path" }
+    // The name as given can be a harmless alias of a secret and the other way round. bsafe checks both.
+    let below = full[1..].clone()
+    let file = bsafe.pinned.read_file_safe(bsafe.fence.FencePolicy.default(), "/", below, SCAN_MAX) ?? return .None
+    .Some(file.bytes.clone())
+}
+
+priv fn scan_text(plan: ScanPlan, text: str) -> str {
+    let f = make_finder(plan, false) ?? return "refused"
+    let s = Scan {}
+    if !is_plain(text, plan.ignore_case) { return "not plain" }
+    s.ascii = is_ascii(text)
+    scan_lines(f, plan, mut s, "", text, text.len())
+    if s.undecided { return "undecided" }
+    finish_file(plan, mut s, "", "f")
+    std.text.from_utf8_lossy(s.out.view_of())
+}
+
+test "lines, context, counts and parts of lines" {
+    let text = "alpha\nbeta 1\ngamma\ndelta\nalpha beta\nomega"
+    assert scan_text(ScanPlan { patterns: ["beta"] }, text) == "beta 1\nalpha beta\n"
+    assert scan_text(ScanPlan { patterns: ["beta"], numbers: true, before: 1, after: 1 }, text) == "1-alpha\n2:beta 1\n3-gamma\n4-delta\n5:alpha beta\n6-omega\n"
+    assert scan_text(ScanPlan { patterns: ["^beta"], after: 1 }, "beta\nx\ny\nz\nbeta\nbeta\n") == "beta\nx\n--\nbeta\nbeta\n"
+    assert scan_text(ScanPlan { patterns: ["beta"], before: 2, numbers: true }, "1\n2\nbeta\n4\nbeta\n6\n7\n8\nbeta\n") == "1-1\n2-2\n3:beta\n4-4\n5:beta\n--\n7-7\n8-8\n9:beta\n"
+    assert scan_text(ScanPlan { patterns: ["a$$"], invert: true, numbers: true }, text) == "2:beta 1\n"
+    assert scan_text(ScanPlan { patterns: ["gamma"], invert: true, after: 1 }, "gamma\nx\ngamma\ngamma\ny\n") == "x\ngamma\n--\ny\n"
+    assert scan_text(ScanPlan { patterns: ["a"], count: true }, text) == "6\n" && scan_text(ScanPlan { patterns: ["zz"], count: true }, text) == "0\n"
+    assert scan_text(ScanPlan { patterns: ["a"], max: .Some(2), numbers: true }, text) == "1:alpha\n2:beta 1\n"
+    assert scan_text(ScanPlan { patterns: ["beta"], list: true }, text) == "f\n" && scan_text(ScanPlan { patterns: ["beta"], list_misses: true }, text) == ""
+    assert scan_text(ScanPlan { patterns: ["zz"], list_misses: true }, text) == "f\n" && scan_text(ScanPlan { patterns: ["a"], quiet: true }, text) == ""
+    assert scan_text(ScanPlan { patterns: ["[a-z]+a", "lph"], syntax: .Extended, only: true, numbers: true }, "alpha beta\n") == "1:alpha\n1:beta\n"
+    assert scan_text(ScanPlan { patterns: ["a.b"], fixed: true }, "a.b\nacb\n") == "a.b\n"
+    assert scan_text(ScanPlan { patterns: ["foo"], word: true }, "foobar\nfoobar foo\nfoo_\na-foo\n") == "foobar foo\na-foo\n"
+    assert scan_text(ScanPlan { patterns: ["a|bc"], syntax: .Extended, whole_line: true }, "a\nab\nbc\n") == "a\nbc\n"
+    assert scan_text(ScanPlan { patterns: [""] }, "a\n\nb") == "a\n\nb\n" && scan_text(ScanPlan { patterns: ["x"] }, "") == ""
+    assert scan_text(ScanPlan { patterns: ["[^a]"], ignore_case: true }, "A\nb\n") == "b\n"
+    assert scan_text(ScanPlan { patterns: ["FOO"], ignore_case: true }, "foo\nbar é\n") == "foo\n"
+}
+
+test "a verdict that depends on the locale is no verdict" {
+    let text = "é\nplain\na é b\n"
+    for p in ["plain", "é", "a é", "^plain", "a . b*x", "p\\w*n"] { assert scan_text(ScanPlan { patterns: [p.clone()] }, text) != "undecided" }
+    for p in ["^.$$", "\\w\\w*$$", "a . b", "\\bb"] { assert scan_text(ScanPlan { patterns: [p.clone()] }, text) == "undecided" }
+    assert scan_text(ScanPlan { patterns: ["foo"], word: true }, "éfoo\n") == "undecided"
+    assert scan_text(ScanPlan { patterns: ["k"], ignore_case: true }, "\u{212A}\n") == "not plain"
+    assert scan_text(ScanPlan { patterns: ["a"] }, "a\0\n") == "not plain"
+    assert scan_text(ScanPlan { patterns: [".x*"], only: true }, "é\n") == "undecided"
+}

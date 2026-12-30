@@ -9,13 +9,16 @@ pub struct BundleEntry {
     pub offset: u64,
     pub size: u64,
     pub sha256_hex: str,
+    pub exec: bool = true,
 }
 
+/// `entries` holds the executables, `payload` the files below `share/bloodtools/`.
 @derive(Eq, Show)
 pub struct BundleManifest {
     pub manifest_offset: u64,
     pub base_size: u64,
     pub entries: Vec<BundleEntry>,
+    pub payload: Vec<BundleEntry> = [],
 }
 
 pub struct PackSummary {
@@ -23,7 +26,11 @@ pub struct PackSummary {
     pub base_size: u64,
     pub total_size: u64,
     pub entries: Vec<BundleEntry>,
+    pub payload: Vec<BundleEntry> = [],
 }
+
+@derive(Copy, Eq, Show)
+priv struct Trailer { manifest_offset: u64, nested: bool }
 
 pub struct VerifyRow {
     pub name: str,
@@ -76,20 +83,15 @@ pub fn encode_trailer(manifest_offset: u64) -> std.bytes.Bytes {
     out
 }
 
-pub fn decode_trailer(raw: [u8]) -> Option<u64> {
+/// Reads the current format and the flat one of 0.6.7 and older.
+priv fn decode_trailer(raw: [u8]) -> Option<Trailer> {
     if raw.len() != TRAILER_LEN {
         return .None
     }
-    let magic = std.bytes.of_str(BUNDLE_MAGIC)
-    let i: u64 = 0u64
-    while i < 8u64 {
-        if raw[i] != magic[i] {
-            return .None
-        }
-        i = i + 1u64
-    }
+    let nested = raw[..8] == std.bytes.of_str(BUNDLE_MAGIC).view_of()
+    if !nested && raw[..8] != std.bytes.of_str(BUNDLE_MAGIC_V1).view_of() { return .None }
     let r = std.bytes.Reader.new(raw[8u64..16u64])
-    r.u64_le()
+    .Some(Trailer { manifest_offset: r.u64_le()?, nested })
 }
 
 pub fn encode_manifest(entries: Vec<BundleEntry>) -> str {
@@ -102,7 +104,7 @@ pub fn encode_manifest(entries: Vec<BundleEntry>) -> str {
         out.push_u64(e.size)
         out.push_byte(9u8)
         out.push_str(e.sha256_hex)
-        out.push_byte(10u8)
+        out.push_str(if e.exec { "\t755\n" } else { "\t644\n" })
     }
     std.text.from_utf8_lossy(out.view_of())
 }
@@ -116,23 +118,33 @@ priv fn parse_u64_field(raw: str, label: str) -> u64 fails { CliError } {
     }
 }
 
-pub fn decode_manifest(text: str, manifest_offset: u64) -> BundleManifest fails { CliError } {
+/// `nested` manifests carry a mode per line, allow payload paths and leave no gap between two entries.
+priv fn decode_manifest(text: str, manifest_offset: u64, nested: bool) -> BundleManifest fails { CliError } {
     let entries: Vec<BundleEntry> = []
+    let payload: Vec<BundleEntry> = []
+    let seen = PathSet.new()
     let min_offset: u64 = manifest_offset
+    let next = 0u64
     let lines = text.lines()
+    if lines.len() > MAX_ENTRIES { fail CliError.BundleInvalid { detail: "more than $MAX_ENTRIES bundle entries" } }
     for line in lines {
         let trimmed = line.trim()
         if trimmed.is_empty() {
             continue
         }
         let parts = trimmed.split("\t")
-        if parts.len() != 4u64 {
-            fail CliError.BundleInvalid { detail: "malformed manifest line (expected 4 tab-separated fields)" }
+        let fields = if nested { 5u64 } else { 4u64 }
+        if parts.len() != fields {
+            fail CliError.BundleInvalid { detail: "malformed manifest line (expected $fields tab-separated fields)" }
         }
         let name = parts[0].clone()
-        if !is_valid_tool_name(name) {
-            fail CliError.BundleInvalid { detail: "invalid tool name '${name}' in bundle manifest" }
+        let is_tool = is_valid_tool_name(name)
+        if !is_tool && !(nested && is_valid_payload_path(name)) {
+            fail CliError.BundleInvalid { detail: "invalid entry name '${name}' in bundle manifest" }
         }
+        if !seen.add(name) { fail CliError.BundleInvalid { detail: "duplicate or conflicting entry '$name' in bundle manifest" } }
+        let exec = !nested || parts[4] == "755"
+        if !exec && (is_tool || parts[4] != "644") { fail CliError.BundleInvalid { detail: "invalid mode '${parts[4]}' for '$name'" } }
         let offset = parse_u64_field(parts[1], "offset")?
         let size = parse_u64_field(parts[2], "size")?
         let sha = parts[3].clone()
@@ -142,15 +154,21 @@ pub fn decode_manifest(text: str, manifest_offset: u64) -> BundleManifest fails 
         if offset > manifest_offset || size > manifest_offset - offset {
             fail CliError.BundleInvalid { detail: "out-of-bounds range for '${name}'" }
         }
+        if !is_tool && size > MAX_PAYLOAD_FILE { fail CliError.BundleInvalid { detail: "'$name' is larger than ${format_size(MAX_PAYLOAD_FILE)}" } }
+        if nested && entries.len() + payload.len() > 0 && offset != next { fail CliError.BundleInvalid { detail: "gap or overlap before '$name'" } }
+        next = offset + size
         if offset < min_offset {
             min_offset = offset
         }
-        entries.push(BundleEntry { name, offset, size, sha256_hex: sha })
+        let entry = BundleEntry { name, offset, size, sha256_hex: sha, exec }
+        if is_tool { entries.push(move entry) } else { payload.push(move entry) }
     }
+    if nested && next != manifest_offset { fail CliError.BundleInvalid { detail: "the entries do not end at the manifest" } }
     BundleManifest {
         manifest_offset,
         base_size: min_offset,
         entries,
+        payload,
     }
 }
 
@@ -184,10 +202,8 @@ priv fn read_bundle_manifest_fd(fd: std.os.Fd, path: str) -> Option<BundleManife
         return .None
     }
     let trailer = read_exact_range_fd(fd, fsize - TRAILER_LEN, TRAILER_LEN)?
-    let manifest_offset = match decode_trailer(trailer.view_of()) {
-        .Some(off) => off,
-        .None => return .None,
-    }
+    let .Some(end) = decode_trailer(trailer.view_of()) else { return .None }
+    let manifest_offset = end.manifest_offset
     let trailer_start = fsize - TRAILER_LEN
     if manifest_offset > trailer_start {
         fail CliError.BundleInvalid { detail: "bundle manifest offset past EOF" }
@@ -202,7 +218,7 @@ priv fn read_bundle_manifest_fd(fd: std.os.Fd, path: str) -> Option<BundleManife
     } catch {
         std.Malformed { .. } => fail CliError.BundleInvalid { detail: "bundle manifest is not valid UTF-8" },
     }
-    .Some(decode_manifest(mtext, manifest_offset)?)
+    .Some(decode_manifest(mtext, manifest_offset, end.nested)?)
 }
 
 pub fn read_bundle_manifest(path: str) -> Option<BundleManifest> needs { std.sys.Fs } fails { CliError } {
@@ -221,12 +237,7 @@ pub fn read_bundle_manifest(path: str) -> Option<BundleManifest> needs { std.sys
 pub fn find_bundle_entry(manifest: BundleManifest, name: str) -> Option<BundleEntry> {
     for e in manifest.entries {
         if e.name == name {
-            return .Some(BundleEntry {
-                name: e.name.clone(),
-                offset: e.offset,
-                size: e.size,
-                sha256_hex: e.sha256_hex.clone(),
-            })
+            return .Some(e.clone())
         }
     }
     .None
@@ -364,9 +375,18 @@ priv fn finalize_temp_executable(tmp_path: str, dest_path: str, move fd: std.os.
     }
 }
 
-/// Packs the suite binaries found in `bin_dir`. Optional tools stay out: bpython needs its
-/// `stdlib/` directory beside it, which a single-file bundle cannot carry.
-pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
+/// Copies `path` to the end of the bundle and describes it.
+priv fn append_entry(path: str, name: str, exec: bool, mut cursor: u64, dst_fd: std.os.Fd) -> BundleEntry needs { std.sys.Fs } fails { CliError } {
+    let (size, sha256_hex) = copy_file_into_fd(path, dst_fd)?
+    let entry = BundleEntry { name: name.clone(), offset: cursor, size, sha256_hex, exec }
+    cursor = cursor + size
+    move entry
+}
+
+/// Packs the suite binaries found in `bin_dir`. A bpython without its library cannot import anything, so packing
+/// it requires a complete share folder: `share`, or the one that belongs to `bin_dir`. Without bpython nothing
+/// needs that folder and it stays out.
+pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str, share: Option<str> = .None) -> PackSummary needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
     let self_stat = try {
         std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(self_bin))?
     } catch {
@@ -385,6 +405,7 @@ pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary ne
     }
     let (tmp_path, dst_fd) = open_temp_executable(out_path)?
     let entries: Vec<BundleEntry> = []
+    let payload: Vec<BundleEntry> = []
     let cursor: u64 = 0u64
     let write_res: Result<u64, CliError> = try {
         let base_written = copy_prefix_into_fd(self_bin, base_len, dst_fd)?
@@ -398,24 +419,18 @@ pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary ne
                     if same_file_as_self(cand, .Some(self_stat), self_resolved) {
                         fail CliError.InvalidArgs { detail: "$cand points to the hub. Use a directory of standalone tools" }
                     }
-                    let entry_off = cursor
-                    let (sz, sha) = copy_file_into_fd(cand, dst_fd)?
-                    cursor = cursor + sz
-                    entries.push(BundleEntry {
-                        name: t.name.clone(),
-                        offset: entry_off,
-                        size: sz,
-                        sha256_hex: sha,
-                    })
+                    entries.push(append_entry(cand, t.name, true, mut cursor, dst_fd)?)
                 }
             }
         }
         if entries.is_empty() {
             fail CliError.NotFound { detail: "no known bloodtools binaries found in '${bin_dir}'" }
         }
+        if entries.any(|e| e.name == "bpython") {
+            for f in collect_payload(share ?? share_dir_for(bin_dir))? { payload.push(append_entry(f.path, f.name, f.exec, mut cursor, dst_fd)?) }
+        }
         let manifest_offset = cursor
-        let manifest_text = encode_manifest(entries)
-        let manifest_bytes = std.bytes.of_str(manifest_text)
+        let manifest_bytes = std.bytes.of_str("${encode_manifest(entries)}${encode_manifest(payload)}")
         try {
             std.sys.Fs.write_all(dst_fd, manifest_bytes.view_of())?
         } catch {
@@ -444,22 +459,29 @@ pub fn pack_bundle(self_bin: str, bin_dir: str, out_path: str) -> PackSummary ne
         base_size: base_len,
         total_size,
         entries,
+        payload,
     }
 }
 
-pub fn verify_bundle(bundle_path: str) -> Vec<VerifyRow> needs { std.sys.Fs } fails { CliError } {
-    let manifest = match read_bundle_manifest(bundle_path)? {
-        .Some(m) => m,
-        .None => fail CliError.BundleInvalid { detail: "'${bundle_path}' is not a packed bloodtools bundle (missing BLDTLS01 trailer)" },
+priv fn need_manifest(bundle_path: str) -> BundleManifest needs { std.sys.Fs } fails { CliError } {
+    read_bundle_manifest(bundle_path)? ?? {
+        fail CliError.BundleInvalid { detail: "'${bundle_path}' is not a packed bloodtools bundle (missing $BUNDLE_MAGIC trailer)" }
     }
+}
+
+/// Hashes every executable and payload file. The executables come first.
+pub fn verify_bundle(bundle_path: str) -> Vec<VerifyRow> needs { std.sys.Fs } fails { CliError } {
+    let manifest = need_manifest(bundle_path)?
     let fd = try {
         std.sys.Fs.open(bundle_path, .Read)?
     } catch {
         e => fail CliError.IoFailed { detail: "cannot open '${bundle_path}': ${e.kind.message()}" },
     }
     let res: Result<Vec<VerifyRow>, CliError> = try {
-        let rows: Vec<VerifyRow> = Vec.with_capacity(manifest.entries.len())
-        for e in manifest.entries {
+        let rows: Vec<VerifyRow> = Vec.with_capacity(manifest.entries.len() + manifest.payload.len())
+        let all = manifest.entries.clone()
+        all.append_cloned(manifest.payload)
+        for e in all {
             let actual = stream_hash_range(fd, e.offset, e.size)?
             let ok = actual == e.sha256_hex
             rows.push(VerifyRow {
@@ -535,8 +557,37 @@ pub fn extract_bundle_entry(
     res?
 }
 
+/// Writes and checks every payload file below the new folder `root`, without the `share/bloodtools/` prefix.
+/// The caller removes `root` after a failure.
+priv fn extract_payload(bundle_path: str, manifest: BundleManifest, root: str) needs { std.sys.Fs } fails { CliError } {
+    let src = std.sys.Fs.open(bundle_path, .Read) catch { e => fail CliError.IoFailed { detail: "cannot open '$bundle_path': ${e.kind.message()}" } }
+    defer std.sys.Fs.close_quiet(move src)
+    for e in manifest.payload {
+        let fd = create_payload_file("$root/${payload_leaf(e.name)}", e.exec)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let hasher = std.crypto.Sha256.new()
+        let _ = stream_copy_and_hash_range(src, e.offset, e.size, fd, mut hasher)?
+        let actual = hex_encode(hasher.finish())
+        if actual != e.sha256_hex { fail CliError.HashMismatch { tool: e.name.clone(), expected: e.sha256_hex.clone(), actual } }
+    }
+}
+
+/// bpython finds `stdlib` beside itself. The folder arrives by rename, so one that exists is complete.
+priv fn cache_stdlib(bundle_path: str, manifest: BundleManifest, bucket: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
+    let dest = "$bucket/stdlib"
+    if stat_follow("$dest/os.py") is .Ok(_) { return }
+    let stage = "$bucket/.stage.${std.sys.Process.pid()}.${std.sys.Clock.now()}"
+    defer { let _ = try std.sys.Fs.remove_tree(stage) }
+    extract_payload(bundle_path, manifest, stage)?
+    std.sys.Fs.rename("$stage/$STDLIB_DIR", dest) catch {
+        // Another process may have been faster.
+        e => { if !(stat_follow("$dest/os.py") is .Ok(_)) { fail CliError.IoFailed { detail: "cannot create '$dest': ${e.kind.message()}" } } },
+    }
+}
+
 pub fn ensure_cached_entry(
     bundle_path: str,
+    manifest: BundleManifest,
     entry: BundleEntry,
 ) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { CliError } {
     let cache_root = match std.sys.Env.var_non_empty("XDG_CACHE_HOME") {
@@ -546,8 +597,15 @@ pub fn ensure_cached_entry(
             .None => "/tmp",
         },
     }
-    let bucket = std.path.join(std.path.join(cache_root, "bloodtools"), sha12_prefix(entry.sha256_hex))
+    // The same interpreter with another library is another tool.
+    let library = entry.name == "bpython" && !manifest.payload.is_empty()
+    let key = if library { hex_encode(std.crypto.sha256(std.bytes.of_str("${entry.sha256_hex}\n${encode_manifest(manifest.payload)}"))) } else { entry.sha256_hex.clone() }
+    let bucket = std.path.join(std.path.join(cache_root, "bloodtools"), sha12_prefix(key))
     let dest = std.path.join(bucket, entry.name)
+    if library {
+        std.sys.Fs.make_dir_all(bucket) catch { e => fail CliError.IoFailed { detail: "cannot create '$bucket': ${e.kind.message()}" } }
+        cache_stdlib(bundle_path, manifest, bucket)?
+    }
     let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(dest))? }
     if st_res is .Ok(st) {
         if st.kind == .File && st.len == entry.size {
@@ -558,20 +616,38 @@ pub fn ensure_cached_entry(
     dest
 }
 
+/// Puts the payload of a bundle in place of the one in `share_dir`. Returns the number of files.
+pub fn unpack_payload(bundle_path: str, share_dir: str) -> u64 needs { std.sys.Fs } fails { CliError } {
+    let manifest = need_manifest(bundle_path)?
+    if manifest.payload.is_empty() { return 0 }
+    let names = [e.name.clone() for e in manifest.payload]
+    let problem = payload_problem(names)
+    if !problem.is_empty() { fail CliError.BundleInvalid { detail: "incomplete payload: $problem" } }
+    try {
+        let stage = open_stage(share_dir)?
+        defer std.sys.Fs.remove_tree(stage)?
+        extract_payload(bundle_path, manifest, stage)?
+        swap_all(payload_swaps(stage, share_dir))?
+    } catch {
+        std.sys.IoError { path, kind } => fail CliError.IoFailed { detail: "cannot install the payload: $path: ${kind.message()}" },
+        e => fail e,
+    }
+    manifest.payload.len()
+}
+
+/// Extracts the executables into `prefix` and the payload into the share folder that belongs to it.
 pub fn unpack_bundle(
     bundle_path: str,
     prefix: str,
     create_symlinks: bool,
 ) -> Vec<UnpackRow> needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { CliError } {
-    let manifest = match read_bundle_manifest(bundle_path)? {
-        .Some(m) => m,
-        .None => fail CliError.BundleInvalid { detail: "'${bundle_path}' is not a packed bloodtools bundle (missing BLDTLS01 trailer)" },
-    }
+    let manifest = need_manifest(bundle_path)?
     try {
         std.sys.Fs.make_dir_all(prefix)?
     } catch {
         e => fail CliError.IoFailed { detail: "cannot create '${prefix}': ${e.kind.message()}" },
     }
+    let _ = unpack_payload(bundle_path, share_dir_for(prefix))?
     let bin_root = if create_symlinks {
         let sub = std.path.join(prefix, ".bloodtools-bin")
         try {

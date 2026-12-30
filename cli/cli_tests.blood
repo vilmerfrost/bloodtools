@@ -24,7 +24,10 @@ test "sha256_vectors_and_trailer_roundtrip" {
     let off = 12_345_678_901u64
     let tr = encode_trailer(off)
     assert(tr.len() == 16u64)
-    assert(decode_trailer(tr.view_of()) == .Some(off))
+    assert(decode_trailer(tr.view_of()) == .Some(Trailer { manifest_offset: off, nested: true }))
+    let old = std.bytes.of_str(BUNDLE_MAGIC_V1)
+    old.push_u64_le(off)
+    assert decode_trailer(old.view_of()) == .Some(Trailer { manifest_offset: off, nested: false })
 
     let bad = std.bytes.of_str("NOTMAGIC00000000")
     assert(decode_trailer(bad.view_of()) == .None)
@@ -38,19 +41,123 @@ test "manifest_encode_decode_and_validation" {
         BundleEntry { name: "bmerge", offset: 109u64, size: 9u64, sha256_hex: sha_b.clone() },
     ]
     let encoded = encode_manifest(entries)
-    let decoded = decode_manifest(encoded, 118u64)?
+    let decoded = decode_manifest(encoded, 118u64, true)?
     assert(decoded.base_size == 100u64)
     assert(decoded.manifest_offset == 118u64)
     assert(decoded.entries.len() == 2u64)
     assert(decoded.entries[0].name == "bsynth")
     assert(decoded.entries[1].name == "bmerge")
 
-    // Reject out-of-bounds entry
-    assert((try { decode_manifest("bsynth\t110\t20\t${sha_a}\n", 118u64)? }) is .Err(_))
-    // Reject traversal tool name
-    assert((try { decode_manifest("../evil\t0\t1\t${sha_a}\n", 10u64)? }) is .Err(_))
-    // Reject bad sha256 length
-    assert((try { decode_manifest("bsynth\t0\t1\tdeadbeef\n", 10u64)? }) is .Err(_))
+    // Bundles up to 0.6.7 have four fields, no payload and no fixed order.
+    let old = decode_manifest("bsynth\t100\t9\t$sha_a\nbmerge\t109\t9\t$sha_b\n", 118, false)?
+    assert old.entries == decoded.entries && old.payload.is_empty() && old.base_size == 100
+    let lib = "share/bloodtools/bpython/stdlib/os.py"
+    let nested = decode_manifest("bpython\t5\t4\t$sha_a\t755\n$lib\t9\t0\t$sha_b\t644\n", 9, true)?
+    assert nested.entries.len() == 1 && nested.payload.len() == 1 && !nested.payload[0].exec && nested.payload[0].name == lib
+    for (line, nests) in [
+        ("bsynth\t110\t20\t$sha_a", false), ("../evil\t0\t1\t$sha_a", false), ("bsynth\t0\t1\tdeadbeef", false), ("$lib\t0\t1\t$sha_a", false), ("bsynth\t0\t1\t$sha_a\t755", false),
+        ("bsynth\t0\t10\t$sha_a", true), ("bsynth\t0\t10\t$sha_a\t644", true), ("bsynth\t0\t10\t$sha_a\t777", true), ("$lib\t0\t10\t$sha_a\t600", true),
+        ("share/bloodtools/../evil\t0\t10\t$sha_a\t644", true), ("/etc/passwd\t0\t10\t$sha_a\t644", true), ("share/other/x\t0\t10\t$sha_a\t644", true),
+        ("bsynth\t0\t9\t$sha_a\t755", true), ("bsynth\t0\t5\t$sha_a\t755\nbmerge\t6\t4\t$sha_a\t755", true), ("bsynth\t0\t5\t$sha_a\t755\nbmerge\t4\t6\t$sha_a\t755", true),
+        ("$lib\t0\t5\t$sha_a\t644\n$lib\t5\t5\t$sha_a\t644", true), ("$lib\t0\t5\t$sha_a\t644\n$lib/x\t5\t5\t$sha_a\t644", true), ("bsynth\t0\t5\t$sha_a\t755\nbsynth\t5\t5\t$sha_a\t755", true),
+    ] {
+        assert (try decode_manifest(line, 10, nests)) is .Err(.BundleInvalid { .. })
+    }
+    let huge = MAX_PAYLOAD_FILE + 1
+    assert (try decode_manifest("$lib\t0\t$huge\t$sha_a\t644", huge, true)) is .Err(.BundleInvalid { .. })
+}
+
+/// Copies stand in for the suite. Each has other bytes, so a mix-up shows.
+priv fn write_release_bins(bins: str, version: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(bins)?
+    for name in release_names() { write_fake_tool("$bins/$name", "#!/bin/sh\necho $name $version\n")? }
+}
+
+/// Packs a release folder with `bin/` and `share/bloodtools/` as the real packager does.
+priv fn write_release_tar(root: str, archive: str) needs { std.sys.Process } fails { CliError, std.sys.IoError } {
+    let args: Vec<str> = ["-czf", archive.clone()]
+    if std.os.macos() { args.push("--no-mac-metadata") }
+    args.append_cloned(["-C", "$root/bin"])
+    args.append_cloned(release_names())
+    args.append_cloned(["-C", root.clone(), SHARE_ROOT])
+    let _ = run_checked("/usr/bin/tar", args)?
+}
+
+test "pack carries bpython with its library, and compare finds every kind of drift" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("pack-compare-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = std.sys.Fs.resolve(tmp.path())?
+        let bins = "$root/bin"
+        let share = "$root/$SHARE_ROOT"
+        write_release_bins(bins, "1.2.3")?
+        // Without a library there is no bundle, and no half-written file.
+        let bundle = "$root/suite.bin"
+        assert (try pack_bundle("$bins/bloodtools", bins, bundle)) is .Err(_) && is_missing(bundle)
+        write_payload(share, "import sys\n")?
+        let tar = "$root/suite.tar.gz"
+        write_release_tar(root, tar)?
+        // Neither CPython's own tests nor caches belong to a release.
+        for extra in ["test/support.py", "__pycache__/os.pyc", "json/__pycache__/x.pyc"] {
+            let at = "$share/$STDLIB_DIR/$extra"
+            std.sys.Fs.make_dir_all(std.path.parent(at) ?? "/")?
+            std.sys.write_text(at, "x")?
+        }
+        let packed = pack_bundle("$bins/bloodtools", bins, bundle)?
+        assert packed.entries.len() == 20 && packed.payload.len() == REQUIRED_PAYLOAD.len() + 1
+        let same = compare_release(bundle, tar)?
+        assert same.ok && same.drift.is_empty() && same.executables == 21 && same.payload_files == packed.payload.len()
+        provide { std.sys.Stdio.Capture } {
+            assert run_cli("bloodtools", ["pack", "compare", bundle.clone(), tar.clone(), "--json"], "") == 0
+            assert std.sys.Stdio.Capture.stdout_text()?.contains("\"ok\":true")
+            assert run_cli("bloodtools", ["pack", "compare", bundle.clone()], "") == 2
+            assert run_cli("bloodtools", ["pack", "compare", tar.clone(), bundle.clone()], "") == 1
+        }
+
+        // The archive from here on has the changed files, the bundle the old ones.
+        std.sys.Fs.remove_tree("$share/$STDLIB_DIR/test")?
+        std.sys.Fs.remove_tree("$share/$STDLIB_DIR/__pycache__")?
+        std.sys.Fs.remove_tree("$share/$STDLIB_DIR/json/__pycache__")?
+        write_mode("$share/$STDLIB_DIR/extra.py", "", false)?
+        write_mode("$share/$STDLIB_DIR/os.py", "import syz\n", false)?
+        write_mode("$share/$STDLIB_DIR/runner.py", "#!/bin/sh\n", false)?
+        std.sys.Fs.remove("$share/$STDLIB_DIR/site.py")?
+        write_fake_tool("$bins/bgit", "#!/bin/sh\necho longer\n")?
+        write_release_tar(root, tar)?
+        let changed = compare_release(bundle, tar)?
+        let text = std.text.join(changed.drift, "\n")
+        assert !changed.ok
+        for want in ["os.py: SHA-256", "extra.py: only in the archive", "site.py: only in the bundle", "bgit: size", "runner.py: mode 0755 in the bundle, 0644 in the archive",
+            "payload of the archive: missing"] { assert text.contains(want) }
+        assert run_cli("bloodtools", ["pack", "compare", bundle.clone(), tar.clone()], "") == 1
+
+        // Installing the bundle gives the same tree, below the folder beside `bin`.
+        let hub = "$root/new/bin"
+        let rows = unpack_bundle(bundle, hub, false)?
+        assert rows.len() == 20 && has_stdlib(hub) && std.sys.Fs.read_text("$root/new/$SHARE_ROOT/$STDLIB_DIR/os.py")? == "import sys\n"
+        assert (std.sys.Fs.lstat("$root/new/$SHARE_ROOT/$STDLIB_DIR/runner.py")?.mode & 0o777u16) == 0o755u16
+        assert (std.sys.Fs.lstat("$root/new/$SHARE_ROOT/$STDLIB_DIR/os.py")?.mode & 0o777u16) == 0o644u16
+        // A second time over an older library, which leaves nothing of it behind.
+        std.sys.write_text("$root/new/$SHARE_ROOT/$STDLIB_DIR/stale.py", "")?
+        assert unpack_payload(bundle, "$root/new/$SHARE_ROOT")? == packed.payload.len() && is_missing("$root/new/$SHARE_ROOT/$STDLIB_DIR/stale.py")
+        assert is_missing("$root/new/$SHARE_ROOT/.bloodtools-update")
+
+        // From the cache bpython finds its library beside itself.
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("XDG_CACHE_HOME", "$root/cache")
+            let at = resolve_executable_for_run("bpython", bundle, "")?
+            assert at.ends_with("/bpython") && std.sys.Fs.read_text("${std.path.parent(at) ?? ""}/stdlib/os.py")? == "import sys\n"
+            assert resolve_executable_for_run("bpython", bundle, "")? == at && std.sys.Fs.list(std.path.parent(at) ?? "")?.len() == 2
+        }
+
+        // One flipped byte in the library fails verify, compare, unpack and the cache.
+        let data = std.sys.Fs.read(bundle)?
+        let at = for e in packed.payload { if e.size > 0 { break e.offset } } else { 0 }
+        data[at] = data[at] ^ 1
+        std.sys.Fs.write(bundle, data)?
+        assert run_cli("bloodtools", ["verify", "--file", bundle.clone()], "") == 1 && !compare_release(bundle, tar)?.ok
+        assert (try unpack_payload(bundle, "$root/bad/$SHARE_ROOT")) is .Err(_) && !has_stdlib("$root/bad/bin")
+    }
 }
 
 test "pack_verify_unpack_and_tamper_detection" {
@@ -196,8 +303,8 @@ priv fn write_fake_tool(path: str, script: str) needs { std.sys.Fs } fails { std
     mode_res?
 }
 
-/// A bpython without `stdlib/` answers `--version` but cannot import anything.
-test "doctor_fails_bpython_that_cannot_import_and_pack_leaves_it_out" {
+/// A bpython without its library answers `--version` but cannot import anything.
+test "doctor_fails_bpython_that_cannot_import_and_pack_refuses_it" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("bloodtools-doctor-")?
         defer std.r#test.TempDir.close(move tmp)?
@@ -207,8 +314,8 @@ test "doctor_fails_bpython_that_cannot_import_and_pack_leaves_it_out" {
         write_fake_tool(tmp.join("bsynth")?, "#!/bin/sh\necho bsynth 1\n")?
 
         for works in [false, true] {
-            let import_rc = if works { "0" } else { "1" }
-            write_fake_tool(bpython, "#!/bin/sh\ncase \"$$*\" in *import*) exit ${import_rc} ;; esac\necho Python 3.12\n")?
+            let answer = if works { "echo 'True [1]'; exit 0" } else { "exit 1" }
+            write_fake_tool(bpython, "#!/bin/sh\ncase \"$$*\" in *import*) $answer ;; esac\necho Python 3.12\n")?
             provide { std.sys.Env.Test } {
                 std.sys.Env.Test.set("PATH", tmp.path())
                 let rep = run_doctor(hub, tmp.path())?
@@ -218,16 +325,17 @@ test "doctor_fails_bpython_that_cannot_import_and_pack_leaves_it_out" {
                         seen = true
                         assert(t.ok == works)
                         assert(t.detail.starts_with("Python 3.12"))
-                        assert(t.detail.contains("stdlib/") == !works)
+                        assert(t.detail.contains(STDLIB_DIR) == !works)
                     }
                 }
                 assert(seen)
             }
         }
 
+        assert (try pack_bundle(hub, tmp.path(), tmp.join("bundle")?)) is .Err(_)
+        std.sys.Fs.remove(bpython)?
         let packed = pack_bundle(hub, tmp.path(), tmp.join("bundle")?)?
-        assert(packed.entries.len() == 1u64)
-        assert(packed.entries[0].name == "bsynth")
+        assert packed.entries.len() == 1 && packed.entries[0].name == "bsynth" && packed.payload.is_empty()
     }
 }
 
@@ -248,7 +356,7 @@ test "versions JSON follows links and invalidates equal-length replacements imme
             let cold = fleet_versions(hub, tmp.path(), false)
             let warm = fleet_versions(hub, tmp.path(), false)
             let report = std.json.decode<FleetReport>(std.json.encode(warm))?
-            assert report.hub_version == "0.6.7" && report.hub_version == VERSION && !report.platform.is_empty()
+            assert report.hub_version == "0.6.8" && report.hub_version == VERSION && report.tools[20].attribution == BPYTHON_CREDIT && !report.platform.is_empty()
             assert report.install_dir == std.sys.Fs.resolve(tmp.path())?
             assert report.tools.len() == 21 && report.tools[0].name == "bloodtools"
             assert report.tools[4].path == std.sys.Fs.resolve(target)?
@@ -257,7 +365,9 @@ test "versions JSON follows links and invalidates equal-length replacements imme
             assert cold.tools[4].sha256 == warm.tools[4].sha256
             assert !report.tools[20].ok && !report.tools[1].ok
             assert std.sys.Fs.exists(fleet_cache_path())?
+            // As in a build folder of bpython. An install has ../share/bloodtools/bpython/stdlib.
             std.sys.Fs.make_dir_all(tmp.join("stdlib")?)?
+            std.sys.write_text(tmp.join("stdlib/os.py")?, "")?
             write_fake_tool(target, "bsynth 1.2.4")?
             let changed = fleet_versions(hub, tmp.path(), false)
             assert changed.tools[4].version == "1.2.4" && changed.tools[20].ok
@@ -280,7 +390,8 @@ test "embedded banners outrank dependency literals" {
     assert embedded_version(std.bytes.of_str("(bcloud 2.5.0)\018.0.0\0"), "bcloud") == "2.5.0"
     assert embedded_version(std.bytes.of_str("bedit 1.0.0: help\018.0.0\0"), "bedit") == "1.0.0"
     assert embedded_version(std.bytes.of_str("bedit 1.0.0-rc1"), "bedit") == ""
-    let shipped = [("btest", "1.5.8"), ("bview", "1.5.3"), ("bbrain", "1.6.5"), ("bsynth", "1.5.3"), ("bdiff-live", "1.5.3"), ("broute", "1.5.3"), ("bssh", "1.5.2"), ("bcomp", "1.5.1"), ("bmerge", "1.5.1")]
+    let shipped = [("btest", "1.6.0"), ("bview", "1.6.0"), ("bbrain", "1.7.0"), ("bsynth", "1.6.0"), ("bdiff-live", "1.6.0"), ("broute", "1.6.0"), ("bssh", "1.6.0"), ("bcomp", "1.6.0"), ("bmerge", "1.6.0"),
+        ("btest", "1.5.8"), ("bbrain", "1.6.5"), ("bssh", "1.5.2")]
     for (tool, version) in shipped {
         assert release_version(tool, std.bytes.of_str("${tool} \0${version}\018.0.0\0")) == version
     }
@@ -304,8 +415,8 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
         let bundle = tmp.join("bloodtools")?
         write_fake_tool(hub, "hub")?
         let names = ["bgit", "bcode", "bsap", "blint", "bguard", "bcloud", "bproxy", "bsandbox", "bedit", "bjq"]
-        let versions = ["2.5.4", "2.5.5", "2.5.3", "2.5.3", "3.2.5", "2.5.2", "1.0.1", "1.0.2", "1.0.2", "1.0.1"]
-        assert suite_tools().len() == 19 && !is_known_tool("bsafe") && !is_known_tool("bcow") && !is_known_tool("btelemetry")
+        let versions = ["2.6.0", "2.6.0", "2.6.0", "2.6.0", "3.3.0", "2.6.0", "1.1.0", "1.1.0", "1.1.0", "1.1.0"]
+        assert suite_tools().len() == 20 && is_known_tool("bpython")&& !is_known_tool("bsafe") && !is_known_tool("bcow") && !is_known_tool("btelemetry")
         for i in 0..names.len() {
             let name = names[i]
             assert is_known_tool(name) && usage_text().contains(name)
@@ -323,7 +434,7 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
         assert packed.entries.len() == 10
         let links = tmp.join("links")?
         let linked = run_install_links(tmp.join("absent")?, links, false, bundle)?
-        assert linked.linked == 11 && linked.missing == 9
+        assert linked.linked == 11 && linked.missing == 10
         assert std.sys.Fs.resolve(std.path.join(links, "bedit"))? == std.sys.Fs.resolve(bundle)?
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("PATH", tmp.path())
@@ -344,7 +455,7 @@ test "guide covers all commands without lookup and list explains the source libr
     let card = std.json.decode<Guide>(render_guide(true))?
     assert card.libraries.contains("btelemetry") && BREAKDOWN.contains("btelemetry")
     assert card.tools.len() == 20 && text.lines().len() == 21 && text.len() / 4 < 450 && text.contains("bloodtools shims enable")
-    for tool in all_known_tools() {
+    for tool in suite_tools() {
         assert text.contains("${tool.name} ")
         let found = false
         for tip in card.tools {
@@ -384,7 +495,7 @@ test "doctor probes bguard version and reports pin mismatch" {
     }
 }
 
-test "doctor passes a real suite install without optional companions" {
+test "doctor passes a real suite install" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("doctor-real-")?
         defer std.r#test.TempDir.close(move tmp)?
@@ -405,14 +516,14 @@ test "doctor passes a real suite install without optional companions" {
                     if !t.ok { std.sys.Stdio.eprintln("${t.name} ${t.detail}") }
                     assert t.ok && t.smoke == "passed"
                 }
-                assert rep.healthy_tools == 19 && rep.total_tools == 19
+                assert rep.healthy_tools == 20 && rep.total_tools == 20
             }
         }
     }
 }
 
 test "doctor checks actual results after a valid banner, isolates probes and reports failures" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("doctor-install-")?
         defer std.r#test.TempDir.close(move tmp)?
         let hub = tmp.join("bloodtools")?
@@ -428,13 +539,13 @@ test "doctor checks actual results after a valid banner, isolates probes and rep
                 std.sys.Env.Test.set("PATH", bin)
                 std.sys.Env.Test.set("TMPDIR", tmp.path())
                 let rep = run_doctor(hub, tmp.path())?
-                assert rep.total_tools == 19 && rep.tools.len() == 19
+                assert rep.total_tools == 20 && rep.tools.len() == 20 && rep.tools[19].status == "missing"
                 let t = rep.tools[18]
-                assert t.name == "bjq" && t.ok == reason.is_empty() && !t.optional
+                assert t.name == "bjq" && t.ok == reason.is_empty()
                 assert t.smoke == if t.ok { "passed" } else { "failed" }
                 assert t.detail.contains(reason) && !t.detail.contains("misleading")
                 let json = format_doctor_report(rep, true)
-                assert json.contains("\"smoke\":\"${t.smoke}\"") && !json.contains("bpython")
+                assert json.contains("\"smoke\":\"${t.smoke}\"") && json.contains("\"bpython\"") && !json.contains("\"optional\":true")
                 provide { std.sys.Stdio.Capture } {
                     assert run_cli(hub, ["doctor", "--json"], hub) == if t.ok { 0u8 } else { 1u8 }
                 }
@@ -448,19 +559,19 @@ test "doctor checks actual results after a valid banner, isolates probes and rep
             let rep = run_doctor(hub, tmp.path())?
             assert rep.tools[18].ok && rep.tools[18].path == query && rep.elapsed_ms >= 500
         }
-        // Optional PATH companion is probed even if the hub has no sibling bpython.
-        write_fake_tool(std.path.join(bin, "bpython"), "#!/bin/sh\necho Python 3.12\n")?
+        // A bpython on PATH is probed even if the hub has none beside it.
+        write_fake_tool(std.path.join(bin, "bpython"), "#!/bin/sh\n[ \"$$1\" = --version ] && echo Python 3.12 || echo 'True [1]'\n")?
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("PATH", bin)
             let rep = run_doctor(hub, tmp.path())?
-            assert rep.total_tools == 20 && rep.tools[19].optional && rep.tools[19].ok
+            assert rep.total_tools == 20 && rep.tools[19].name == "bpython" && rep.tools[19].ok
         }
     }
 }
 
 test "invalid hub flags exit two before performing work" {
-    provide { std.sys.Host } {
-        for cmd in ["list", "guide", "stats", "shims", "versions", "doctor", "version", "help", "pack", "unpack", "verify", "install-links", "sync", "update", "mcp-config"] {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+        for cmd in ["list", "guide", "stats", "shims", "shim", "upgrade-check", "ship", "versions", "doctor", "version", "help", "pack", "unpack", "verify", "install-links", "sync", "update", "mcp-config"] {
             assert run_cli("bloodtools", [cmd.clone(), "--bogus-unknown-flag-xyz"], "") == 2
             assert run_cli("bloodtools", [cmd.clone(), "--help"], "") == 0
         }

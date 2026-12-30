@@ -1,0 +1,149 @@
+namespace bloodtools
+
+// The files that a release carries beside its executables: the standard library of bpython and the
+// license notices. The tarball and the bundle use the same names, so the two can be compared.
+// `<prefix>/bin/bpython` looks for `<prefix>/share/bloodtools/bpython/stdlib`.
+
+pub const SHARE_ROOT: str = "share/bloodtools"
+pub const STDLIB_DIR: str = "bpython/stdlib"
+pub const NOTICES_FILE: str = "THIRD_PARTY_LICENSES.md"
+pub const MAX_ENTRIES: u64 = 4096
+pub const MAX_PAYLOAD_FILE: u64 = 67_108_864
+priv const MAX_PATH: u64 = 240
+priv const MAX_DEPTH_PARTS: u64 = 16
+
+/// Files without which bpython cannot start or a release lacks its notices.
+priv const REQUIRED_PAYLOAD: [str; 5] = ["share/bloodtools/THIRD_PARTY_LICENSES.md", "share/bloodtools/bpython/stdlib/os.py",
+    "share/bloodtools/bpython/stdlib/site.py", "share/bloodtools/bpython/stdlib/encodings/__init__.py", "share/bloodtools/bpython/stdlib/json/__init__.py"]
+
+/// Plain ASCII segments below `share/bloodtools/`. Anything that could leave that folder, or that two
+/// file systems read differently, is refused.
+pub fn is_valid_payload_path(name: str) -> bool {
+    if name.len() > MAX_PATH || !name.starts_with("$SHARE_ROOT/") { return false }
+    for i in 0..name.len() { let c = name.byte(i); if c <= ' ' || c >= 127 || c == '\\' || c == ':' { return false } }
+    let parts = name.split("/")
+    if parts.len() > MAX_DEPTH_PARTS { return false }
+    for part in parts { if part.is_empty() || part == "." || part == ".." { return false } }
+    true
+}
+
+/// `path` below the share folder itself.
+priv fn payload_leaf(name: str) -> str { name[SHARE_ROOT.len() + 1..].clone() }
+
+/// Names seen so far. Two names that one case-insensitive disk would merge count as the same.
+struct PathSet { files: Set<str>, dirs: Map<str, str> }
+
+fn PathSet.new() -> PathSet { PathSet { files: Set.new(), dirs: Map.new() } }
+
+/// False for a duplicate, and for a file whose name is also a folder.
+fn PathSet.add(mut s: PathSet, path: str) -> bool {
+    let folded = std.text.ascii_lower_str(path)
+    if s.dirs.contains(folded) || !s.files.insert(folded.clone()) { return false }
+    for i in 0..path.len() {
+        if path.byte(i) != '/' { continue }
+        let dir = folded[..i].clone()
+        if s.files.contains(dir) { return false }
+        if s.dirs.lookup(dir) is .Some(spelled) { if spelled != path[..i] { return false } }
+        else { s.dirs.insert(move dir, path[..i].clone()) }
+    }
+    true
+}
+
+/// Why this list of files is no complete payload, or "".
+priv fn payload_problem(names: Vec<str>) -> str {
+    for need in REQUIRED_PAYLOAD { if !names.contains(need) { return "missing $need" } }
+    for name in names { if name.starts_with("$SHARE_ROOT/$STDLIB_DIR/test/") { return "$name belongs to the CPython test suite" } }
+    ""
+}
+
+/// The share folder that belongs to a directory of executables.
+pub fn share_dir_for(bin_dir: str) -> str needs { std.sys.Fs } {
+    let real = real_or(bin_dir)
+    std.path.join(std.path.parent(real) ?? "/", SHARE_ROOT)
+}
+
+/// Whether the standard library of the bpython in `bin_dir` is there, installed or beside it.
+priv fn has_stdlib(bin_dir: str) -> bool needs { std.sys.Fs } {
+    let real = real_or(bin_dir)
+    let up = std.path.parent(real) ?? "/"
+    for dir in ["${share_dir_for(real)}/$STDLIB_DIR", "$real/stdlib", "$up/stdlib"] {
+        if stat_follow("$dir/os.py") is .Ok(st) && st.kind == .File { return true }
+    }
+    false
+}
+
+priv struct PayloadFile { name: str, path: str, exec: bool }
+
+priv fn payload_file(path: str, name: str) -> PayloadFile needs { std.sys.Fs } fails { CliError } {
+    let st = std.sys.Fs.lstat(path) catch { e => fail CliError.IoFailed { detail: "cannot stat '$path': ${e.kind.message()}" } }
+    if st.kind != .File { fail CliError.InvalidArgs { detail: "'$path' is not a regular file" } }
+    if !is_valid_payload_path(name) { fail CliError.InvalidArgs { detail: "'$path' has a name that a release cannot hold" } }
+    if st.len > MAX_PAYLOAD_FILE { fail CliError.InvalidArgs { detail: "'$path' is larger than ${format_size(MAX_PAYLOAD_FILE)}" } }
+    PayloadFile { name: name.clone(), path: path.clone(), exec: (st.mode & 0o111u16) != 0 }
+}
+
+/// The payload below `share_dir` in a fixed order, without CPython's own tests and without bytecode caches.
+priv fn collect_payload(share_dir: str) -> Vec<PayloadFile> needs { std.sys.Fs } fails { CliError } {
+    let out: Vec<PayloadFile> = [payload_file("$share_dir/$NOTICES_FILE", "$SHARE_ROOT/$NOTICES_FILE")?]
+    let todo: Vec<str> = [STDLIB_DIR]
+    while !todo.is_empty() {
+        let dir = todo.pop() ?? break
+        let entries = std.sys.Fs.list("$share_dir/$dir") catch {
+            e => fail CliError.IoFailed { detail: "cannot list '$share_dir/$dir': ${e.kind.message()}" },
+        }
+        for e in entries {
+            if e.name == "__pycache__" || e.name == ".DS_Store" || e.name.ends_with(".pyc") || dir == STDLIB_DIR && e.name == "test" { continue }
+            if e.kind is .Dir { todo.push("$dir/${e.name}"); continue }
+            out.push(payload_file("$share_dir/$dir/${e.name}", "$SHARE_ROOT/$dir/${e.name}")?)
+        }
+    }
+    out.sort_by(|a, b| a.name.cmp(b.name))
+    if out.len() + suite_tools().len() > MAX_ENTRIES { fail CliError.InvalidArgs { detail: "more than $MAX_ENTRIES files in '$share_dir'" } }
+    let problem = payload_problem([f.name.clone() for f in out])
+    if !problem.is_empty() { fail CliError.InvalidArgs { detail: "'$share_dir' is not a complete payload: $problem" } }
+    move out
+}
+
+/// Creates a new file with exactly this mode. `at` must not exist.
+priv fn create_payload_file(at: str, exec: bool) -> std.os.Fd needs { std.sys.Fs } fails { CliError } {
+    let mode = if exec { 0o755u32 } else { 0o644u32 }
+    let parent = std.path.parent(at) ?? "."
+    try {
+        std.sys.Fs.make_dir_all(parent)?
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(at), .CreateNew, mode)?
+        errdefer std.sys.Fs.close_quiet(move fd)
+        std.sys.set_file_mode(fd, mode)?
+        fd
+    } catch { e => fail CliError.IoFailed { detail: "cannot create '$at': ${e.kind.message()}" } }
+}
+
+/// One file or folder that takes the place of another.
+priv struct Swap { from: str, to: str }
+
+/// What a staged payload replaces. A library that is gone from the release would stay behind in a
+/// merged folder, so the whole folder changes hands.
+priv fn payload_swaps(stage: str, share_dir: str) -> Vec<Swap> {
+    [Swap { from: "$stage/$STDLIB_DIR", to: "$share_dir/$STDLIB_DIR" }, Swap { from: "$stage/$NOTICES_FILE", to: "$share_dir/$NOTICES_FILE" }]
+}
+
+test "payload names stay below the share folder" {
+    for ok in REQUIRED_PAYLOAD { assert is_valid_payload_path(ok) }
+    let long = "$SHARE_ROOT/"
+    for _ in 0u64..240 { long.push("a") }
+    for bad in ["", "share/bloodtools", "share/bloodtools/", "/share/bloodtools/a", "share/bloodtools/../a", "share/bloodtools/a/../../b", "share/bloodtools//a",
+        "share/bloodtools/./a", "share/bloodtools/a/", "share/other/a", "../share/bloodtools/a", "share/bloodtools/a\0b", "share/bloodtools/a\nb", "share/bloodtools/a\tb",
+        "share/bloodtools/a b", "share/bloodtools/a\\b", "share/bloodtools/c:b", "share/bloodtools/é", "bgit", long.clone()] {
+        assert !is_valid_payload_path(bad)
+    }
+}
+
+test "a payload has no duplicates, also not on a disk that ignores case" {
+    let s = PathSet.new()
+    assert s.add("a/b/c") && s.add("a/b/d") && s.add("bgit")
+    for bad in ["a/b/c", "a/b/C", "A/b/e", "a/b", "bgit/x", "BGIT"] { assert !s.add(bad) }
+    let names: Vec<str> = [n.clone() for n in REQUIRED_PAYLOAD]
+    assert payload_problem(names) == ""
+    names.push("share/bloodtools/bpython/stdlib/test/support.py")
+    assert payload_problem(names).contains("test suite")
+    assert payload_problem([]).starts_with("missing ")
+}

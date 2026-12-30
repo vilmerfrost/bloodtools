@@ -1,11 +1,11 @@
-# Blood 0.0.26 upgrade playbook
+# Blood upgrade playbook
 
-The bloodtools v0.6.0 upgrade covered 18 CLIs and two shared libraries in 20 repositories. The suite passed 395/395 torture checks and btest caught 50/50 mutations.
+First written for the bloodtools v0.6.0 upgrade to Blood 0.0.26: 18 CLIs and two shared libraries in 20 repositories. bloodtools v0.6.8 runs on Blood 0.0.28, and the [skill](../SKILL.md) has the steps for that version. `bloodtools upgrade-check --boat` tests all 24 repositories on Linux after such an upgrade.
 
 Use `bloodtools guide` in any directory for 20 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
-`bproxy 1.0.1` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.0.2` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
+`bproxy 1.1.0` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.1.0` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
 
-`bguard v3.2.5` passed `109/109` tests and `79/79` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.
+`bguard v3.3.0` passes `113/113` tests and `82/82` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.
 
 Group A blocks secrets through `bsafe.fence`, forced or deleting Git pushes, `gh pr merge --admin`, `gh auth`, `gh secret`, `gh ssh-key`, `gh gpg-key` and catastrophic filesystem operations. Explicit policy denials and deferrals still block calls.
 
@@ -13,7 +13,7 @@ Repeat `--policy-dir` to load trusted global rules before project rules. Pair `m
 
 ## Start with the installed compiler
 
-Run `blood --version` and the [skill's guide commands](../SKILL.md). Read `blood guide upgrading` and the toolchain's migration notes. In a pinned package, preview `blood rewrite --to 0.0.26` before using `--apply`. For an unpinned package, also supply `--from` with the previous version. Use `blood pkg lock` after manifest changes and `blood pkg fetch` to verify locked content. Review both files before committing.
+Run `blood --version` and the [skill's guide commands](../SKILL.md). Read `blood guide upgrading` and the toolchain's migration notes. In a pinned package, preview `blood rewrite --to VERSION` before using `--apply`. For an unpinned package, also supply `--from` with the previous version. Use `blood pkg lock` after manifest changes and `blood pkg fetch` to verify locked content. Review both files before committing.
 
 ## Declare each direct import (#8925)
 

@@ -1,0 +1,390 @@
+namespace bloodtools
+
+// `bloodtools upgrade-check --boat`: blood check, lint and test for every package of the fleet on Linux.
+// The checkouts lie side by side in one folder. Each sandbox takes the next package until none is left.
+
+/// A repository and the folders in it that hold a package. `cost` is a rough share of the work: heavy ones start first.
+priv struct FleetRepo { name: str, roots: [str; 2] = [".", ""], cost: u64 = 1 }
+
+priv const FLEET: [FleetRepo; 24] = [
+    FleetRepo { name: "bloodtools", roots: ["cli", "sitegen"], cost: 6 },
+    FleetRepo { name: "btest", cost: 20 }, FleetRepo { name: "bguard", cost: 4 }, FleetRepo { name: "bgit", roots: [".", "cli"], cost: 6 },
+    FleetRepo { name: "bcode", cost: 4 }, FleetRepo { name: "bsap", cost: 3 }, FleetRepo { name: "blint", cost: 3 }, FleetRepo { name: "bcloud", cost: 3 },
+    FleetRepo { name: "bssh", cost: 5 }, FleetRepo { name: "broute", cost: 3 }, FleetRepo { name: "bview", cost: 4 }, FleetRepo { name: "bbrain", cost: 4 },
+    FleetRepo { name: "bsynth", cost: 4 }, FleetRepo { name: "bcomp", cost: 4 }, FleetRepo { name: "bdiff-live", cost: 3 }, FleetRepo { name: "bmerge", cost: 3 },
+    FleetRepo { name: "bedit", cost: 2 }, FleetRepo { name: "bjq", cost: 3 }, FleetRepo { name: "bproxy", cost: 2 }, FleetRepo { name: "bsandbox", cost: 2 },
+    FleetRepo { name: "bpython", cost: 30 }, FleetRepo { name: "bsafe", cost: 1 }, FleetRepo { name: "bcow", cost: 1 }, FleetRepo { name: "btelemetry", cost: 1 },
+]
+
+/// The state of one checkout. `why` says why it cannot be tested.
+priv struct Checkout { name: str, dir: str, sha: str = "", url: str = "", pushed: bool = false, why: str = "" }
+
+priv fn git_line(dir: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    cmd.args = ["-C", dir.clone()]
+    for a in args { cmd.args.push(a.clone()) }
+    let r = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None }
+    if r.status is .Code { code: 0 } { .Some(r.stdout.trim().clone()) } else { .None }
+}
+
+/// The address that anyone can read: `https://github.com/OWNER/NAME.git`, or "".
+priv fn public_url(remote: str) -> str {
+    let path = if remote.starts_with("https://github.com/") { remote[19..].clone() } else if remote.starts_with("git@github.com:") { remote[15..].clone() } else { return "" }
+    for i in 0..path.len() { let c = path.byte(i); if !std.text.is_ascii_alnum(c) && c != '/' && c != '-' && c != '_' && c != '.' { return "" } }
+    "https://github.com/$path"
+}
+
+/// Only a commit can be tested and tested again, so a checkout with changes is refused.
+priv fn read_checkout(name: str, dir: str) -> Checkout needs { std.sys.Process, std.sys.Fs } {
+    let c = Checkout { name: name.clone(), dir: dir.clone() }
+    if is_missing("$dir/.git") { c.why = "no checkout of $name here"; return c }
+    c.sha = git_line(dir, ["rev-parse", "HEAD"]) ?? ""
+    if c.sha.len() != 40 { c.why = "no commit"; return c }
+    match git_line(dir, ["status", "--porcelain"]) {
+        .Some(text) => if !text.is_empty() { c.why = "the checkout has uncommitted changes" },
+        .None => c.why = "git status failed",
+    }
+    c.url = public_url(git_line(dir, ["remote", "get-url", "origin"]) ?? "")
+    c.pushed = !c.url.is_empty() && !(git_line(dir, ["branch", "-r", "--contains", c.sha.clone()]) ?? "").is_empty()
+    c
+}
+
+/// One package to test, and where its result goes.
+priv struct FleetRoot { name: str, root: str, sha: str, url: str, dir: str, why: str, cost: u64 }
+
+@derive(std.Json)
+priv struct StepResult { name: str, exit: u64, seconds: u64 }
+
+/// Everything that repeats a failure on another day.
+@derive(std.Json)
+priv struct Replay { repo: str, commit: str, snapshot: str, command: str, exit: u64, seed: str, shard: str, symptom: str }
+
+@derive(std.Json)
+priv struct RootResult {
+    repo: str, root: str, commit: str,
+    /// "fetch" of a public commit, or "upload".
+    transport: str,
+    /// "pass", "fail", "blocked", or "planned" for a dry run.
+    status: str,
+    steps: Vec<StepResult>,
+    @std.Json(omit_empty) detail: str,
+    replay: Option<Replay>,
+}
+
+@derive(std.Json)
+priv struct CheckReport {
+    ok: bool, dry_run: bool, snapshot: str, jobs: u64, repos: u64, packages: u64, passed: u64, failed: u64, blocked: u64, seconds: u64,
+    /// Whether Boat confirmed that no sandbox of this run is left, and the ID of each deletion.
+    sandboxes_deleted: bool, deletions: Vec<str>,
+    @std.Json(omit_empty) error: str,
+    /// The archives of `ship`, as they arrived on this computer.
+    @std.Json(omit_empty) artifacts: Vec<Artifact>,
+    results: Vec<RootResult>,
+}
+
+@derive(std.Json)
+priv struct Artifact { path: str, sha256: str, bytes: u64 }
+
+priv fn new_report(o: FleetOptions, jobs: u64, repos: u64) -> CheckReport {
+    CheckReport { ok: false, dry_run: o.dry_run, snapshot: o.snapshot.clone(), jobs, repos, packages: 0, passed: 0, failed: 0, blocked: 0,
+        seconds: 0, sandboxes_deleted: true, deletions: [], error: "", artifacts: [], results: [] }
+}
+
+// Arguments: marker, repository, commit, address or "", folder of the package, step names.
+// The marker is random, so no test can print a result line.
+priv const GUEST_SOURCE: str = r#"
+mark=$1; repo=$2; sha=$3; url=$4; root=$5; shift 5
+say() { printf '\n%s %s\n' "$mark" "$1"; }
+work=$HOME/fleet/$repo
+if [ ! -d "$work" ]; then
+    rm -rf "$work.new"; mkdir -p "$work.new"; cd "$work.new" && git init -q . || { say "broken no work folder"; exit 0; }
+    if [ -n "$url" ]; then
+        for try in 1 2 3; do git fetch -q --depth 1 "$url" "$sha" 2>/dev/null && break; sleep $try; done
+        git checkout -q FETCH_HEAD 2>/dev/null && [ "$(git rev-parse HEAD)" = "$sha" ] || { say "broken commit $sha did not arrive"; exit 0; }
+    else
+        tar xzf "$HOME/up/$repo.tgz" && git add -A && git -c user.name=fleet -c user.email=fleet@localhost commit -qm source || { say "broken the source did not unpack"; exit 0; }
+    fi
+    cd "$HOME" && mv "$work.new" "$work"
+fi
+cd "$work/$root" || { say "broken no folder $root"; exit 0; }
+log=$HOME/log.$$
+step() {
+    name=$1; shift; from=$(date +%s)
+    "$@" >"$log" 2>&1 </dev/null; rc=$?
+    [ "$name" != lint ] || [ "$rc" != 0 ] || grep -q '0 lint findings' "$log" || rc=1
+    say "step $name $rc $(($(date +%s) - from))"
+    [ "$rc" = 0 ] || { say "tail $(tail -c 6000 "$log" | base64 -w0)"; say end; exit 0; }
+}
+"#
+priv const GUEST_CHECKS: str = r#"
+step check blood check
+step lint blood lint
+step test env BLOOD_NO_VERDICT_CACHE=1 blood test
+"#
+
+/// What a guest script reported: its steps, the end of the log of a failed one, and why there is no verdict.
+priv struct GuestReport { steps: Vec<StepResult> = [], tail: str = "", why: str = "" }
+
+priv fn read_steps(mark: str, a: GuestAnswer) -> GuestReport {
+    let r = GuestReport { why: a.why.clone() }
+    if !r.why.is_empty() { return r }
+    let ended = false
+    for line in a.stdout.lines() {
+        if !line.starts_with("$mark ") { continue }
+        let words = line[mark.len() + 1..].trim().split(" ")
+        match words[0] {
+            "step" if words.len() == 4 => r.steps.push(StepResult { name: words[1].clone(), exit: std.num.parse_u64(words[2]) ?? 255, seconds: std.num.parse_u64(words[3]) ?? 0 }),
+            "tail" if words.len() == 2 => {
+                let bytes = std.enc.base64_decode_vec(std.bytes.of_str(words[1]), .Standard) ?? []
+                r.tail = std.text.from_utf8_lossy(bytes.view_of())
+            },
+            "broken" => r.why = line[mark.len() + 8..].clone(),
+            "end" => ended = true,
+            _ => (),
+        }
+    }
+    if r.why.is_empty() && (!ended || a.code != 0) { r.why = "the script in the sandbox did not finish (exit ${a.code}) ${clipped(a.stderr, 200)}" }
+    r
+}
+
+/// The line that says what went wrong, for people.
+priv fn symptom_of(tail: str) -> str {
+    let last = ""
+    for word in ["fail cases=", "rejected ", "error:", "assert failed", "FAIL", "finding"] {
+        for line in tail.lines() { if line.contains(word) { return clipped(line, 300) } }
+    }
+    for line in tail.lines() { if !line.trim().is_empty() { last = line.clone() } }
+    clipped(last, 300)
+}
+
+/// The number behind the word `name` in a log, such as `seed=42` or `seed: 0x2a`.
+priv fn log_number(tail: str, name: str) -> str {
+    let at = std.text.ascii_lower_str(tail).find(name) ?? return ""
+    let i = at + name.len()
+    while i < tail.len() && (tail.byte(i) == '=' || tail.byte(i) == ':' || tail.byte(i) == ' ') { i += 1 }
+    let start = i
+    while i < tail.len() && (std.text.is_ascii_alnum(tail.byte(i)) || tail.byte(i) == '/') { i += 1 }
+    if i > start && std.text.is_ascii_digit(tail.byte(start)) { tail[start..i].clone() } else { "" }
+}
+
+priv fn step_command(name: str) -> str {
+    match name { "check" => "blood check", "lint" => "blood lint", "test" => "BLOOD_NO_VERDICT_CACHE=1 blood test", "build" => "blood build --release",
+        "shims" => "./shims_e2e.sh", "sync" => "./sync_e2e.sh", _ => "(step $name of bloodtools ship --boat)" }
+}
+
+/// The commands for a new sandbox that show the same failure.
+priv fn replay_of(r: FleetRoot, snapshot: str, step: StepResult, tail: str) -> Replay {
+    let source = if r.url.is_empty() { "git archive ${r.sha} | (upload and unpack)" } else { "git init -q ${r.name} && cd ${r.name} && git fetch -q --depth 1 ${r.url} ${r.sha} && git checkout -q FETCH_HEAD" }
+    let enter = if r.root == "." { "" } else { " && cd ${r.root}" }
+    Replay { repo: r.name.clone(), commit: r.sha.clone(), snapshot: snapshot.clone(), command: "$source$enter && ${step_command(step.name)}", exit: step.exit,
+        seed: log_number(tail, "seed"), shard: log_number(tail, "shard"), symptom: symptom_of(tail) }
+}
+
+/// `script` runs in the folder of each package and reports `steps` steps.
+priv struct FleetPlan { boat: str, snapshot: str, mark: str, tmp: str, quiet: bool, script: str, steps: u64 }
+
+priv fn blocked(r: FleetRoot, why: str) -> RootResult {
+    RootResult { repo: r.name.clone(), root: r.root.clone(), commit: r.sha.clone(), transport: transport_of(r.url), status: "blocked", steps: [], detail: why.clone(), replay: .None }
+}
+
+priv fn transport_of(url: str) -> str { if url.is_empty() { "upload" } else { "fetch" } }
+
+/// Packs a commit that is not public yet, and copies it into the sandbox once.
+priv fn send_source(plan: FleetPlan, guest: Guest, r: FleetRoot) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let have = boat_exec(guest, ["bash", "-c", "test -f \"$$HOME/up/$$1.tgz\"", "have", r.name.clone()])
+    if have.why.is_empty() && have.code == 0 { return "" }
+    let file = "${plan.tmp}/${r.name}-${guest.id}.tgz"
+    if git_line(r.dir, ["archive", "--format=tar.gz", "-o", file.clone(), r.sha.clone()]).is_none() { return "git archive failed" }
+    boat_put(guest, file, "up/${r.name}.tgz")
+}
+
+priv fn test_root(plan: FleetPlan, box: str, r: FleetRoot) -> RootResult needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !r.why.is_empty() { return blocked(r, r.why) }
+    let guest = Guest { boat: plan.boat.clone(), id: box.clone() }
+    if r.url.is_empty() {
+        let bad = send_source(plan, guest, r)
+        if !bad.is_empty() { return blocked(r, bad) }
+    }
+    let answer = boat_exec(guest, ["bash", "-lc", "$GUEST_SOURCE${plan.script}\nsay end\n", "fleet", plan.mark.clone(), r.name.clone(), r.sha.clone(), r.url.clone(), r.root.clone()])
+    let got = read_steps(plan.mark, answer)
+    if !got.why.is_empty() { return blocked(r, got.why) }
+    let out = blocked(r, "")
+    out.steps = got.steps.clone()
+    if got.steps.is_empty() { out.detail = "the sandbox ran no step"; return out }
+    let last = got.steps[got.steps.len() - 1].clone()
+    if last.exit != 0 {
+        out.status = "fail"
+        out.detail = clipped(got.tail, 6000)
+        out.replay = .Some(replay_of(r, plan.snapshot, last, got.tail))
+    } else if got.steps.len() == plan.steps { out.status = "pass" } else { out.detail = "the sandbox ran ${got.steps.len()} of ${plan.steps} steps" }
+    out
+}
+
+priv fn result_line(r: RootResult) -> str {
+    let steps = ["${s.name} ${if s.exit == 0 { "ok" } else { "exit ${s.exit}" }} ${s.seconds}s" for s in r.steps]
+    let place = if r.root == "." { r.repo.clone() } else { "${r.repo}/${r.root}" }
+    let short = if r.commit.len() > 9 { r.commit[..9].clone() } else { r.commit.clone() }
+    let why = if r.replay is .Some(p) { p.symptom.clone() } else { r.detail.clone() }
+    "${pad_right(std.text.ascii_upper_str(r.status), 8)}${pad_right(place, 20)}${pad_right(short, 10)}${pad_right(r.transport, 7)}${std.text.join(steps, ", ")}${if why.is_empty() { "" } else { " $why" }}"
+}
+
+/// Each sandbox takes the next package from the list, so a slow one does not hold up the rest.
+priv fn run_lanes(plan: FleetPlan, boxes: Vec<str>, roots: Vec<FleetRoot>) -> Vec<RootResult> needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks } {
+    let out: Vec<RootResult> = []
+    let next = std.sync.Atomic.new(0u64)
+    scope {
+        let lanes: Vec<std.tasks.Task<Vec<RootResult>, std.tasks.NoError>> = []
+        for k in 0..boxes.len() {
+            let lane = fork {
+                let done: Vec<RootResult> = []
+                loop {
+                    let i = next.fetch_add(1, .Relaxed)
+                    if i >= roots.len() { break }
+                    let r = test_root(plan, boxes[k], roots[i])
+                    if !plan.quiet { std.sys.Stdio.eprintln(result_line(r)) }
+                    done.push(r)
+                }
+                done
+            }
+            lanes.push(move lane)
+        }
+        std.Vec.drain_with(move lanes) { move lane => out.append_move(std.tasks.Task.join_ok(move lane)) }
+    }
+    out
+}
+
+priv struct FleetOptions { repos_dir: str = "..", snapshot: str = "blood-linux-028", jobs: u64 = 4, only: Vec<str> = [], json: bool = false, dry_run: bool = false, out: str = "" }
+
+/// The options of `upgrade-check` and `ship`. `--boat` has to be there: these commands start machines that cost money.
+priv fn fleet_options(args: Vec<str>) -> FleetOptions fails { CliError } {
+    let cmd = args[0]
+    let ship = cmd == "ship"
+    let valued: Vec<str> = if ship { ["--repos-dir", "--snapshot", "--out"] } else { ["--repos-dir", "--snapshot", "--jobs", "--only"] }
+    let flags = command_flags(args, cmd, valued, ["--boat", "--json", "--dry-run"])?
+    if !flags.contains("--boat") { fail CliError.InvalidArgs { detail: "needs --boat: it runs in Boat Linux sandboxes" } }
+    let o = FleetOptions { json: flags.contains("--json"), dry_run: flags.contains("--dry-run") }
+    if flags.lookup("--repos-dir") is .Some(dir) { o.repos_dir = dir.clone() }
+    if flags.lookup("--out") is .Some(dir) { o.out = dir.clone() }
+    if flags.lookup("--snapshot") is .Some(name) {
+        for i in 0..name.len() { let c = name.byte(i); if !std.text.is_ascii_alnum(c) && c != '-' && c != '_' && c != '.' { fail CliError.InvalidArgs { detail: "--snapshot takes the name or ID of a snapshot" } } }
+        o.snapshot = name.clone()
+    }
+    if flags.lookup("--jobs") is .Some(n) {
+        o.jobs = std.num.parse_u64(n) ?? 0
+        if o.jobs == 0 || o.jobs > 16 { fail CliError.InvalidArgs { detail: "--jobs takes 1 to 16 sandboxes" } }
+    }
+    if flags.lookup("--only") is .Some(csv) {
+        for name in csv.split(",") {
+            if !(for r in FLEET { if r.name == name { break true } } else { false }) { fail CliError.InvalidArgs { detail: "no repository '$name' in the fleet" } }
+            if !o.only.contains(name) { o.only.push(name.clone()) }
+        }
+    }
+    if ship && o.out.is_empty() { fail CliError.InvalidArgs { detail: "needs --out DIR for the archives" } }
+    o
+}
+
+priv fn fleet_roots(o: FleetOptions) -> Vec<FleetRoot> needs { std.sys.Process, std.sys.Fs } {
+    let out: Vec<FleetRoot> = []
+    for r in FLEET {
+        if !o.only.is_empty() && !o.only.contains(r.name) { continue }
+        let c = read_checkout(r.name, std.path.join(o.repos_dir, r.name))
+        for root in r.roots {
+            if root.is_empty() { continue }
+            let why = c.why.clone()
+            if why.is_empty() && is_missing("${c.dir}/$root/package.blood") { why = "no package in $root" }
+            out.push(FleetRoot { name: r.name.clone(), root: root.clone(), sha: c.sha.clone(), url: if c.pushed { c.url.clone() } else { "" }, dir: c.dir.clone(), why, cost: r.cost })
+        }
+    }
+    out.sort_by(|a, b| if a.cost > b.cost { .Less } else if a.cost < b.cost { .Greater } else { .Equal })
+    out
+}
+
+priv fn seconds_since(start: u64) -> u64 needs { std.sys.Clock } { std.sys.Clock.now().saturating_sub(start) / 1_000_000_000 }
+
+/// Exit status of a report: 0 for a pass, 1 for a failure, 3 without a verdict or with a sandbox left behind.
+priv fn fleet_exit(r: CheckReport) -> u8 { if r.failed > 0 { 1 } else if r.blocked > 0 || !r.error.is_empty() || !r.sandboxes_deleted { 3 } else { 0 } }
+
+priv fn finish_report(mut r: CheckReport) {
+    for x in r.results { match x.status { "pass" => r.passed += 1, "fail" => r.failed += 1, "blocked" => r.blocked += 1, _ => () } }
+    r.packages = r.results.len()
+    r.ok = fleet_exit(r) == 0
+}
+
+priv fn fleet_text(r: CheckReport) -> str {
+    let out = ""
+    if r.dry_run { for x in r.results { out.push("${result_line(x)}\n") } }
+    for x in r.results {
+        if x.replay is .Some(p) {
+            out.push("\nREPLAY ${p.repo} (${x.root})\n  commit    ${p.commit}\n  snapshot  ${p.snapshot}\n  command   ${p.command}\n  exit      ${p.exit}\n")
+            if !p.seed.is_empty() { out.push("  seed      ${p.seed}\n") }
+            if !p.shard.is_empty() { out.push("  shard     ${p.shard}\n") }
+            out.push("  symptom   ${p.symptom}\n")
+        }
+    }
+    if !r.error.is_empty() { out.push("${r.error}\n") }
+    if r.dry_run { out.push("Dry run: ${r.packages} packages of ${r.repos} repositories on ${r.jobs} sandboxes from ${r.snapshot}. ${r.blocked} blocked. Nothing was started.\n"); return out }
+    out.push("${r.passed} passed, ${r.failed} failed, ${r.blocked} without a verdict in ${r.seconds}s on ${r.jobs} sandboxes from ${r.snapshot}\n")
+    out.push(if r.sandboxes_deleted { "Boat confirmed the deletion of every sandbox${if r.deletions.is_empty() { "" } else { ": ${std.text.join(r.deletions, ", ")}" }}\n" }
+        else { "WARNING: Boat still lists a sandbox of this run. It ends by itself after two hours. Look at: boat list --all\n" })
+    out
+}
+
+/// `upgrade-check` and `ship`.
+priv fn run_fleet_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    let cmd = args[0]
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") { write_stdout(command_help(cmd)); return 0 }
+    let o = fleet_options(args) catch { e => { std.sys.Stdio.eprintln("bloodtools $cmd: ${e.describe()}\nSee bloodtools $cmd --help"); return 2 } }
+    let ship = cmd == "ship"
+    let start = std.sys.Clock.now()
+    let names = Set.new<str>()
+    let ready: Vec<FleetRoot> = []
+    let results: Vec<RootResult> = []
+    for r in fleet_roots(o) {
+        // A release holds the 21 commands. The libraries are in them.
+        if ship && (r.root == "sitegen" || r.name == "bgit" && r.root == "cli" || r.name == "bsafe" || r.name == "bcow" || r.name == "btelemetry") { continue }
+        let _ = names.insert(r.name.clone())
+        if !r.why.is_empty() { results.push(blocked(r, r.why)) } else { ready.push(r.clone()) }
+    }
+    // A release needs one machine to build and one that has never seen the sources.
+    let jobs = if ship { 2 } else { std.num.min(o.jobs, ready.len()) }
+    let report = new_report(o, jobs, names.len())
+    report.results = move results
+    if o.dry_run {
+        for r in ready { let x = blocked(r, ""); x.status = "planned"; report.results.push(x) }
+    } else if ship && !report.results.is_empty() {
+        report.error = "a release needs a clean checkout of every command. Nothing was started"
+    } else if jobs > 0 {
+        let done = try use_fleet(o, ready, jobs, mut report)
+        if done is .Err(e) { report.error = "cannot use a temporary folder: ${e.kind.message()}" }
+    }
+    report.seconds = seconds_since(start)
+    finish_report(mut report)
+    write_stdout(if o.json { "${std.json.encode(report)}\n" } else { fleet_text(report) })
+    fleet_exit(report)
+}
+
+/// Starts the sandboxes, uses them and always deletes them.
+priv fn use_fleet(o: FleetOptions, roots: Vec<FleetRoot>, jobs: u64, mut report: CheckReport)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { std.sys.IoError }
+{
+    let .Some(boat) = find_boat() else {
+        report.error = "no boat CLI on PATH. Set BLOODTOOLS_BOAT_BIN to its path"
+        return
+    }
+    let tmp = std.r#test.TempDir.with_prefix("bloodtools-fleet-")?
+    defer { let _ = try std.r#test.TempDir.close(move tmp) }
+    let run = run_id()
+    let plan = FleetPlan { boat: boat.clone(), snapshot: o.snapshot.clone(), mark: "BT${run_id()}", tmp: tmp.path().clone(), quiet: o.json, script: GUEST_CHECKS, steps: 3 }
+    match start_fleet(boat, run, o.snapshot, jobs) {
+        .Err(why) => report.error = why,
+        .Ok(started) => {
+            let fleet = move started
+            // Whatever happens in between, this deletes the sandboxes and waits for Boat to confirm it.
+            defer { let c = BoatFleet.stop(move fleet); report.sandboxes_deleted = c.gone; report.deletions = c.deletions }
+            for id in fleet.boxes { if fleet.error.is_empty() { fleet.error = boat_settle(Guest { boat: boat.clone(), id: id.clone() }) } }
+            if !fleet.error.is_empty() { report.error = fleet.error.clone() }
+            else if o.out.is_empty() { report.results.append_move(run_lanes(plan, fleet.boxes, roots)) }
+            else { report.error = ship_release(plan, fleet.boxes[0], fleet.boxes[1], roots, o.out, mut report) }
+        },
+    }
+}

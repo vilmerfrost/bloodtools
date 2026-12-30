@@ -16,8 +16,8 @@ priv struct FallbackCount { reason: str, calls: u64 }
 @derive(std.Json)
 priv struct ShimRate { name: str, blood_tool: str, blood_calls: u64, fallback_calls: u64, hit_rate_pct: f64, top_fallbacks: Vec<FallbackCount> }
 
-/// A Blood call of a kind that a shim makes.
-priv struct BloodCall { cmd: str, exit: u8, ts: i64, us: u64, project: str, previous: u64, rejected: bool = false }
+/// A Blood call of a kind that a shim makes. `source` is the project and who made the call.
+priv struct BloodCall { cmd: str, exit: u8, ts: i64, us: u64, source: str, previous: u64, rejected: bool = false }
 
 priv struct ShimTally {
     calls: Vec<BloodCall> = [],
@@ -43,8 +43,9 @@ priv fn top_three(reasons: Vec<FallbackCount>) -> Vec<FallbackCount> {
     sorted.slice(0, std.num.min(3, sorted.len()))
 }
 
-// bcode and btest have two front ends each. The new routes emit one attributed result.
+// bcode has two front ends, and python3 reaches btest or bpython. The shim labels its own answers.
 priv fn belongs_to(name: str, e: btelemetry.TelemetryEvent) -> bool {
+    if name == "python3" && e.tool == "bpython" { return e.cmd == "python3" }
     if e.tool != blood_tool(name) { return false }
     if e.tool == "bcode" { return (name == "grep") == (e.cmd == "grep") }
     if e.tool == "btest" { return (name == "python3") == (e.cmd == "python3") }
@@ -52,6 +53,7 @@ priv fn belongs_to(name: str, e: btelemetry.TelemetryEvent) -> bool {
 }
 
 /// Whether a shim runs this command of a Blood tool and may then reject the answer.
+/// The grep and rg shims read files themselves and only log what they answered.
 priv fn is_shim_probe(tool: str, e: btelemetry.TelemetryEvent) -> bool {
     if tool == "git" {
         return match e.cmd {
@@ -75,7 +77,10 @@ priv fn may_retry(name: str, code: u8) -> bool {
     }
 }
 
-// Use one-based links per route and project. A burst of unrelated fallbacks in the
+/// Two agents in one checkout must not take back each other's calls.
+priv fn event_source(e: btelemetry.TelemetryEvent) -> str { "${e.project} ${e.model} ${e.account} ${e.provider}" }
+
+// Use one-based links per route and source. A burst of unrelated fallbacks in the
 // same second must not scan every earlier probe. Legacy rows still use log order.
 priv fn remember_probe(mut tally: ShimTally, e: btelemetry.TelemetryEvent) {
     let reason = match e.cmd {
@@ -85,16 +90,18 @@ priv fn remember_probe(mut tally: ShimTally, e: btelemetry.TelemetryEvent) {
         "search" | "pytest" => "other",
         _ => e.cmd.clone(),
     }
-    let key = "$reason:${e.project}"
+    let source = event_source(e)
+    let key = "$reason:$source"
     let previous = tally.latest.get(key) ?? 0
-    tally.calls.push(BloodCall { cmd: e.cmd.clone(), exit: e.exit, ts: e.ts, us: e.us, project: e.project.clone(), previous })
+    tally.calls.push(BloodCall { cmd: e.cmd.clone(), exit: e.exit, ts: e.ts, us: e.us, source, previous })
     tally.latest.insert(move key, tally.calls.len())
 }
 
 priv fn reject_probe(mut tally: ShimTally, e: btelemetry.TelemetryEvent, reason: str) {
     let since = e.ts.saturating_sub((e.us / 1_000_000).to_i64()).saturating_sub(1)
     let legacy = reason == "legacy"
-    let key = "$reason:${e.project}"
+    let source = event_source(e)
+    let key = "$reason:$source"
     let head = if legacy { tally.calls.len() } else { tally.latest.get(key) ?? return }
     let cursor = head
     while cursor > 0 {
@@ -102,7 +109,7 @@ priv fn reject_probe(mut tally: ShimTally, e: btelemetry.TelemetryEvent, reason:
         let call = tally.calls[i]
         if call.ts < since { return }
         cursor = if legacy { i } else { call.previous }
-        if call.rejected || call.ts > e.ts || call.us > e.us || call.project != e.project { continue }
+        if call.rejected || call.ts > e.ts || call.us > e.us || call.source != source { continue }
         // Old shims never retried ignored adds or successful rev-parse calls.
         if legacy && (call.cmd == "add" && call.exit == 3 || call.cmd == "rev-parse" && call.exit == 0) { continue }
         tally.calls[i].rejected = true
@@ -165,8 +172,8 @@ priv fn shim_rates_text(rates: Vec<ShimRate>) -> str {
     move text
 }
 
-// Match btelemetry 0.1.0's label, project, group order and nearest-rank rules.
-// Its public reader cannot accept an event or expose the decoded rows to a caller.
+// Match btelemetry's label and project rules. Its reader knows nothing of our fallback reasons
+// per front end and does not expose the decoded rows.
 priv fn stats_name(value: str, project: bool) -> bool {
     if value.len() > (if project { 64u64 } else { 32u64 }) { return false }
     if value.len() >= 20 && (value.contains("ghp_") || value.contains("github_pat_") || value.starts_with("sk-") ||
@@ -180,12 +187,14 @@ priv fn stats_name(value: str, project: bool) -> bool {
     true
 }
 
+/// The longest line that btelemetry writes, with its line break.
+priv const LOG_LINE: u64 = 512
+
 priv fn stats_event(row: [u8]) -> Option<btelemetry.TelemetryEvent> {
-    if row.is_empty() || row.len() >= 256 { return .None }
+    if row.is_empty() || row.len() >= LOG_LINE { return .None }
     let text = std.text.from_utf8_slice(row) ?? return .None
     let e = std.json.decode<btelemetry.TelemetryEvent>(text) ?? return .None
     if e.tool.is_empty() || !stats_name(e.tool, false) || !stats_name(e.project, true) { return .None }
-    if e.tool == "bpython" && (e.cmd == "-m" || e.cmd == "-c") { e.cmd = e.cmd[1..].clone() }
     if e.tool == "bshim" {
         for name in SHIM_TOOLS {
             let base = fallback_label(name)
@@ -198,70 +207,41 @@ priv fn stats_event(row: [u8]) -> Option<btelemetry.TelemetryEvent> {
     .Some(move e)
 }
 
-priv struct StatSamples { row: btelemetry.ToolStats, times: Vec<u64> = [], rss: Vec<u64> = [] }
-priv struct StatGroups { index: Map<str, u64>, samples: Vec<StatSamples> = [] }
-
-priv fn record_sample(mut groups: StatGroups, name: str, e: btelemetry.TelemetryEvent) {
-    let i = groups.index.get(name) ?? groups.samples.len()
-    if i == groups.samples.len() {
-        groups.index.insert(name.clone(), i)
-        groups.samples.push(StatSamples { row: btelemetry.ToolStats { name: name.clone() } })
+priv fn stats_query(opts: StatsOptions) -> btelemetry.StatsQuery {
+    btelemetry.StatsQuery {
+        days: opts.days, since_ts: opts.since, until_ts: opts.until, tool: opts.tool.clone(), project: opts.project.clone(),
+        model: opts.model.clone(), account: opts.account.clone(), provider: opts.provider.clone(),
+        errors_only: opts.errors_only, exclude_tmp: opts.exclude_tmp, top_n: opts.top,
     }
-    groups.samples[i].times.push(e.us)
-    groups.samples[i].rss.push(e.rss_kb)
-    groups.samples[i].row.calls += 1
-    if e.exit != 0 { groups.samples[i].row.errors += 1 }
-    groups.samples[i].row.total_us = groups.samples[i].row.total_us.saturating_add(e.us)
-    groups.samples[i].row.total_out_bytes = groups.samples[i].row.total_out_bytes.saturating_add(e.out_bytes)
-    groups.samples[i].row.total_est_tokens = groups.samples[i].row.total_est_tokens.saturating_add(e.est_tokens)
 }
 
-priv fn finish_groups(move groups: StatGroups) -> Vec<btelemetry.ToolStats> {
-    let rows = Vec.with_capacity<btelemetry.ToolStats>(groups.samples.len())
-    for sample in move groups.samples {
-        sample.times.sort()
-        sample.rss.sort()
-        let n = sample.row.calls
-        sample.row.p50_us = sample.times[(n - 1) / 2]
-        sample.row.p95_us = sample.times[n - 1 - n / 20]
-        sample.row.p50_rss_kb = sample.rss[(n - 1) / 2]
-        sample.row.max_rss_kb = sample.rss[n - 1]
-        rows.push(move sample.row)
-    }
-    move rows
-}
-
-priv fn stats_with_reasons(opts: StatsOptions, now: i64) -> (btelemetry.StatsSummary, Vec<ShimRate>) needs { std.sys.Fs } {
-    let total = btelemetry.StatsSummary {}
-    if opts.path.is_empty() { return (move total, []) }
+/// The hit rate per shim under the same filters. A filter that hides one side of the ratio leaves no rates.
+priv fn read_shim_rates(opts: StatsOptions, now: i64) -> Vec<ShimRate> needs { std.sys.Fs } {
+    if opts.errors_only || !opts.tool.is_empty() && opts.tool != "bshim" { return [] }
     let seconds = opts.days.saturating_mul(86400)
     let since = if opts.days == 0 || seconds > std.i64.MAX.to_u64() { std.i64.MIN } else { now.saturating_sub(seconds.to_i64()) }
-    let tools = StatGroups { index: Map.new() }
-    let projects = StatGroups { index: Map.new() }
+    if opts.since is .Some(from) { since = std.num.max(since, from) }
+    let until = opts.until ?? now
     let tallies: Vec<ShimTally> = [ShimTally {} for _ in SHIM_TOOLS]
-    // Read each bounded file once. Keep probe attribution across the rotation boundary.
+    // Keep probe attribution across the rotation boundary.
     for path in ["${opts.path}.1", opts.path.clone()] {
         let data = std.sys.Fs.read_regular_bounded_nofollow(path, 10_551_296) ?? continue
-        total.log_bytes += data.len()
         let pos = 0u64
         while pos < data.len() {
             let end = std.bytes.find_byte(data, pos, data.len(), '\n')
             let parsed = stats_event(data.view_range(pos, end))
             pos = end + 1
-            let .Some(e) = parsed else { total.malformed_lines += 1; continue }
-            if e.ts < since || e.ts > now || !opts.project.is_empty() && e.project != opts.project { continue }
-            if opts.tool.is_empty() || opts.tool == "bshim" { tally_event(e, mut tallies) }
-            if !opts.tool.is_empty() && opts.tool != e.tool { continue }
-            total.total_calls += 1
-            if e.exit != 0 { total.total_errors += 1 }
-            total.total_us = total.total_us.saturating_add(e.us)
-            total.total_out_bytes = total.total_out_bytes.saturating_add(e.out_bytes)
-            total.total_est_tokens = total.total_est_tokens.saturating_add(e.est_tokens)
-            record_sample(mut tools, e.tool, e)
-            record_sample(mut projects, e.project, e)
+            let .Some(e) = parsed else { continue }
+            if e.ts < since || e.ts > until || !opts.project.is_empty() && e.project != opts.project || opts.exclude_tmp && btelemetry.is_tmp_project(e.project) { continue }
+            if !opts.model.is_empty() && e.model != opts.model || !opts.account.is_empty() && e.account != opts.account ||
+                !opts.provider.is_empty() && e.provider != opts.provider { continue }
+            tally_event(e, mut tallies)
         }
     }
-    total.by_tool = finish_groups(move tools)
-    total.by_project = finish_groups(move projects)
-    (move total, finish_rates(tallies))
+    finish_rates(tallies)
+}
+
+priv fn stats_with_reasons(opts: StatsOptions, now: i64) -> (btelemetry.StatsSummary, Vec<ShimRate>) needs { std.sys.Fs } {
+    if opts.path.is_empty() { return (btelemetry.StatsSummary {}, []) }
+    (btelemetry.query_stats(opts.path, stats_query(opts), now), read_shim_rates(opts, now))
 }

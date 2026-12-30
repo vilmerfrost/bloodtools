@@ -45,19 +45,20 @@ priv fn check_download(path: str, expected: str, pin: str) needs { std.sys.Fs } 
     if !pin.is_empty() && actual != pin { fail CliError.HashMismatch { tool: path.clone(), expected: pin.clone(), actual } }
 }
 
-priv fn stage_bundle(path: str, out: str) needs { std.sys.Fs, std.sys.Process }
+priv fn stage_bundle(path: str, out: str, share: str) needs { std.sys.Fs, std.sys.Process }
     fails { CliError, std.sys.IoError } {
     // Verify the exact roster and bytes ourselves before executing the new hub.
-    let rows = verify_bundle(path)?
+    let manifest = need_manifest(path)?
     let tools = suite_tools()
-    if rows.len() != tools.len() { fail CliError.BundleInvalid { detail: "wrong bundle tool count" } }
+    if manifest.entries.len() != tools.len() { fail CliError.BundleInvalid { detail: "wrong bundle tool count" } }
     for tool in tools {
-        let valid = false
-        for row in rows {
-            if row.name == tool.name && row.ok && row.size > 0 { valid = true }
-        }
-        if !valid { fail CliError.BundleInvalid { detail: "missing or corrupt ${tool.name}" } }
+        if find_bundle_entry(manifest, tool.name) is .Some(e) && e.size > 0 { continue }
+        fail CliError.BundleInvalid { detail: "missing ${tool.name}" }
     }
+    let problem = payload_problem([e.name.clone() for e in manifest.payload])
+    if !problem.is_empty() { fail CliError.BundleInvalid { detail: "incomplete bundle: $problem" } }
+    for row in verify_bundle(path)? { if !row.ok { fail CliError.BundleInvalid { detail: "corrupt ${row.name}" } } }
+    extract_payload(path, manifest, share)?
     let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
     defer std.sys.Fs.close_quiet(move fd)
     std.sys.set_file_mode(fd, 0o755u32)?
@@ -66,36 +67,46 @@ priv fn stage_bundle(path: str, out: str) needs { std.sys.Fs, std.sys.Process }
     for tool in tools { std.sys.Fs.symlink("bloodtools", std.path.join(out, tool.name))? }
 }
 
+/// Creates `<dir>/.bloodtools-update`. Exclusive creation doubles as a lock: never reuse another
+/// updater's files. A stage inside `dir` can move there without a copy.
+priv fn open_stage(dir: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(dir)?
+    let stage = std.path.join(dir, ".bloodtools-update")
+    std.sys.Fs.create_dir_mode(stage, 0o700u32)?
+    stage
+}
+
 // Exchange keeps the previous inode (including a symlink itself) in staging.
 // Reverse every completed operation if publication fails partway through.
-priv fn swap_release(dir: str, out: str, names: Vec<str>) needs { std.sys.Fs } fails { CliError, std.sys.IoError } {
+priv fn swap_all(swaps: Vec<Swap>) needs { std.sys.Fs } fails { CliError, std.sys.IoError } {
     let existing: Vec<bool> = []
-    for name in names {
-        let dest = std.path.join(dir, name)
-        let present = std.sys.Fs.exists(dest)?
-        if present {
-            let kind = std.sys.Fs.stat(dest)?.kind
-            if kind != .File && kind != .Symlink { fail CliError.IoFailed { detail: "unsafe destination: $dest" } }
+    for s in swaps {
+        let old = try std.sys.Fs.lstat(s.to)
+        if old is .Ok(st) {
+            // A link stands for a file or a folder. Otherwise both sides must be the same kind of thing.
+            if st.kind != .Symlink && (st.kind != .File && st.kind != .Dir || (st.kind == .Dir) != (std.sys.Fs.lstat(s.from)?.kind == .Dir)) {
+                fail CliError.IoFailed { detail: "unsafe destination: ${s.to}" }
+            }
         }
-        existing.push(present)
+        existing.push(old is .Ok(_))
     }
     let done = 0u64
     try {
-        for name in names {
-            let dest = std.path.join(dir, name)
-            let src = std.path.join(out, name)
-            if existing[done] { std.sys.Fs.exchange(src, dest)? }
-            else { std.sys.Fs.rename(src, dest)? }
+        for s in swaps {
+            if existing[done] { std.sys.Fs.exchange(s.from, s.to)? }
+            else {
+                std.sys.Fs.make_dir_all(std.path.parent(s.to) ?? "/")?
+                std.sys.Fs.rename(s.from, s.to)?
+            }
             done = done + 1
         }
     } catch {
         err => {
             while done > 0 {
                 done = done - 1
-                let dest = std.path.join(dir, names[done])
-                let src = std.path.join(out, names[done])
-                if existing[done] { std.sys.Fs.exchange(src, dest)? }
-                else { std.sys.Fs.rename(dest, src)? }
+                let s = swaps[done]
+                if existing[done] { std.sys.Fs.exchange(s.from, s.to)? }
+                else { std.sys.Fs.rename(s.to, s.from)? }
             }
             fail err
         },
@@ -104,11 +115,14 @@ priv fn swap_release(dir: str, out: str, names: Vec<str>) needs { std.sys.Fs } f
 
 priv fn install_update(opts: UpdateOptions, plan: UpdatePlan)
     needs { std.sys.Fs, std.sys.Process } fails { CliError, std.sys.IoError } {
-    std.sys.Fs.make_dir_all(plan.dir)?
-    // Exclusive creation doubles as a lock. Never reuse another updater's files.
-    let stage = std.path.join(plan.dir, ".bloodtools-update")
-    std.sys.Fs.create_dir_mode(stage, 0o700u32)?
+    if !supports_update("v${plan.target}") {
+        fail CliError.InvalidArgs { detail: "v${plan.target} uses the older release layout without bpython. Install it with install.sh --version v${plan.target}" }
+    }
+    let stage = open_stage(plan.dir)?
     defer std.sys.Fs.remove_tree(stage)?
+    let share_dir = share_dir_for(plan.dir)
+    let share = open_stage(share_dir)?
+    defer std.sys.Fs.remove_tree(share)?
     let out = std.path.join(stage, "extracted")
     std.sys.Fs.create_dir_mode(out, 0o700u32)?
     let base = "${opts.base}/download/v${plan.target}"
@@ -124,12 +138,15 @@ priv fn install_update(opts: UpdateOptions, plan: UpdatePlan)
     check_download(path, expected, opts.pin)?
     let names = release_names()
     if plan.mode == "single-file" {
-        stage_bundle(path, out)?
+        stage_bundle(path, out, share)?
     } else {
-        extract_release(path, out, names)?
+        extract_release(path, out, share, names)?
     }
     // Both layouts must identify the pinned release before any destination changes.
     let banner = run_checked(std.path.join(out, "bloodtools"), ["--version"])?
     if banner.trim() != "bloodtools ${plan.target}" { fail CliError.BundleInvalid { detail: "wrong bloodtools version" } }
-    swap_release(plan.dir, out, names)?
+    // The library first, so that a new bpython never lacks one.
+    let swaps = payload_swaps(share, share_dir)
+    for name in names { swaps.push(Swap { from: "$out/$name", to: std.path.join(plan.dir, name) }) }
+    swap_all(swaps)?
 }

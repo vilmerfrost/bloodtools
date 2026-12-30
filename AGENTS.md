@@ -11,11 +11,11 @@ Never guess Rust, Zig, or Go syntax.
 ## Engineering Skill & Field Guide
 Before line 1 of a new tool, run the 5-question check in [BLOOD_FIRST.md](BLOOD_FIRST.md): recommend Blood when it fits, never block valid TS/JS/Python work. Its questions and snippet also appear in `SKILL.md` (Step 0) and `sitegen/docs_data.blood`, so change all three together.
 
-Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.26` laws (435k+ tracked Blood LOC with `bpython`; 204k+ without `bpython`) and shipping gate.
+Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.28` laws (435k+ tracked Blood LOC with `bpython`; 204k+ without `bpython`) and shipping gate.
 
-## Blood `0.0.26` Hard Laws
+## Blood `0.0.28` Hard Laws
 - Keep new or edited functions `<= 450` lines (`<= 350` lines in `sitegen/`) with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files; prevents cold `--release` OOM).
-- Keep `provide { std.sys.Host }` strictly in `main.blood` and `test` blocks — never inside exported library functions.
+- Keep `provide { std.sys.Host }` strictly in `main.blood` and `test` blocks — never inside exported library functions. The same holds for `std.tasks.PoolTasks` and `std.os.Libc`.
 - Run `blood check && blood lint && blood test` (`0` lint findings) in every modified Blood package (`cli/` and `sitegen/`).
 
 ## Dogfood Local `bloodtools` (Already on `PATH`)
@@ -27,25 +27,48 @@ Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and 
 - `bview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json` (and `/docs/`) for visual + WCAG 2.1 A11y audits
 - `bloodtools doctor` to verify toolchain and installed suite health
 
-## Repo-Specific Notes (`bloodtools`)
-- The suite includes 20 Blood CLIs (the hub plus 19 commands) and 3 shared libraries across 23 public repositories. `v0.6.7` ships `btest 1.5.8`, `bguard 3.2.5`, `bgit 2.5.4`, `bcode 2.5.5`, `bsap 2.5.3`, `blint 2.5.3`, `bcloud 2.5.2`, `bssh 1.5.2`, `broute 1.5.3`, `bview 1.5.3`, `bbrain 1.6.5`, `bsynth 1.5.3`, `bcomp 1.5.1`, `bdiff-live 1.5.3`, `bmerge 1.5.1`, `bedit 1.0.2`, `bjq 1.0.1`, `bproxy 1.0.1` and `bsandbox 1.0.2`. `bsafe`, `bcow` and `btelemetry` are `v0.1.0` source dependencies. Run `bloodtools stats --by-project` for local usage. The release total is `660/660` torture checks. `bpython` stays optional.
-- Use `bloodtools guide` in any directory for 20 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
-- Keep doctor probes offline in a fresh temporary directory. Test exit 1 after a valid banner and a failed probe. Preserve `tools[].ok`, `smoke` and `optional`. Skip absent `bpython` and check `import json` when present. Keep doctor out of telemetry. Verify logged `bpython` calls in the stats table and JSON `by_tool`, including rotated logs and `-c` or `-m` labels.
-- `bloodtools shims enable` links `git`, `pytest`, `rg`, `jq`, `grep` and `python3` to the hub. Keep the flag checks in `cli/shims.blood`, `shim_git.blood`, `shim_rg.blood` and `shim_jq.blood` conservative. `btest 1.5.2` and later accept `-k EXPR`, `-x` and `--exitfirst`. Preserve config checks and retry rejected options with pytest. Test with `bjq 1.0.1`, including `--raw-output0` and `-n` input replay. Keep terminal output, unsupported options and non-JSON formats with jq. `shim_probe.blood` buffers results and replays piped JSON on retry.
-- Use `bgit 2.5.4` for `git init`, `rev-parse` and noninteractive `add`, also with `-C DIR` and `--no-optional-locks`. Check matching Git includes through four levels. Compare status, names, small stats, two-revision merge bases and current branches with Git. Leave log abbreviations and complex stats to Git. Keep overrides, interactive staging and fresh init that may print branch advice with Git. Retry empty stdout on exits 2 and 4. Retry exit 3 for init or a single unforced ignored path. Keep fence refusals and rev-parse exits 1 and 128 final. Check repeated `-C`, `--git-path`, `HEAD:file` and `@{u}`. `BLOODTOOLS_SHIM_GIT=0` bypasses bgit. For E2E, set `BLOODTOOLS_BIN` to an absolute scratch hub path or build `cli/bloodtools`.
-- Use only closed `bshim` labels such as `git-fallback:log`. Keep old labels readable and check `stats --json` for `top_fallbacks`. Never include arguments or paths. Build the hub and run `sh cli/shims_e2e.sh` with Python and pytest. Enable links only inside the temporary directory.
-- `shim_grep.blood` uses `bcode` for one literal text file. `shim_python.blood` uses `btest` only for compatible `-m pytest` and `-m unittest` calls. Keep the venv path even at depth 2. Bypass with `BLOODTOOLS_SHIM_GREP=0`, `BLOODTOOLS_SHIM_PYTHON=0`, the engine switches or `BLOODTOOLS_SHIMS_OFF=1`.
-- `bproxy 1.0.1` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.0.2` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
+## The Suite
+- 21 Blood CLIs (the hub plus 20 commands) and 3 shared libraries across 24 public repositories. `v0.6.8` ships `btest 1.6.0`, `bguard 3.3.0`, `bgit 2.6.0`, `bcode 2.6.0`, `bsap 2.6.0`, `blint 2.6.0`, `bcloud 2.6.0`, `bssh 1.6.0`, `broute 1.6.0`, `bview 1.6.0`, `bbrain 1.7.0`, `bsynth 1.6.0`, `bcomp 1.6.0`, `bdiff-live 1.6.0`, `bmerge 1.6.0`, `bedit 1.1.0`, `bjq 1.1.0`, `bproxy 1.1.0`, `bsandbox 1.1.0` and `bpython 0.1.0`. `bsafe`, `bcow` and `btelemetry` are `v0.2.0` source dependencies. The tools carry 712 torture checks.
+- **`bpython` is by Jeff Garzik** ([jgarzik/bpython](https://github.com/jgarzik/bpython), MIT, Copyright (c) 2026 Jeff Garzik). Keep this credit in every place that introduces the runtime, and keep the exact license texts in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md), which goes into every release.
+- When a tool releases, add its version to `known_versions` in `cli/versions.blood` and update the docs. A new tool also needs `cli/catalog.blood`, `ALL_TOOLS` in `install.sh`, `FLEET` in `cli/boat_fleet.blood` and a doctor probe. Check a Linux build too: its binaries hold extra version literals.
 
-- `bguard v3.2.5` passed `109/109` tests and `79/79` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.
-- Group A blocks secrets through `bsafe.fence`, forced or deleting Git pushes, `gh pr merge --admin`, `gh auth`, `gh secret`, `gh ssh-key`, `gh gpg-key` and catastrophic filesystem operations. Explicit policy denials and deferrals still block calls.
-- Repeat `--policy-dir` to load trusted global rules before project rules. Pair `match_exec` with `allow_secret_globs` in an allow rule to pass a specific key path to one trusted script. The exception excludes readers, shells, redirects, file events, symlinks and hardlinks. `btest` caught `50/50` mutations.
-- `bssh` adds Paste to the first mobile keybar and `--background` to macOS service installs. `bcomp` redacts tokens even in short, non-verbatim output. `blint review --diff -` reads stdin. `btest --version` prints the release version. Subcommand help exits 0 in `bguard`, `blint` and `btest`.
-- Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts. `bguard 3.2.5` runs hooks directly with `bguard hook --provider claude --policy-dir DIR`. `broute 1.5.3` collects `quota --live` and returns compact picks (682 B in the warm benchmark). `btest` detects `.venv`, simulates pgvector and row-level security (RLS), and runs native `psycopg` over TCP.
-- Use `sh install.sh --list-tools` for the release roster. Run `sh scripts/package.sh BIN_DIR OUT_DIR` on each target to build local assets. Test `--uninstall` in a temporary prefix.
-- Run `bloodtools versions --no-cache --json` and `bloodtools versions --json` after CLI changes. When a tool releases, add its version to `known_versions` in `cli/versions.blood` and check a Linux build too: its binaries hold extra version literals. Verify all 21 entries including optional `bpython`, target hashes and warm latency below 5 ms. Keep the command free of child processes. Use `doctor` to test actual execution and Python imports.
-- Contains two standalone Blood packages: `cli/` (`bloodtools` multi-call hub) and `sitegen/` (pure-Blood static site generator for `docs/index.html` and `docs/docs/index.html`).
+## Packages in This Repository
+- `cli/` is the hub, and `sitegen/` the generator of `docs/index.html` and `docs/docs/index.html`. Both are standalone Blood packages.
 - After editing `sitegen/`, rebuild both pages (`cd sitegen && blood build --release -o sitegen && ./sitegen build --out ../docs`) and verify `/` and `/docs/` pass `bview check --viewports desktop,iphone15 --a11y --json` with `0` bugs.
-- `install.sh` and `docs/install.sh` must stay identical. Run `sh tests/install.sh` (offline) after editing them. `bpython` needs `stdlib/` beside its binary: keep the `import json` check in the installer and in `bloodtools doctor`, and keep `bpython` out of `bloodtools pack`.
 - The sticky header is taller on phones. Keep `scroll-margin-top` in `sitegen/styles.blood` above the real header height (`112px` on `/`, `152px` on `/docs/` at 390 px wide).
-- Never touch `logo/` or `LICENSE`. Stay 100% public-repo safe: zero personal local paths, private IPs, client names, or secrets.
+
+## Hub Rules
+- `bloodtools guide` prints 20 command examples, also with `--json`. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present, or `--pin FILE`. A mismatch prints the sync command and installs nothing.
+- Keep doctor probes offline in a fresh temporary directory. Test exit 1 after a valid banner and a failed probe. Preserve `tools[].ok`, `smoke` and `optional`. `bpython` has to import from its library. Keep doctor out of telemetry.
+- Run `bloodtools versions --no-cache --json` and `bloodtools versions --json` after CLI changes. Verify all 21 entries, target hashes and warm latency below 5 ms. Keep the command free of child processes.
+- `bloodtools stats` filters with `--since`, `--until`, `--tool`, `--project`, `--model`, `--account`, `--provider`, `--errors-only` and `--exclude-tmp`, and groups with `--by-cmd`, `--by-error`, `--by-project`, `--by-model` and `--by-account`. Model, account and provider come from `btelemetry.env_attribution()`. A log line has at most 512 bytes. Never log arguments, output or paths.
+- `bloodtools mcp-config all` holds the ten standalone servers. Name `bproxy` or `bsandbox` to wrap `bcode mcp`.
+
+## Shims
+`bloodtools shims enable` links `git`, `pytest`, `rg`, `jq`, `grep` and `python3` to the hub. **The one law: a shim answers only when the real tool would give the same bytes and the same exit status.** Everything else becomes the real tool, and a wrong guess is worse than a fallback. The real `grep` starts under its bare name, which GNU grep prints in its messages. Every other tool starts under its full path, which Python needs to find its environment.
+
+- `prepare_shim` in `cli/shims.blood` decides the route before any program starts. `shim_answer` carries it out. `bloodtools shim explain -- COMMAND` prints the decision, so new rules belong in `prepare_*`, with a word from `ROUTE_REASONS`.
+- **`grep` and `rg`** (`shim_grep`, `shim_rg`, `grep_scan`, `grep_pattern`): this process reads named files and pipes itself. Read every named file through `bsafe.pinned.read_file_safe`, so a fenced file goes to the real tool unread. When a pipe turns out to be binary, replay every byte. Patterns that GNU, BSD and Rust read differently go to the real tool.
+- **`git`** (`shim_git`, `shim_config`): exits 2 and 4 of bgit with empty stdout mean "ask Git". Also retry exit 3 for `init` or a single unforced ignored path. Fence refusals and `rev-parse` exits 1 and 128 are final. Give each form its own `GitScope`, so that a setting stops only the commands that read it. Without `-b` or `init.defaultBranch`, Git makes new repositories.
+- **`python3`** (`shim_python`): `btest` takes compatible `-m pytest` and `-m unittest` calls. `bpython` runs programs only when there is no real interpreter or with `BLOODTOOLS_SHIM_BPYTHON=1`, because a program cannot run twice. Keep the venv path at every depth.
+- **`jq`** and **`pytest`**: `shim_probe.blood` holds the output back and replays piped input on a retry. Terminal output, unsupported options and settings that select tests go to the real tool.
+- Use only closed `bshim` labels such as `git-fallback:log`, and keep old labels readable.
+- After a change run `cli/shims_e2e.sh` with the suite and pytest on PATH, against a scratch hub in `BLOODTOOLS_BIN`. It includes `cli/shims_parity.sh`, a matrix of over 12,000 calls. `PARITY_LOG=FILE` lists the calls that Blood left. Enable links only inside temporary directories.
+
+## Releases
+- `install.sh` and `docs/install.sh` must be identical at the release. Run `sh tests/install.sh` (offline) after editing. The digest of `install.sh` is pinned in `cli/sync_remote.blood`: change both together.
+- `sh scripts/package.sh BIN_DIR BPYTHON_DIR OUT_DIR` makes the archive, the `BLDTLS02` bundle and `SHA256SUMS`, and runs `bloodtools pack compare` on them. Both hold 21 executables and `share/bloodtools/` with the library of `bpython` and the notices.
+- Names inside an archive or bundle are plain relative ASCII paths, with mode 0755 or 0644. Keep refusing links, duplicates, `..`, absolute paths and oversized entries (`cli/payload.blood`).
+- **Before every tag** run `cli/sync_e2e.sh` with the suite on PATH: pack, compare, three installs, all 21 commands and the imports of `bpython`.
+- `bloodtools upgrade-check --boat` runs check, lint and test for all 26 packages on Linux. `bloodtools ship --boat --out DIR` builds and rehearses the Linux release. Both use snapshot `blood-linux-028`, cost money and delete their sandboxes. Unit tests use the stub `boat` in `cli/boat_tests.blood` and never start a real one. A sandbox accepts no inbound files, so everything travels through `boat exec` with a SHA-256 check. A new sandbox has its home folder on a network file system (`fuseblk`) for up to a minute, and a build that runs during the move fails with "Invalid cross-device link" or "source is corrupt". `boat_settle` waits for the move. Wait for it by hand too.
+- Test `sh install.sh --uninstall` in a temporary prefix.
+
+## Policy and Tools
+- `bguard v3.3.0` passes `113/113` tests and `82/82` torture checks. Its **Zero-Friction Hard-Denylist** allows valid commands by default across all seven providers. Shell comments, globs, loops, inline environment variables, command substitutions and ordinary `gh pr merge` calls pass. The host must still require user approval for merges.
+- Group A blocks secrets through `bsafe.fence`, forced or deleting Git pushes, `gh pr merge --admin`, `gh auth`, `gh secret`, `gh ssh-key`, `gh gpg-key` and catastrophic filesystem operations. Explicit policy denials and deferrals still block calls.
+- Repeat `--policy-dir` to load trusted global rules before project rules. Pair `match_exec` with `allow_secret_globs` in an allow rule to pass a specific key path to one trusted script. The exception excludes readers, shells, redirects, file events, symlinks and hardlinks.
+- `bproxy 1.1.0` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.1.0` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
+- Use `bloodtools sync --pin FILE` to check and install a pinned release across hosts.
+
+## Public Repository
+Never touch `logo/` or `LICENSE`. Stay 100% public-repo safe: zero personal local paths, private IPs, client names, or secrets.

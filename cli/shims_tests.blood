@@ -36,12 +36,13 @@ test "git status and diff translation plans" {
         "diff --name-only", "diff --staged --name-only HEAD", "diff --name-only main..topic"] {
         assert git_plan(line.split(" ")).is_some()
     }
-    for line in ["", "status -b", "status -uno", "status --ignored", "status --porcelain=v2", "status -z", "status --renames", "status -s -- a",
+    for line in ["", "status -b", "status -uno", "status --ignored", "status --porcelain=v2", "status --renames", "status -s -- a", "status -s --porcelain", "status --ignore-submodules=dirty -s",
         "log", "log -n 2", "log --oneline", "log --format=%H", "log --graph", "log -S x", "diff", "diff --cached", "diff --stat --patch", "diff --name-only a b c",
         "diff --name-only a...b", "diff --name-only -- a", "rev-parse HEAD", "commit -m x", "push", "pull", "fetch", "rebase", "merge", "checkout", "worktree", "stash", "config", "add"] {
         assert git_plan(line.split(" ")).is_none()
     }
-    assert git_plan(["status", "-s", "-u"]) is .Some(p) && p.argv == ["status", "-uall"]
+    assert git_plan(["status", "-s", "-u"]) is .Some(p) && p.argv == ["status", "-s", "-uall"] && p.form == .Short && p.untracked
+    assert git_plan(["status", "-z", "-b", "--ignore-submodules"]) is .Some(z) && z.argv == ["status", "--porcelain", "-b", "-z", "--ignore-submodules=all"] && z.form == .Porcelain
     assert git_plan(["diff", "--name-only", "--cached", "HEAD~1"]) is .Some(d) && d.argv == ["changed-files", "--cached", "HEAD~1"]
     assert commit_fits(["commit", "-m", "x", "--amend"]) && commit_fits(["commit", "--amend", "--no-edit"])
     for bad in ["commit", "commit -am x", "commit -m", "commit -m x file", "commit --amend", "commit -m x --signoff"] { assert !commit_fits(bad.split(" ")) }
@@ -57,13 +58,47 @@ test "git status text, and the states that stay with Git" {
         "## main...o/m [gone]\n", "## main\nUU a\n", "## main\nA  a\nD  b\n", "## main\n A a\n", "## main\n M \"a b\"\n", "## main\n T a\n", "## main\n?? a b\n"] {
         assert long_text(text).is_none()
     }
-    let plan = GitPlan { form: .Short, argv: [] }
-    assert (short_text("## main\n M a\n", plan) ?? "") == " M a\n" && (short_text("## main\n", plan) ?? "") == ""
-    assert short_text("## main\nA  a\nD  b\n", plan).is_none()
-    plan.renames = false
-    plan.branch = true
-    assert (short_text("## main\nA  a\nD  b\n", plan) ?? "") == "## main\nA  a\nD  b\n"
     assert (names_text("M\ta\nD\tb\n", true) ?? "") == "a\nb\n" && names_text("A\ta\nD\tb\n", true).is_none() && names_text("T\ta\n", true).is_none()
+}
+
+/// The words that bgit gets, or "".
+priv fn bgit_words(line: str) -> str { if git_plan(line.split(" ")) is .Some(p) { std.text.join(p.argv, " ") } else { "" } }
+
+test "git questions of scripts reach bgit only when they cannot write" {
+    for (line, words) in [("config user.name", "config user.name"), ("config --get --type bool core.bare", "config --get --bool core.bare"),
+        ("config --local -l", "config --local --list"), ("config --get-regexp ^remote", "config --get-regexp ^remote"),
+        ("config --default x --get a.b", "config --default x --get a.b"),
+        ("for-each-ref --format %(refname) --count=2 refs/heads", "for-each-ref --format=%(refname) --count=2 refs/heads"),
+        ("ls-files -z src", "ls-files -z -- src"), ("ls-files -c -- -odd", "ls-files --cached -- -odd"),
+        ("remote", "remote"), ("remote --verbose", "remote -v"), ("remote get-url --push origin", "remote get-url --push origin"),
+        ("symbolic-ref --short -q HEAD", "symbolic-ref --short -q HEAD"), ("merge-base --is-ancestor a b", "merge-base --is-ancestor a b"),
+        ("merge-base --all a b", "merge-base --json a b")] {
+        assert bgit_words(line) == words
+    }
+    for line in ["config user.name me", "config --add a.b c", "config --unset a.b", "config a", "config --get a.b value", "config --edit", "config list",
+        "config --type=path --get a.b", "config --show-origin --get a.b", "config --default x a.b", "config --file f --get a.b", "config --replace-all a.b c",
+        "for-each-ref --contains HEAD", "for-each-ref --json", "for-each-ref --sort=refname --sort=refname", "ls-files -o", "ls-files -m", "ls-files --no-fence", "ls-files :/a",
+        "remote add o url", "remote get-url", "remote get-url --all origin", "remote show origin", "remote prune origin", "remote -v update",
+        "symbolic-ref HEAD refs/heads/x", "symbolic-ref -d HEAD", "symbolic-ref -m why HEAD", "symbolic-ref", "merge-base --octopus a b", "merge-base --is-ancestor a"] {
+        assert bgit_words(line).is_empty()
+    }
+}
+
+test "git -c passes only settings that no answer depends on" {
+    for line in ["-c core.quotepath=false ls-files", "-c color.ui=never status --porcelain", "-c core.pager=cat -c gc.auto=0 rev-parse HEAD", "-c core.fsmonitor=false diff --name-only"] {
+        assert git_args(line.split(" ")) is .Some(g) && g.overrides
+    }
+    for line in ["-c color.ui=always status", "-c core.quotepath status", "-c diff.renames=true status", "-c user.name=x commit", "-c core.fsmonitor=/hook status", "-c alias.x=y x", "-c"] {
+        assert git_args(line.split(" ")).is_none()
+    }
+    assert git_args(["-c", "core.quotePath=off", "ls-files"]) is .Some(q) && q.quotepath == "false" && q.words == ["ls-files"]
+    let all = GitScope {}
+    let script = GitScope { form: .Porcelain }
+    for (section, line, script_too) in [("status", "short=true", false), ("status", "showuntrackedfiles=no", true), ("advice", "statushints=false", false),
+        ("color", "ui=always", false), ("core", "quotepath=false", true), ("diff", "algorithm=patience", false), ("diff", "renames=false", true)] {
+        assert changes_git_output(all, section, line) && changes_git_output(script, section, line) == script_too
+    }
+    assert !changes_git_output(GitScope { form: .Porcelain, quoting: true, renames: true, untracked: true }, "core", "quotepath=false")
 }
 
 test "rg routes literal patterns with known flags" {
@@ -164,11 +199,12 @@ test "git global options stop at the verb and keep the target directory" {
     assert git_native(["--no-optional-locks", "-C", "repo", "rev-parse", "HEAD"])
     assert git_native(["-C", "repo", "--no-optional-locks", "add", "--", "--no-optional-locks"])
     assert git_plan(["-C", "repo", "--no-optional-locks", "diff", "--name-only"]) is .Some(p) && p.argv == ["-C", "repo", "changed-files"]
-    assert git_plan(["--no-optional-locks", "status", "-sb"]) is .Some(q) && q.branch
+    assert git_plan(["--no-optional-locks", "status", "-sb"]) is .Some(q) && q.argv == ["status", "-s", "-b"]
+    assert git_plan(["status", "-zbs"]) is .Some(z) && z.argv == ["status", "-s", "-b", "-z"] && git_plan(["status", "-sv"]).is_none() && git_plan(["status", "-"]).is_none()
     for line in ["merge-base a b", "branch --show-current", "diff --cached --stat HEAD", "diff --stat a..b"] {
         assert git_plan(line.split(" ")).is_some()
     }
-    for line in ["merge-base a b c", "merge-base --all a b", "merge-base --fork-point a", "merge-base --is-ancestor b",
+    for line in ["merge-base a b c", "merge-base --all a b c", "merge-base --fork-point a", "merge-base --is-ancestor b",
         "branch --show-current -a", "diff --stat --name-only", "diff --stat --cached a..b", "diff --staged --name-only HEAD~2 HEAD", "--no-optional-locks --no-optional-locks status"] {
         assert git_plan(line.split(" ")).is_none()
     }
@@ -201,10 +237,25 @@ test "gitdir includes follow only readable matching settings and bound cycles" {
     }
 }
 
-test "grep literal plans and Python runner boundaries" {
-    assert grep_plan(["-niHF", "a.b", "f"]) is .Some(p) && p.search.ignore_case && p.search.fixed && p.search.numbers && p.prefix == "H"
-    for line in ["-P a f", "-q a f", "-e a f", "-x a f", "-v a f", "-o a f", "-E a f", "-w a f", "-A2 a f", "x", "a -", "a.b f", "x f g"] {
+test "grep and rg plans for this process, and the forms that stay outside" {
+    assert grep_plan(["-niHF", "a.b", "f"]) is .Some(p) && p.scan.ignore_case && p.scan.fixed && p.scan.numbers && p.names == "H" && p.files == ["f"]
+    assert grep_plan(["-m3", "-e", "a", "-ebc", "f", "-v", "g"]) is .Some(m) && m.scan.max == .Some(3) && m.scan.patterns == ["a", "bc"] && m.scan.invert && m.files == ["f", "g"]
+    assert grep_plan(["--context=2", "a", "-"]) is .Some(c) && c.scan.before == 2 && c.scan.after == 2 && c.files.is_empty()
+    assert grep_plan(["--", "-a", "-b"]) is .Some(d) && d.scan.patterns == ["-a"] && d.files == ["-b"]
+    for line in ["-P a f", "-z a f", "-f list f", "--include=*.c a f", "-E -F a f", "-o -A1 a f", "-ov a f", "-m0 a f", "-m x a f", "-m1 -A1 a f", "-c -l a f", "-A1 -A2 a f",
+        "-b a f", "-a a f", "--color=always a f", "-h -H a f", "-r a", "a - f", "--context a f", "-e", "-vc  f"] {
         assert grep_plan(line.split(" ")).is_none()
+    }
+    assert rg_scan_plan(["-n", "--no-heading", "-e", "a+", "f"]) is .Some(r) && r.scan.numbers && r.scan.syntax == .Rust && r.files == ["f"]
+    for line in ["-S a f", "-U a f", "--json a f", "-t py a", "a f g", "-r x a f", "-g *.c a f", "-o -C1 a f", "--color=always a f", "-m0 a f", "--files"] {
+        assert rg_scan_plan(line.split(" ")).is_none()
+    }
+}
+
+test "Python runner boundaries and the modules that bpython shares" {
+    for source in ["print(1)", "import json, sys\nprint(sys.argv)", "from collections import Counter; print(Counter('aab'))", "import os.path as p # paths\n"] { assert shares_modules(source) }
+    for source in ["import numpy", "import json, requests", "from . import x", "if 1: import socket", "from ctypes import CDLL", "exec('x')", "import sys\nprint(sys.version)", "print('import x')", "__import__('os')"] {
+        assert !shares_modules(source)
     }
     assert unittest_args(["-v", "-f", "-k", "42", "test_ok", "tests/test_more.py"]) is .Some(a) &&
         a == ["run", "--no-cache", "-v", "-x", "-k", "42", "test_ok", "tests/test_more.py"]

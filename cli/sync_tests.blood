@@ -12,8 +12,8 @@ test "sync rejects unsafe or contradictory selectors and reuses update validatio
     for argv in bad { assert (try { parse_sync(argv)? }) is .Err(_) }
     let opts = parse_sync(["sync", "--pin", "p", "--host", "a", "--hosts", "b,a,c"])?
     assert opts.hosts.len() == 3 && opts.hosts[2] == "c"
-    for old in ["", "v0.0.1", "v0.4.99", "v0.5.0", "v0.5.1", "v0.5.10", "v0.6.0", "v0.6.4"] { assert !supports_update(old) }
-    for modern in ["v0.6.5", "v0.6.10", "v0.7.0", "v0.10.0", "v1.0.0"] { assert supports_update(modern) }
+    for old in ["", "v0.0.1", "v0.4.99", "v0.5.0", "v0.5.1", "v0.5.10", "v0.6.0", "v0.6.7"] { assert !supports_update(old) }
+    for modern in ["v0.6.8", "v0.6.10", "v0.7.0", "v0.10.0", "v1.0.0"] { assert supports_update(modern) }
 }
 
 priv fn fixture_pin(tag: str, hash: str) -> SyncPin {
@@ -39,13 +39,16 @@ test "sync refuses invalid pins before any local install, including check and eq
     }
 }
 
-test "sync checks all twenty executable paths without consulting a mirror" {
+test "sync checks all 21 executables and the library without consulting a mirror" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sync-current-")?
         defer std.r#test.TempDir.close(move tmp)?
         let path = tmp.join("pin.json")?
         let hub = tmp.join("bloodtools")?
         for name in release_names() { write_fake_tool(tmp.join(name)?, "#!/bin/sh\nexit 42\n")? }
+        // The build layout of bpython keeps this fixture inside its own folder.
+        std.sys.Fs.make_dir_all(tmp.join("stdlib")?)?
+        std.sys.write_text(tmp.join("stdlib/os.py")?, "")?
         let hash = fixture_hash(hub)?
         std.sys.write_text(path, std.json.encode(fixture_pin("v$VERSION", hash)))?
         let args: Vec<str> = ["sync", "--pin", path.clone(), "--json", "--base-url", "file://${tmp.path()}/absent"]
@@ -56,6 +59,9 @@ test "sync checks all twenty executable paths without consulting a mirror" {
         assert report.hosts[0].elapsed_ms < 5.0
         args.push("--check")
         assert run_sync_cmd(args, hub) == 0
+        std.sys.Fs.rename(tmp.join("stdlib")?, tmp.join("away")?)?
+        assert run_sync_cmd(args, hub) == 1
+        std.sys.Fs.rename(tmp.join("away")?, tmp.join("stdlib")?)?
         std.sys.Fs.remove(tmp.join("btest")?)?
         assert run_sync_cmd(args, hub) == 1
         std.sys.write_text(tmp.join("btest")?, "not executable")?

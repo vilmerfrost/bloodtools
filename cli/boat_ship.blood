@@ -1,0 +1,74 @@
+namespace bloodtools
+
+// `bloodtools ship --boat`: the Linux release, from commits to rehearsed archives. One sandbox builds the 21
+// commands and packs them. A second one, which never saw the sources of the tools, installs both archives as
+// a user would and runs the end-to-end scripts. Nothing is tagged and nothing is uploaded to a release.
+
+priv const BUILD_LANES: u64 = 3
+// btest needs less memory with --opt s, and bjq asks for both flags in its README.
+priv const BUILD_STEPS: str = r#"
+mkdir -p "$HOME/ship/bin"
+case $repo in btest) set -- --opt s ;; bjq) set -- --opt s --lto full ;; *) set -- ;; esac
+step build blood build --release "$@" -o "$HOME/ship/bin/$repo"
+"#
+priv const PACK_STEPS: str = r#"
+step package sh scripts/package.sh "$HOME/ship/bin" "$HOME/fleet/bpython" "$HOME/ship/out"
+"#
+// The archives lie in the layout of a release server, and install.sh reads them from there.
+priv const REHEARSE_STEPS: str = r#"
+tag=$(sed -n 's/^DEFAULT_VERSION="\(.*\)"$/\1/p' ../install.sh)
+release=$HOME/up/release/download/$tag
+sum() { awk -v n="bloodtools-$tag-linux-x86_64.$1" '$2 == n {print $1}' "$release/SHA256SUMS"; }
+step checksums sh -c 'cd "$1" && sha256sum -c SHA256SUMS' sums "$release"
+step compare sh -c 'chmod +x "$1/bloodtools-$2-linux-x86_64.bin" && "$1/bloodtools-$2-linux-x86_64.bin" pack compare "$1/bloodtools-$2-linux-x86_64.bin" "$1/bloodtools-$2-linux-x86_64.tar.gz"' compare "$release" "$tag"
+step install sh ../install.sh --base-url "file://$HOME/up/release" --sha256 "$(sum tar.gz)" --prefix "$HOME/suite/bin"
+step bundle sh ../install.sh --single-file --base-url "file://$HOME/up/release" --sha256 "$(sum bin)" --prefix "$HOME/single/bin"
+step doctor env PATH="$HOME/suite/bin:$PATH" "$HOME/suite/bin/bloodtools" doctor --json
+step bpython sh -c '"$1/suite/bin/bpython" -I -c "import json, ssl, sqlite3" && "$1/single/bin/bpython" -I -c "import json, ssl, sqlite3"' imports "$HOME"
+cp "$HOME/suite/bin/bloodtools" ./bloodtools
+step shims env PATH="$HOME/suite/bin:$PATH" ./shims_e2e.sh
+step sync env PATH="$HOME/suite/bin:$PATH" ./sync_e2e.sh
+"#
+priv const REHEARSE_COUNT: u64 = 8
+
+priv fn with_script(plan: FleetPlan, script: str, steps: u64) -> FleetPlan {
+    let p = plan.clone()
+    p.script = script.clone()
+    p.steps = steps
+    p
+}
+
+/// Runs one more script for bloodtools and adds its result. True when it passed.
+priv fn ship_step(plan: FleetPlan, box: str, hub: FleetRoot, root: str, mut report: CheckReport) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let r = hub.clone()
+    r.root = root.clone()
+    let x = test_root(plan, box, r)
+    if !plan.quiet { std.sys.Stdio.eprintln(result_line(x)) }
+    let passed = x.status == "pass"
+    report.results.push(x)
+    passed
+}
+
+/// Builds, packs, fetches and rehearses. Returns what stopped the release, or "".
+priv fn ship_release(plan: FleetPlan, builder: str, guest: str, roots: Vec<FleetRoot>, out: str, mut report: CheckReport) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks }
+{
+    let hub = for r in roots { if r.name == "bloodtools" { break r.clone() } } else { return "no bloodtools checkout" }
+    let lanes: Vec<str> = []
+    for _ in 0..BUILD_LANES { lanes.push(builder.clone()) }
+    report.results.append_move(run_lanes(with_script(plan, BUILD_STEPS, 1), lanes, roots))
+    for x in report.results { if x.status != "pass" { return "not every command was built, so nothing was packed" } }
+    if !ship_step(with_script(plan, PACK_STEPS, 1), builder, hub, ".", mut report) { return "the release was not packed" }
+
+    std.sys.Fs.make_dir_all(out) catch { e => return "cannot create $out: ${e.kind.message()}" }
+    let base = "bloodtools-v$VERSION-linux-x86_64"
+    for name in ["$base.tar.gz", "$base.bin", "SHA256SUMS"] {
+        let path = std.path.join(out, name)
+        let bad = boat_get(Guest { boat: plan.boat.clone(), id: builder.clone() }, "ship/out/$name", path)
+        if bad.is_empty() { bad = boat_put(Guest { boat: plan.boat.clone(), id: guest.clone() }, path, "up/release/download/v$VERSION/$name") }
+        if !bad.is_empty() { return bad }
+        let data = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return "cannot read $path" }
+        report.artifacts.push(Artifact { path, sha256: hex_encode(std.crypto.sha256(data.view_of())), bytes: data.len() })
+    }
+    if ship_step(with_script(plan, REHEARSE_STEPS, REHEARSE_COUNT), guest, hub, "cli", mut report) { "" } else { "the rehearsal in a clean guest failed. Do not publish these archives" }
+}

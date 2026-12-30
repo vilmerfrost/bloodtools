@@ -13,10 +13,9 @@ priv fn safe_reason(tool: str, reason: str) -> str {
         return "other"
     }
     let allowed = match tool {
-        "rg" => "regex dir flags tty",
-        "grep" => "regex stdin dir flags",
-        "pytest" => "flags config",
-        "jq" => "tty flags retry",
+        "rg" | "grep" => "regex stdin dir flags tty file env missing off nested retry",
+        "pytest" => "flags config missing off nested retry",
+        "jq" => "tty flags retry file missing off nested",
         "python3" => "script inline module version",
         _ => "",
     }
@@ -24,39 +23,13 @@ priv fn safe_reason(tool: str, reason: str) -> str {
     "other"
 }
 
-priv fn search_reason(tool: str, args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Stdio } {
-    if tool == "rg" && std.sys.Stdio.is_tty(1) { return "tty" }
-    let words = 0u64
-    let fixed = false
-    let regex = false
-    for a in args {
-        if a == "-" && tool == "grep" { return "stdin" }
-        if a.starts_with("-") {
-            if a == "--fixed-strings" || !a.starts_with("--") && a.contains("F") { fixed = true }
-            continue
-        }
-        if words == 0 { regex = !is_literal(a) }
-        words += 1
-    }
-    if regex && !fixed { return "regex" }
-    if tool == "grep" && words == 1 { return "stdin" }
-    if !args.is_empty() && (try std.sys.Fs.lstat(args[args.len() - 1])) is .Ok(st) && st.kind == .Dir { return "dir" }
-    if tool == "grep" && grep_plan(args).is_none() || tool == "rg" && rg_plan(args).is_none() { return "flags" }
-    "other"
-}
-
-priv fn fallback_reason(tool: str, args: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
-    let reason = match tool {
-        "git" => git_verb(args),
-        "python3" => python_reason(args),
-        "jq" => if std.sys.Stdio.is_tty(1) { "tty" } else if jq_plan(args).is_none() { "flags" } else { "other" },
-        "pytest" => if !btest_knows(args) { "flags" } else if !pytest_settings_plain(args) { "config" } else { "other" },
-        _ => search_reason(tool, args),
-    }
+/// The label of a call that went to the real tool. For git and python3 the kind of call says more than the cause.
+priv fn fallback_reason(tool: str, args: Vec<str>, why: str = "") -> str {
+    let reason = match tool { "git" => git_verb(args), "python3" => python_reason(args), _ => why.clone() }
     "${fallback_label(tool)}:${safe_reason(tool, reason)}"
 }
 
-// btelemetry 0.1.0 rejects ':' in record_call. Keep its file protections, single
+// btelemetry rejects ':' in record_call. Keep its file protections, single
 // append and 10 MiB rotation for this one closed set of colon-separated labels.
 priv fn append_fallback(path: str, line: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
     let flags = std.os.O_WRONLY | std.os.O_CREAT | std.os.O_APPEND | std.os.o_nofollow() | std.os.O_NONBLOCK
@@ -95,12 +68,15 @@ priv fn finish_fallback(span: btelemetry.Span, code: u8)
     if path.is_empty() { return }
     let cwd = std.sys.Fs.resolve(".") ?? return
     let project = if cwd == (std.sys.Env.var("HOME") ?? "") { "" } else { btelemetry.detect_project(cwd) }
+    let who = btelemetry.env_attribution()
     let event = btelemetry.TelemetryEvent {
         ts: std.sys.Clock.wall().ns / 1000000000, tool: "bshim", cmd: span.cmd.clone(), project,
         us: std.sys.Clock.now().saturating_sub(std.num.max(span.start_ns, 0).to_u64()) / 1000,
         rss_kb: btelemetry.peak_rss_kb(), out_bytes: 0, est_tokens: 0, exit: code,
+        model: who.model, account: who.account, provider: who.provider,
     }
+    // Constant reasons and checked labels always fit. Should that change, the project goes first.
     let line = std.json.encode(event)
-    if line.len() > 254 { event.project = ""; line = std.json.encode(event) }
-    if line.len() <= 254 { append_fallback(path, "$line\n") ?? return }
+    if line.len() >= LOG_LINE { event.project = ""; line = std.json.encode(event) }
+    if line.len() < LOG_LINE { append_fallback(path, "$line\n") ?? return }
 }

@@ -1,0 +1,111 @@
+namespace bloodtools
+
+// The tarball and the single-file bundle are packed apart. `pack compare` proves that both install the
+// same files: same names, same bytes, same modes, and every file that this release must have.
+
+@derive(std.Json)
+priv struct ReleaseFile { name: str, size: u64, sha256: str, mode: str }
+
+@derive(std.Json)
+priv struct CompareReport {
+    ok: bool,
+    bundle: str,
+    archive: str,
+    executables: u64,
+    payload_files: u64,
+    drift: Vec<str>,
+}
+
+priv fn mode_text(exec: bool) -> str { if exec { "0755" } else { "0644" } }
+
+/// What a bundle really holds. The digests come from the bytes, and one that differs from its own manifest is drift.
+priv fn bundle_files(path: str, mut drift: Vec<str>) -> Vec<ReleaseFile> needs { std.sys.Fs } fails { CliError } {
+    let manifest = need_manifest(path)?
+    let fd = std.sys.Fs.open(path, .Read) catch { e => fail CliError.IoFailed { detail: "cannot open '$path': ${e.kind.message()}" } }
+    defer std.sys.Fs.close_quiet(move fd)
+    let files: Vec<ReleaseFile> = [ReleaseFile { name: "bloodtools", size: manifest.base_size, sha256: stream_hash_range(fd, 0, manifest.base_size)?, mode: mode_text(true) }]
+    let entries = manifest.entries.clone()
+    entries.append_cloned(manifest.payload)
+    for e in entries {
+        let sha256 = stream_hash_range(fd, e.offset, e.size)?
+        if sha256 != e.sha256_hex { drift.push("${e.name}: the bundle does not match its own manifest") }
+        files.push(ReleaseFile { name: e.name.clone(), size: e.size, sha256, mode: mode_text(e.exec) })
+    }
+    move files
+}
+
+priv fn archive_files(path: str) -> Vec<ReleaseFile> needs { std.sys.Fs } fails { CliError } {
+    let archive = read_release(path) catch {
+        std.sys.IoError { kind, .. } => fail CliError.IoFailed { detail: "cannot read '$path': ${kind.message()}" },
+        e => fail e,
+    }
+    let data = archive.data.view_of()
+    [ReleaseFile { name: m.name.clone(), size: m.size, sha256: hex_encode(std.crypto.sha256(data[m.start..m.start + m.size])), mode: mode_text(m.exec) } for m in archive.members]
+}
+
+/// Every difference between the two lists, and between them and the files that a release declares.
+priv fn release_drift(bundle: Vec<ReleaseFile>, archive: Vec<ReleaseFile>) -> Vec<str> {
+    let out: Vec<str> = []
+    let other: Map<str, ReleaseFile> = Map.new()
+    for f in archive { other.insert(f.name.clone(), f.clone()) }
+    for f in bundle {
+        let .Some(g) = other.lookup(f.name) else { out.push("${f.name}: only in the bundle"); continue }
+        if f.size != g.size { out.push("${f.name}: size ${f.size} in the bundle, ${g.size} in the archive") }
+        else if f.sha256 != g.sha256 { out.push("${f.name}: SHA-256 ${sha12_prefix(f.sha256)} in the bundle, ${sha12_prefix(g.sha256)} in the archive") }
+        if f.mode != g.mode { out.push("${f.name}: mode ${f.mode} in the bundle, ${g.mode} in the archive") }
+    }
+    let names = Set.new<str>()
+    for f in bundle { names.insert(f.name.clone()) }
+    for f in archive { if !names.contains(f.name) { out.push("${f.name}: only in the archive") } }
+    roster_drift("bundle", bundle, mut out)
+    roster_drift("archive", archive, mut out)
+    move out
+}
+
+/// What the declared inventory of this release has and `files` does not, and the other way round.
+priv fn roster_drift(label: str, files: Vec<ReleaseFile>, mut out: Vec<str>) {
+    let have = [f.name.clone() for f in files]
+    let want = release_names()
+    for name in want { if !have.contains(name) { out.push("$name: missing in the $label") } }
+    for name in have { if is_valid_tool_name(name) && !want.contains(name) { out.push("$name: not part of this release, in the $label") } }
+    let problem = payload_problem(have)
+    if !problem.is_empty() { out.push("payload of the $label: $problem") }
+}
+
+priv fn compare_release(bundle: str, archive: str) -> CompareReport needs { std.sys.Fs } fails { CliError } {
+    let drift: Vec<str> = []
+    let packed = bundle_files(bundle, mut drift)?
+    let listed = archive_files(archive)?
+    drift.append_cloned(release_drift(packed, listed))
+    let executables = 0u64
+    for f in packed { if is_valid_tool_name(f.name) { executables += 1 } }
+    CompareReport { ok: drift.is_empty(), bundle: bundle.clone(), archive: archive.clone(), executables, payload_files: packed.len() - executables, drift }
+}
+
+priv const COMPARE_USAGE: str = "bloodtools pack compare BUNDLE.bin ARCHIVE.tar.gz [--json]"
+
+priv fn run_pack_compare(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let paths: Vec<str> = []
+    let json = false
+    for arg in args {
+        if arg == "--json" && !json { json = true }
+        else if arg.starts_with("-") || arg.is_empty() || paths.len() == 2 {
+            std.sys.Stdio.eprintln("bloodtools pack compare: unexpected argument '$arg'\nUsage: $COMPARE_USAGE")
+            return 2
+        } else { paths.push(arg.clone()) }
+    }
+    if paths.len() != 2 {
+        std.sys.Stdio.eprintln("bloodtools pack compare: needs a bundle and an archive\nUsage: $COMPARE_USAGE")
+        return 2
+    }
+    let report = compare_release(paths[0], paths[1]) catch {
+        e => { std.sys.Stdio.eprintln("bloodtools pack compare: ${e.describe()}"); return 1 },
+    }
+    if json { write_stdout("${std.json.encode(report)}\n") }
+    else {
+        for line in report.drift { write_stdout("  [DRIFT] $line\n") }
+        write_stdout(if report.ok { "Same release: ${report.executables} executables and ${report.payload_files} payload files match in name, SHA-256 and mode.\n" }
+            else { "${report.drift.len()} differences between ${report.bundle} and ${report.archive}\n" })
+    }
+    if report.ok { 0 } else { 1 }
+}

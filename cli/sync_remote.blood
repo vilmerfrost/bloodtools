@@ -66,25 +66,27 @@ fi"#, [])?
     target.complete = true
 }
 
-// Hubs before 0.6.5 reject the 20-tool roster. Bootstrap those with the pinned installer.
+// Hubs before 0.6.8 reject a release that carries bpython and its library. Bootstrap those with the
+// pinned installer. A newer hub in turn does not install such an older release.
 // Valid tags have canonical decimal components, so no integer conversion or overflow.
 priv fn supports_update(tag: str) -> bool {
     if tag.is_empty() { return false }
     let parts = tag.split(".")
     if parts[0] != "v0" || parts[1].len() > 1 || parts[1].byte(0) > 54 { return true }
-    parts[1] == "6" && (parts[2].len() > 1 || parts[2].byte(0) >= 53)
+    parts[1] == "6" && (parts[2].len() > 1 || parts[2].byte(0) >= '8')
 }
 
-// Pin the installer independently of the release mirror and the artifact pin.
-priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.6.7/install.sh"
-priv const SYNC_INSTALLER_SHA: str = "3156026bfcb10500ae531b0fd21209280235a04caefd6dbb2f942001033cf42b"
+// Pin the installer independently of the release mirror and the artifact pin. The digest is that of
+// ../install.sh, and sync_e2e.sh fails when the two part.
+priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.6.8/install.sh"
+priv const SYNC_INSTALLER_SHA: str = "04a9050fb80af1536e88ea29a09b736f9101b654ace08e58ddb6726642f602e4"
 
 priv fn remote_install(opts: SyncOptions, target: SyncTarget) -> str
     needs { std.sys.Process } fails { CliError, std.sys.IoError } {
     let before = r#"old=
 if [ -f "$dir/bssh" ]; then old=$(cksum < "$dir/bssh"); fi
 "#
-    let script = if supports_update(target.row.version) {
+    let script = if supports_update(target.row.version) && supports_update(opts.update.tag) {
         r#""$dir/bloodtools" update --version "$1" --sha256 "$2" --json --dir "$dir" --base-url "$3" "$4" >&2
 "#
     } else {

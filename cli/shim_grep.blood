@@ -1,39 +1,140 @@
 namespace bloodtools
 
+// grep calls that this process answers itself, without a second program: named files and piped input.
+// The rules come from what GNU grep and the BSD grep of macOS do alike, see shims_e2e.sh.
+
 priv struct GrepPlan {
-    search: RgPlan = RgPlan {}, count: bool = false, recursive: bool = false, prefix: str = "",
+    scan: ScanPlan = ScanPlan {},
+    /// Empty for standard input.
+    files: Vec<str> = [],
+    recursive: bool = false,
+    /// "H" or "h".
+    names: str = "",
 }
 
-// One explicit path. Keep pipes, multiple operands, mixed output modes and regexes with grep.
+priv const GREP_LONG: [(str, str); 22] = [("--ignore-case", "i"), ("--extended-regexp", "E"), ("--fixed-strings", "F"), ("--basic-regexp", "G"), ("--invert-match", "v"),
+    ("--word-regexp", "w"), ("--line-regexp", "x"), ("--count", "c"), ("--files-with-matches", "l"), ("--files-without-match", "L"), ("--quiet", "q"), ("--silent", "q"),
+    ("--no-messages", "s"), ("--line-number", "n"), ("--with-filename", "H"), ("--no-filename", "h"), ("--only-matching", "o"), ("--recursive", "r"),
+    ("--regexp", "e"), ("--max-count", "m"), ("--after-context", "A"), ("--before-context", "B")]
+priv const GREP_VALUED: str = "emABC"
+
+/// The options as (letter, value) pairs, and the operands. Options may follow operands, up to `--`.
+priv fn grep_words(args: Vec<str>, mut operands: Vec<str>) -> Option<Vec<(str, str)>> {
+    let out: Vec<(str, str)> = []
+    let i = 0u64
+    while i < args.len() {
+        let a = args[i]
+        i += 1
+        if a == "--" {
+            for rest in args.view_of()[i..] { operands.push(rest.clone()) }
+            break
+        }
+        if a.len() < 2 || !a.starts_with("-") { operands.push(a.clone()); continue }
+        if a.starts_with("--") {
+            let eq = a.find("=") ?? a.len()
+            let word = a[..eq]
+            if word == "--color" || word == "--colour" {
+                // Output that is no terminal has no colours, unless asked for.
+                if eq < a.len() && a[eq + 1..] != "never" && a[eq + 1..] != "auto" { return .None }
+                continue
+            }
+            let letter = if word == "--context" { "C" } else { for pair in GREP_LONG { if pair.0 == word { break pair.1.clone() } } else { return .None } }
+            if !GREP_VALUED.contains(letter) { if eq < a.len() { return .None }; out.push((letter, "")); continue }
+            if eq < a.len() { out.push((letter, a[eq + 1..].clone())); continue }
+            // `--context` alone means two lines for some and an error for others.
+            if letter == "C" || i >= args.len() { return .None }
+            out.push((letter, args[i].clone()))
+            i += 1
+            continue
+        }
+        if !is_ascii(a) && !a.contains("e") { return .None }
+        let k = 1u64
+        while k < a.len() {
+            if std.text.is_ascii_digit(a.byte(k)) {
+                // `-3` is a context of three lines. Digits elsewhere are hard to read, so leave them.
+                if k != 1 || out.any(|w| w.0 == "C") { return .None }
+                for j in 1..a.len() { if !std.text.is_ascii_digit(a.byte(j)) { return .None } }
+                out.push(("C", a[1..].clone()))
+                break
+            }
+            if a.byte(k) >= 128 { return .None }
+            let letter = a[k..k + 1].clone()
+            k += 1
+            if !GREP_VALUED.contains(letter) {
+                if !"iEFGvwxclLqsnHhorR".contains(letter) { return .None }
+                out.push((letter, ""))
+                continue
+            }
+            if k < a.len() { out.push((letter, a[k..].clone())) }
+            else {
+                if i >= args.len() { return .None }
+                out.push((letter, args[i].clone()))
+                i += 1
+            }
+            break
+        }
+    }
+    .Some(move out)
+}
+
+/// `.None`: an option, or a mix of options, that only the real program reads.
 priv fn grep_plan(args: Vec<str>) -> Option<GrepPlan> {
     let p = GrepPlan {}
-    let i = 0u64
-    while i < args.len() && args[i].starts_with("-") {
-        let a = args[i]
-        if a.len() < 2 { return .None }
-        for j in 1..a.len() {
-            match a.byte(j) {
-                'n' => p.search.numbers = true,
-                'i' => p.search.ignore_case = true,
-                'F' => p.search.fixed = true,
-                'l' => p.search.list = true,
-                'c' => p.count = true,
-                'r' | 'R' => p.recursive = true,
-                'h' | 'H' => {
-                    if !p.prefix.is_empty() { return .None }
-                    p.prefix = a[j..j + 1].clone()
-                },
-                _ => return .None,
-            }
+    let operands: Vec<str> = []
+    let matcher = ""
+    let given = false
+    let seen = Set.new<str>()
+    for (letter, value) in grep_words(args, mut operands)? {
+        let fresh = seen.insert(letter.clone())
+        match letter {
+            "i" => p.scan.ignore_case = true,
+            "v" => p.scan.invert = true,
+            "w" => p.scan.word = true,
+            "x" => p.scan.whole_line = true,
+            "c" => p.scan.count = true,
+            "l" => p.scan.list = true,
+            "L" => p.scan.list_misses = true,
+            "q" => p.scan.quiet = true,
+            "n" => p.scan.numbers = true,
+            "o" => p.scan.only = true,
+            "r" | "R" => p.recursive = true,
+            // It only silences messages about files, and those files go to the real program.
+            "s" => (),
+            "E" | "F" | "G" => { if !matcher.is_empty() && matcher != letter { return .None }; matcher = letter.clone() },
+            "H" | "h" => { if !p.names.is_empty() && p.names != letter { return .None }; p.names = letter.clone() },
+            "e" => { given = true; for line in value.split("\n") { p.scan.patterns.push(line.clone()) } },
+            _ => {
+                if !fresh || value.is_empty() || value.len() > 6 { return .None }
+                for k in 0..value.len() { if !std.text.is_ascii_digit(value.byte(k)) { return .None } }
+                let n = std.num.parse_u64(value) ?? return .None
+                match letter {
+                    "m" => { if n == 0 { return .None }; p.scan.max = .Some(n) },
+                    "A" => p.scan.after = n,
+                    "B" => p.scan.before = n,
+                    _ => { p.scan.before = n; p.scan.after = n },
+                }
+            },
         }
-        i += 1
     }
-    if i + 2 != args.len() || args[i + 1].starts_with("-") || p.count && p.search.list { return .None }
-    let pattern = args[i]
-    if pattern.is_empty() || pattern.len() > 256 || pattern.contains("\n") || pattern.contains("\r") { return .None }
-    if !p.search.fixed && !is_literal(pattern) || p.search.ignore_case && !is_ascii(pattern) { return .None }
-    p.search.pattern = pattern.clone()
-    p.search.path = args[i + 1].clone()
+    p.scan.fixed = matcher == "F"
+    p.scan.syntax = if matcher == "E" { .Extended } else { .Basic }
+    if !given {
+        if operands.is_empty() { return .None }
+        for line in operands[0].split("\n") { p.scan.patterns.push(line.clone()) }
+        operands = operands.slice(1, operands.len())
+    }
+    let s = p.scan
+    let context = seen.contains("A") || seen.contains("B") || seen.contains("C")
+    // GNU and BSD grep differ on these mixes, or a rare order of options matters.
+    if seen.contains("C") && (seen.contains("A") || seen.contains("B")) { return .None }
+    if s.only && (context || s.invert || s.word || s.whole_line) || s.max.is_some() && context || s.word && s.whole_line { return .None }
+    // Nothing can match here, and GNU grep then ends without a count.
+    if s.invert && s.count && !s.patterns.any(|line| !line.is_empty()) { return .None }
+    if (if s.count { 1u64 } else { 0 }) + (if s.list { 1u64 } else { 0 }) + (if s.list_misses { 1u64 } else { 0 }) + (if s.quiet { 1u64 } else { 0 }) > 1 { return .None }
+    if s.list || s.list_misses || s.quiet || s.count { p.scan.before = 0; p.scan.after = 0; p.scan.only = false }
+    if operands == ["-"] { operands = [] } else if operands.contains("-") || operands.contains("") { return .None }
+    if operands.is_empty() && p.recursive || operands.len() > 256 { return .None }
+    p.files = move operands
     .Some(move p)
 }
 
@@ -52,36 +153,156 @@ priv fn grep_leaf(path: str) -> Option<str> needs { std.sys.Fs } {
     .None
 }
 
-priv fn route_grep(call: ShimCall) -> Option<u8> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
-    if std.sys.Stdio.is_tty(1) || std.sys.Env.var_non_empty("GREP_OPTIONS").is_some() { return .None }
-    let p = grep_plan(call.args)?
-    let path = p.search.path.clone()
-    if p.recursive {
-        if !is_on("BLOODTOOLS_SHIM_GREP_DIRS") || path.ends_with("/") || (std.sys.Fs.lstat(path) ?? return .None).kind != .Dir { return .None }
-        path = grep_leaf(path)?
+/// Where the output goes, unless that is unknown.
+priv fn stdout_stat() -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    let fd = std.os.from_raw(1)
+    let got: Option<std.sys.Stat> = try std.sys.Fs.stat_fd(fd)
+    let _ = std.os.into_raw(move fd)
+    got
+}
+
+/// The program whose rules a search follows.
+@derive(Copy, Eq)
+priv enum Flavor { Gnu, Bsd, Ripgrep }
+
+/// What a grep or rg call needs before any byte is read.
+priv struct GrepJob { plan: GrepPlan, finder: Finder, flavor: Flavor }
+
+priv fn prepare_grep(call: ShimCall) -> GrepJob needs { std.sys.Fs, std.sys.Env } fails { NoRoute } {
+    if call.tty { fail NoRoute { why: "tty" } }
+    if std.sys.Env.var_non_empty("GREP_OPTIONS").is_some() || std.sys.Env.var("POSIXLY_CORRECT").is_some() { fail NoRoute { why: "env" } }
+    let plan = grep_plan(call.args) ?? { fail NoRoute { why: "flags" } }
+    if plan.recursive {
+        // One regular file below the folder leaves no order and no skipping to differ on.
+        if plan.files.len() != 1 || !is_on("BLOODTOOLS_SHIM_GREP_DIRS") || plan.files[0].ends_with("/") { fail NoRoute { why: "dir" } }
+        if !((try std.sys.Fs.lstat(plan.files[0])) is .Ok(st) && st.kind == .Dir) { fail NoRoute { why: "dir" } }
+        plan.files = [grep_leaf(plan.files[0]) ?? { fail NoRoute { why: "dir" } }]
+        if plan.names.is_empty() { plan.names = "H" }
     }
-    let data = plain_text(path)?
-    if p.search.ignore_case && !is_ascii(data) || !data.is_empty() && !data.ends_with("\n") { return .None }
-    let name = parse_argv0_basename(path)
-    if !is_literal(name.replace(".", "")) || name.contains("!") || name.starts_with("-") { return .None }
-    let parent = std.path.parent(path) ?? ""
-    let dir = if parent.is_empty() { "." } else { parent }
-    if !path.ends_with(name) { return .None }
-    let around = std.sys.Fs.list(dir) ?? return .None
-    if around.len() > 4096 { return .None }
-    // bcode's basename glob descends into every directory.
-    for e in around { if !(e.kind is .File) { return .None } }
-    let bcode = find_blood("bcode", call.self_path)?
-    let found = search_hits(bcode, p.search, dir, name, true)?
-    // A skipped file looks like a miss. As with rg, ask the real program to confirm it.
-    for hit in found.matches { if hit.path != name { return .None } }
-    let show = p.prefix == "H" || p.recursive && p.prefix != "h"
-    let any = false
-    let rows = rg_text(data, found.matches, p.search, if show { path } else { "" }, mut any)?
-    if p.search.list { write_stdout("$path\n") }
-    else if p.count {
-        let prefix = if show { "$path:" } else { "" }
-        write_stdout("$prefix${found.matches.len()}\n")
-    } else { write_stdout(rows) }
-    .Some(0)
+    let bsd = std.os.macos() && (find_real("grep", call.self_path, call.depth) ?? "") == "/usr/bin/grep"
+    let finder = make_finder(plan.scan, !bsd) ?? { fail NoRoute { why: "regex" } }
+    check_input(call, plan)?
+    GrepJob { plan, finder: move finder, flavor: if bsd { .Bsd } else { .Gnu } }
+}
+
+/// Whether this process may read what the call names: piped input, or regular files that are not the output too.
+priv fn check_input(call: ShimCall, plan: GrepPlan) needs { std.sys.Fs } fails { NoRoute } {
+    if plan.files.is_empty() {
+        let st = std.sys.stdin_stat() ?? { fail NoRoute { why: "stdin" } }
+        // After -m grep leaves the position of a file behind the last line it used.
+        if call.stdin_tty || st.kind == .File && plan.scan.max.is_some() { fail NoRoute { why: "stdin" } }
+    }
+    let sink = stdout_stat()
+    for path in plan.files {
+        let .Ok(st) = stat_follow(path) else { fail NoRoute { why: "file" } }
+        if st.kind == .Dir { fail NoRoute { why: "dir" } }
+        if st.kind != .File || st.len > SCAN_MAX { fail NoRoute { why: "file" } }
+        // grep warns when it would read its own output.
+        if sink is .Some(out) && out.kind == .File && out.file_id() == st.file_id() { fail NoRoute { why: "file" } }
+    }
+}
+
+/// Exit status of a finished search. `.None` for `-L` where versions of GNU grep disagree.
+priv fn grep_status(job: GrepJob, matched: u64, files: u64) -> Option<u8> {
+    let code = if matched > 0 { 0u8 } else { 1 }
+    // Since 3.5 GNU grep reports success when -L lists a file.
+    if job.plan.scan.list_misses && job.flavor == .Gnu && (matched > 0) != (matched < files) { return .None }
+    .Some(code)
+}
+
+/// Prints everything at once. A reader that has gone away ends grep with SIGPIPE, which a shell reports as 141.
+priv fn print_scan(out: std.bytes.Bytes) -> u8 needs { std.sys.Stdio } {
+    if out.is_empty() { return 0 }
+    let open = std.sys.Stdio.write_out_or_broken_pipe(out.view_of()) ?? return 2
+    if open { 0 } else { 141 }
+}
+
+priv fn grep_files(job: GrepJob) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { NoRoute } {
+    let plan = job.plan
+    let s = Scan {}
+    let matched = 0u64
+    let bytes = 0u64
+    let show = plan.names == "H" || plan.names.is_empty() && plan.files.len() > 1
+    for path in plan.files {
+        let data = scan_file(path) ?? { fail NoRoute { why: "file" } }
+        bytes += data.len()
+        if bytes > 4 * SCAN_MAX || !is_plain(data, plan.scan.ignore_case) { fail NoRoute { why: "file" } }
+        s.next_file()
+        s.ascii = std.bytes.find_non_ascii(data, 0, data.len()) == data.len()
+        let prefix = if show { path.clone() } else { "" }
+        scan_lines(job.finder, plan.scan, mut s, prefix, data, data.len())
+        if s.undecided || job.flavor == .Ripgrep && std.bytes.starts_with(data, "\u{FEFF}") { fail NoRoute { why: "file" } }
+        finish_file(plan.scan, mut s, prefix, path)
+        if s.selected > 0 { matched += 1; if plan.scan.quiet { return 0 } }
+    }
+    let code = grep_status(job, matched, plan.files.len()) ?? { fail NoRoute { why: "flags" } }
+    let printed = print_scan(s.out)
+    if printed == 0 { code } else { printed }
+}
+
+/// Output that grep would have flushed by now. A slow producer may never fill the rest.
+priv const PENDING: u64 = 4096
+
+/// Searches piped input as it arrives and prints at the end, so that a surprise late in the stream can
+/// still go to the real program. `replay` then names a file with the input that is already read.
+priv fn grep_stdin(job: GrepJob, mut replay: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ShimSys } fails { NoRoute } {
+    let plan = job.plan.scan
+    let label = if job.flavor == .Ripgrep { "<stdin>" } else { "(standard input)" }
+    let prefix = if job.plan.names == "H" { label } else { "" }
+    let s = Scan { ascii: true }
+    let data = std.bytes.Bytes.new()
+    let regular = std.sys.stdin_stat() is .Some(st) && st.kind == .File
+    let start = if regular { ShimSys.lseek(0, 0, std.os.SEEK_CUR) } else { 0i64 }
+    // Up to here the input is whole lines of plain text.
+    let checked = 0u64
+    let trouble = false
+    loop {
+        let n = std.sys.Stdio.read_in(mut data) catch { std.sys.IoError { .. } => { trouble = true; break } }
+        let end = if n == 0 { data.len() } else { match std.bytes.rfind_byte(data.view_range(checked, data.len()), '\n') { .Some(k) => checked + k + 1, .None => checked } }
+        if end > checked {
+            let part = data.view_range(checked, end)
+            if !is_plain(part, plan.ignore_case) || checked == 0 && job.flavor == .Ripgrep && std.bytes.starts_with(part, "\u{FEFF}") { trouble = true; break }
+            s.ascii = s.ascii && std.bytes.find_non_ascii(part, 0, part.len()) == part.len()
+            scan_lines(job.finder, plan, mut s, prefix, data.view_of(), end)
+            checked = end
+            if s.undecided { trouble = true; break }
+            if s.done { break }
+        }
+        if n == 0 { break }
+        if data.len() > SCAN_MAX || s.out.len() >= PENDING && !stdin_ready(100) { trouble = true; break }
+    }
+    let code: Option<u8> = if trouble { .None } else { grep_status(job, if s.selected > 0 { 1 } else { 0 }, 1) }
+    if code is .Some(status) {
+        finish_file(plan, mut s, prefix, label)
+        let printed = print_scan(s.out)
+        return if printed == 0 { status } else { printed }
+    }
+    // Hand over the input as if nothing had read it.
+    if regular { let _ = ShimSys.lseek(0, start, std.os.SEEK_SET) }
+    else { replay = save_input(data) ?? { std.sys.Stdio.eprintln("bloodtools shim: cannot save stdin"); return 2 } }
+    fail NoRoute { why: "stdin" }
+}
+
+/// Whether input or its end arrives within `ms` milliseconds.
+priv fn stdin_ready(ms: i32) -> bool needs { std.os.Libc } {
+    let batch = std.os.poll_batch(0, std.os.POLLIN)
+    (std.os.Libc.poll(mut batch, std.ffi.CNfds.from_u64(1), ms) ?? 1) != 0
+}
+
+/// Keeps what was read in a private file. The shell that replays it removes the file at once.
+priv fn save_input(data: std.bytes.Bytes) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+    let path = std.path.join(std.sys.temp_dir(), "bshim-in-${std.sys.Process.pid()}-${std.sys.Clock.now()}")
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600u32)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, data.view_of())?
+    path
+}
+
+/// Runs the real program behind the saved input and what still arrives. The exit status is the program's own.
+priv const REPLAY: str = r#"saved=$1; program=$2; shift 2; exec 3<"$saved" || exit 2; rm -f "$saved"; { /bin/cat <&3; exec /bin/cat; } | { exec 3<&-; case $program in */grep) PATH=${program%/*}; exec grep "$@" ;; esac; exec "$program" "$@"; }"#
+
+priv fn run_search(job: GrepJob, mut replay: str) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, ShimSys } fails { NoRoute }
+{
+    if job.plan.files.is_empty() { grep_stdin(job, mut replay)? } else { grep_files(job)? }
 }

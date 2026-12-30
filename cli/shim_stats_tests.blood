@@ -17,8 +17,8 @@ test "stats shows optional bpython beside the entire fleet and preserves rotatio
         let path = tmp.join("telemetry.jsonl")?
         let rows = ""
         for name in fleet_names() { rows.push(log_row(name, "run", "demo", 100, 1000)) }
-        let backup = log_row("bpython", "-m", "other", 99, 500)
-        rows.push(log_row("bpython", "-c", "demo", 101, 2000))
+        let backup = log_row("bpython", "module", "other", 99, 500)
+        rows.push(log_row("bpython", "inline", "demo", 101, 2000))
         std.sys.write_text(path, rows)?
         std.sys.write_text("$path.1", backup)?
         let args: Vec<str> = ["stats", "--file", path.clone(), "--days", "0"]

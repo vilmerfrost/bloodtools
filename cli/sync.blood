@@ -39,6 +39,7 @@ priv fn probe_local(opts: SyncOptions, self_path: str, mut target: SyncTarget)
     for tool in suite_tools() {
         if std.sys.which(std.path.join(dir, tool.name), .BinaryOnly) is .None { return }
     }
+    if !has_stdlib(dir) { return }
     target.complete = true
 }
 

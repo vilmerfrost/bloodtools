@@ -1,7 +1,7 @@
 namespace bloodtools
 
-// ripgrep calls that bcode answers. bcode does not report the files it skips, so by default only a search
-// of one named file goes there: a hit proves that the file was read, and no hit is checked with rg.
+// ripgrep calls that Blood answers. A search of one named file or of piped input runs in this process, as
+// for grep. A directory goes to bcode, and only on request: bcode does not report the files that it skips.
 
 priv struct RgPlan {
     pattern: str = "", path: str = "", glob: str = "",
@@ -15,8 +15,12 @@ priv struct RgHit { path: str, line: u64, text: str }
 @derive(std.Json)
 priv struct RgAnswer { matches: Vec<RgHit>, count: u64, total: u64, total_is_partial: bool, tokens: u64, truncated: bool }
 
-priv const RG_LONG: [(str, str); 8] = [("--ignore-case", "i"), ("--fixed-strings", "F"), ("--files-with-matches", "l"), ("--line-number", "n"),
-    ("--glob", "g"), ("--context", "C"), ("--after-context", "A"), ("--before-context", "B")]
+priv const RG_LONG: [(str, str); 23] = [("--ignore-case", "i"), ("--fixed-strings", "F"), ("--files-with-matches", "l"), ("--line-number", "n"),
+    ("--glob", "g"), ("--context", "C"), ("--after-context", "A"), ("--before-context", "B"), ("--regexp", "e"), ("--max-count", "m"), ("--no-line-number", "N"),
+    ("--count", "c"), ("--quiet", "q"), ("--invert-match", "v"), ("--word-regexp", "w"), ("--line-regexp", "x"), ("--only-matching", "o"), ("--case-sensitive", "s"),
+    ("--with-filename", "H"), ("--no-filename", "I"), ("--no-heading", "_"), ("--no-messages", "_"), ("--color", "K")]
+priv const RG_VALUED: str = "gCABemK"
+priv const RG_SWITCHES: str = "iFlnNcqvwxosHI_"
 priv const BCODE_MAX_FILE: u64 = 2097152
 
 priv const RG_META: str = "\\.+*?()|[]{}^$$"
@@ -50,7 +54,7 @@ priv fn rg_flags(args: Vec<str>, mut i: u64) -> Option<Vec<(str, str)>> {
     if a.starts_with("--") {
         let eq = a.find("=") ?? a.len()
         let letter = for pair in RG_LONG { if pair.0 == a[..eq] { break pair.1.clone() } } else { return .None }
-        let valued = "gCAB".contains(letter)
+        let valued = RG_VALUED.contains(letter)
         if !valued { if eq < a.len() { return .None }; return .Some([(letter, "")]) }
         if eq < a.len() { return .Some([(letter, a[eq + 1..].clone())]) }
         if i >= args.len() { return .None }
@@ -60,8 +64,9 @@ priv fn rg_flags(args: Vec<str>, mut i: u64) -> Option<Vec<(str, str)>> {
     if !is_ascii(a) { return .None }
     for k in 1..a.len() {
         let letter = a[k..k + 1].clone()
-        if "iFln".contains(letter) { out.push((letter, "")); continue }
-        if !"gCAB".contains(letter) { return .None }
+        if letter == "K" || letter == "_" { return .None }
+        if RG_SWITCHES.contains(letter) { out.push((letter, "")); continue }
+        if !RG_VALUED.contains(letter) { return .None }
         if k + 1 < a.len() { out.push((letter, a[k + 1..].clone())); return .Some(move out) }
         if i >= args.len() { return .None }
         i += 1
@@ -70,33 +75,41 @@ priv fn rg_flags(args: Vec<str>, mut i: u64) -> Option<Vec<(str, str)>> {
     .Some(move out)
 }
 
+/// Every flag with its value, and the operands.
+priv fn rg_words(args: Vec<str>, mut words: Vec<str>) -> Option<Vec<(str, str)>> {
+    let out: Vec<(str, str)> = []
+    let i: u64 = 0
+    while i < args.len() {
+        if !args[i].starts_with("-") { words.push(args[i].clone()); i += 1; continue }
+        if args[i].len() < 2 || args[i] == "--" { return .None }
+        out.append_move(move rg_flags(args, mut i)?)
+    }
+    .Some(move out)
+}
+
+priv fn rg_number(value: str) -> Option<u64> {
+    if value.is_empty() || value.len() > 6 || !std.text.is_ascii_digit(value.byte(0)) { return .None }
+    .Some(std.num.parse_u64(value) ?? return .None)
+}
+
+/// A literal search for bcode.
 priv fn rg_plan(args: Vec<str>) -> Option<RgPlan> {
     let plan = RgPlan {}
     let around: u64 = 0
     let seen = Set.new<str>()
     let words: Vec<str> = []
-    let i: u64 = 0
-    while i < args.len() {
-        if !args[i].starts_with("-") { words.push(args[i].clone()); i += 1; continue }
-        if args[i].len() < 2 || args[i] == "--" { return .None }
-        for (letter, value) in rg_flags(args, mut i)? {
-            let valued = "gCAB".contains(letter)
-            if !seen.insert(letter.clone()) && valued { return .None }
-            let n: u64 = 0
-            if valued && letter != "g" {
-                n = std.num.parse_u64(value) ?? return .None
-                if n > 1000000 { return .None }
-            }
-            match letter {
-                "i" => plan.ignore_case = true,
-                "F" => plan.fixed = true,
-                "l" => plan.list = true,
-                "n" => plan.numbers = true,
-                "g" => plan.glob = value.clone(),
-                "C" => around = n,
-                "A" => plan.after = n,
-                _ => plan.before = n,
-            }
+    for (letter, value) in rg_words(args, mut words)? {
+        if !seen.insert(letter.clone()) && RG_VALUED.contains(letter) { return .None }
+        match letter {
+            "i" => plan.ignore_case = true,
+            "F" => plan.fixed = true,
+            "l" => plan.list = true,
+            "n" => plan.numbers = true,
+            "g" => plan.glob = value.clone(),
+            "C" => around = rg_number(value)?,
+            "A" => plan.after = rg_number(value)?,
+            "B" => plan.before = rg_number(value)?,
+            _ => return .None,
         }
     }
     if !seen.contains("A") { plan.after = around }
@@ -109,6 +122,56 @@ priv fn rg_plan(args: Vec<str>) -> Option<RgPlan> {
     if plan.ignore_case && !is_ascii(plan.pattern) { return .None }
     if seen.contains("g") && (plan.glob.is_empty() || plan.glob.starts_with("!") || plan.glob.contains("/")) { return .None }
     .Some(move plan)
+}
+
+/// A search of one file or of standard input for this process.
+priv fn rg_scan_plan(args: Vec<str>) -> Option<GrepPlan> {
+    let p = GrepPlan { scan: ScanPlan { syntax: .Rust } }
+    let words: Vec<str> = []
+    let seen = Set.new<str>()
+    for (letter, value) in rg_words(args, mut words)? {
+        let fresh = seen.insert(letter.clone())
+        if !fresh && letter != "e" && RG_VALUED.contains(letter) { return .None }
+        match letter {
+            "i" => p.scan.ignore_case = true,
+            "F" => p.scan.fixed = true,
+            "l" => p.scan.list = true,
+            "n" => p.scan.numbers = true,
+            "c" => p.scan.count = true,
+            "q" => p.scan.quiet = true,
+            "v" => p.scan.invert = true,
+            "w" => p.scan.word = true,
+            "x" => p.scan.whole_line = true,
+            "o" => p.scan.only = true,
+            "H" => p.names = "H",
+            "e" => p.scan.patterns.push(value.clone()),
+            "m" => { let n = rg_number(value)?; if n == 0 { return .None }; p.scan.max = .Some(n) },
+            "C" => { p.scan.before = rg_number(value)?; p.scan.after = p.scan.before },
+            "A" => p.scan.after = rg_number(value)?,
+            "B" => p.scan.before = rg_number(value)?,
+            "K" => if value != "never" && value != "auto" { return .None },
+            // The defaults of rg without a terminal.
+            "N" | "I" | "_" | "s" => (),
+            _ => return .None,
+        }
+    }
+    let s = p.scan.clone()
+    let context = seen.contains("A") || seen.contains("B") || seen.contains("C")
+    if seen.contains("C") && (seen.contains("A") || seen.contains("B")) || seen.contains("n") && seen.contains("N") || seen.contains("i") && seen.contains("s") ||
+        seen.contains("H") && seen.contains("I") || s.word && s.whole_line { return .None }
+    if s.only && (context || s.invert || s.word || s.whole_line || s.count) || s.max.is_some() && context { return .None }
+    if (if s.count { 1u64 } else { 0 }) + (if s.list { 1u64 } else { 0 }) + (if s.quiet { 1u64 } else { 0 }) > 1 { return .None }
+    if s.list || s.quiet || s.count { p.scan.before = 0; p.scan.after = 0 }
+    if s.patterns.is_empty() {
+        if words.is_empty() { return .None }
+        p.scan.patterns.push(words[0].clone())
+        words = words.slice(1, words.len())
+    }
+    for line in p.scan.patterns { if line.contains("\n") { return .None } }
+    // rg searches several files side by side, in no fixed order.
+    if words.len() > 1 || words.contains("") { return .None }
+    p.files = move words
+    .Some(move p)
 }
 
 /// The text of a file that bcode and rg read alike.
@@ -158,56 +221,22 @@ priv fn stdin_has_data() -> bool needs { std.sys.Fs } {
     true
 }
 
-// The grep shim attributes its finished search separately from rg.
-priv fn search_answer(bcode: str, argv: Vec<str>, grep: bool) -> Option<str> needs { std.sys.Process, std.sys.Env } {
-    if !grep { return blood_answer(bcode, argv) }
-    let cmd = std.sys.command(bcode)
-    cmd.args = argv.clone()
-    cmd.timeout_ns = 30_000_000_000
-    let env = ["$k=$v" for (k, v) in std.sys.Env.vars() if k != "BLOODTOOLS_TELEMETRY"]
-    env.push("BLOODTOOLS_TELEMETRY=0")
-    cmd.env = .Some(move env)
-    let out = std.sys.Process.run_status(cmd) ?? return .None
-    if out.status is .Code { code: 0 } && out.stderr.is_empty() { .Some(out.stdout.clone()) } else { .None }
-}
-
-priv fn rg_search(bcode: str, plan: RgPlan, repo: str, glob: str) -> Option<RgAnswer> needs { std.sys.Process, std.sys.Env } {
-    search_hits(bcode, plan, repo, glob, false)
-}
-
-priv fn search_hits(bcode: str, plan: RgPlan, repo: str, glob: str, grep: bool) -> Option<RgAnswer> needs { std.sys.Process, std.sys.Env } {
+/// The hits of bcode below `repo`.
+priv fn search_hits(bcode: str, plan: RgPlan, repo: str, glob: str) -> Option<RgAnswer> needs { std.sys.Process, std.sys.Env } {
+    let env = std.sys.EnvMap.set(std.sys.Env.snapshot(), "BLOODTOOLS_TELEMETRY", "0") ?? return .None
     // bcode 2.5.0 has no -i, but every version reads (?i) in an expression.
     let pattern = if plan.ignore_case { "(?i)${escaped(plan.pattern)}" } else { plan.pattern.clone() }
     let argv: Vec<str> = ["search", pattern, "--repo", repo.clone(), "--json", "--max-matches", "100000"]
     if plan.ignore_case { argv.push("--regex") }
     if !glob.is_empty() { argv.push("--glob"); argv.push(glob.clone()) }
-    let found = std.json.decode<RgAnswer>(search_answer(bcode, argv, grep)?) catch { std.json.Bad { .. } => return .None }
+    let found = std.json.decode<RgAnswer>(quiet_answer(bcode, argv, env)?) catch { std.json.Bad { .. } => return .None }
     if found.truncated || found.total_is_partial || found.total != found.matches.len() || found.matches.is_empty() { return .None }
     .Some(move found)
 }
 
-priv fn rg_file(bcode: str, plan: RgPlan) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let data = plain_text(plan.path)?
-    let name = parse_argv0_basename(plan.path)
-    // The name stands for itself as a glob.
-    if !plan.path.ends_with(name) || !is_literal(name.replace(".", "")) || name.contains("!") { return .None }
-    let parent = std.path.parent(plan.path) ?? ""
-    let dir = if parent.is_empty() { "." } else { parent }
-    // bcode walks every folder below `dir` before it looks at one file.
-    let around = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return .None }
-    if around.len() > 4096 { return .None }
-    for e in around { if !(e.kind is .File) { return .None } }
-    let found = rg_search(bcode, plan, dir, name)?
-    for h in found.matches { if h.path != name { return .None } }
-    if plan.list { return .Some("${plan.path}\n") }
-    let any = false
-    rg_text(data, found.matches, plan, "", mut any)
-}
-
 priv fn rg_dir(bcode: str, plan: RgPlan) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    if plan.path.is_empty() && stdin_has_data() { return .None }
     let root = if plan.path.is_empty() { "." } else { plan.path }
-    let found = rg_search(bcode, plan, root, plan.glob)?
+    let found = search_hits(bcode, plan, root, plan.glob)?
     let lead = if plan.path.is_empty() || plan.path.ends_with("/") { plan.path.clone() } else { "${plan.path}/" }
     let out = ""
     let any = false
@@ -226,13 +255,25 @@ priv fn rg_dir(bcode: str, plan: RgPlan) -> Option<str> needs { std.sys.Fs, std.
     if out.is_empty() { .None } else { .Some(move out) }
 }
 
-priv fn route_rg(call: ShimCall) -> Option<u8> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
-    let plan = rg_plan(call.args)?
+priv fn prepare_rg(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { NoRoute } {
     // On a terminal rg adds colours and headings.
-    if std.sys.Stdio.is_tty(1) || std.sys.Env.var_non_empty("RIPGREP_CONFIG_PATH").is_some() { return .None }
-    let one_file = !plan.path.is_empty() && (try std.sys.Fs.lstat(plan.path)) is .Ok(st) && st.kind == .File
-    if !one_file && !is_on("BLOODTOOLS_SHIM_RG_DIRS") || one_file && !plan.glob.is_empty() { return .None }
-    let bcode = find_blood("bcode", call.self_path)?
-    write_stdout(if one_file { rg_file(bcode, plan)? } else { rg_dir(bcode, plan)? })
-    .Some(0)
+    if call.tty { fail NoRoute { why: "tty" } }
+    if std.sys.Env.var_non_empty("RIPGREP_CONFIG_PATH").is_some() { fail NoRoute { why: "env" } }
+    let words: Vec<str> = []
+    if rg_words(call.args, mut words).is_none() { fail NoRoute { why: "flags" } }
+    let path = if words.is_empty() { "" } else { words[words.len() - 1].clone() }
+    let scan = rg_scan_plan(call.args)
+    if scan is .Some(plan) {
+        let folder = if plan.files.is_empty() { !stdin_has_data() } else { stat_follow(plan.files[0]) is .Ok(st) && st.kind == .Dir }
+        if !folder {
+            let finder = make_finder(plan.scan, true) ?? { fail NoRoute { why: "regex" } }
+            check_input(call, plan)?
+            return .Search { job: GrepJob { plan: plan.clone(), finder: move finder, flavor: .Ripgrep } }
+        }
+    }
+    let plan = rg_plan(call.args) ?? { fail NoRoute { why: if stat_follow(path) is .Ok(st) && st.kind == .Dir { "dir" } else { "flags" } } }
+    let folder = if plan.path.is_empty() { !stdin_has_data() } else { stat_follow(plan.path) is .Ok(st) && st.kind == .Dir }
+    if !folder { fail NoRoute { why: "flags" } }
+    if !is_on("BLOODTOOLS_SHIM_RG_DIRS") { fail NoRoute { why: "dir" } }
+    .Folder { bcode: find_blood("bcode", call.self_path) ?? { fail NoRoute { why: "missing" } }, plan }
 }

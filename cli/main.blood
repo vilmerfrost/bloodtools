@@ -1,10 +1,49 @@
 namespace bloodtools
 
+priv const USAGE: str = r#"bloodtools VERSION — unified pure-Blood multi-call CLI & single-file bundle
+
+Usage:
+  bloodtools [list] [--json]                              List suite tools and status
+  bloodtools <tool> [args...]                             Dispatch to a suite tool (or via symlink)
+  bloodtools update [--check] [--version vX.Y.Z] [--sha256 HEX]
+                    [--single-file | --tarball] [--dir DIR] [--force] [--base-url URL] [--json]
+                                                          Check or install a verified release
+  bloodtools sync --pin FILE [--all | --host NAME | --hosts CSV] [--remote-only]
+                  [--dir DIR] [--single-file | --tarball] [--check] [--force]
+                  [--base-url URL] [--bssh-bin PATH] [--json]
+                                                          Verify SHA-256 pins and sync locally or over bssh
+  bloodtools versions [--json] [--no-cache]              Inventory installed versions and SHA-256
+  bloodtools stats [--days N | --since WHEN] [--until WHEN] [--tool NAME] [--project NAME] [--model NAME]
+                   [--account NAME] [--provider NAME] [--errors-only] [--exclude-tmp] [--by-project] [--by-cmd]
+                   [--by-error] [--by-model] [--by-account] [--top N] [--json] [--file PATH]
+                                                          Summarize local calls
+  bloodtools stats --reset [--tool NAME | --before WHEN]  Clear the log or a part of it
+  bloodtools shims enable|disable|status [--dir DIR] [--bin-dir BIN_DIR] [--tools CSV] [--json]
+                                                          Try Blood for git, pytest, rg, jq, grep and python3
+  bloodtools shim explain [--json] -- COMMAND [ARGS...]   Show where a shim sends a call, without running it
+  bloodtools guide [--json]                               Show agent command alternatives
+  bloodtools doctor [--json] [--pin FILE]                Check PATH, versions and offline smoke probes
+  bloodtools pack --bin-dir DIR --out FILE [--share-dir DIR] [--self PATH]
+                                                          Build a single-file BLDTLS02 bundle
+  bloodtools pack compare BUNDLE ARCHIVE [--json]         Prove that a bundle and a tarball hold the same files
+  bloodtools unpack [--prefix DIR] [--symlinks]           Extract & verify the embedded files
+  bloodtools verify [--file PATH]                         Verify SHA-256 of the embedded files
+  bloodtools install-links [--src-root DIR] [--prefix DIR] [--force]
+                                                          Symlink bloodtools + built or bundled tools into prefix
+  bloodtools mcp-config [bview|bbrain|bsynth|bcomp|bdiff-live|bssh|broute|bcode|bcloud|bedit|bproxy|bsandbox|all]
+                                                          Print MCP servers by name or CSV (bproxy and bsandbox wrap bcode)
+  bloodtools upgrade-check --boat [--repos-dir DIR] [--snapshot NAME] [--jobs N] [--only CSV] [--dry-run] [--json]
+                                                          Check, lint and test all 24 repos in Boat Linux sandboxes
+  bloodtools ship --boat --out DIR [--repos-dir DIR] [--snapshot NAME] [--dry-run] [--json]
+                                                          Build, pack, compare and rehearse the Linux release in Boat
+  bloodtools version | --version | -V | --help                 Print version or usage
+
+Tools:
+"#
+
 pub fn usage_text() -> str {
-    let help = "bloodtools ${VERSION} — unified pure-Blood multi-call CLI & single-file bundle\n\nUsage:\n  bloodtools [list] [--json]                              List suite tools and status\n  bloodtools <tool> [args...]                             Dispatch to a suite tool (or via symlink)\n  bloodtools update [--check] [--version vX.Y.Z] [--sha256 HEX]\n                    [--single-file | --tarball] [--dir DIR] [--force] [--base-url URL] [--json]\n                                                          Check or install a verified release\n  bloodtools sync --pin FILE [--all | --host NAME | --hosts CSV] [--remote-only]\n                  [--dir DIR] [--single-file | --tarball] [--check] [--force]\n                  [--base-url URL] [--bssh-bin PATH] [--json]\n                                                          Verify SHA-256 pins and sync locally or over bssh\n  bloodtools versions [--json] [--no-cache]              Inventory installed versions and SHA-256\n  bloodtools stats [--days N] [--tool NAME] [--project NAME] [--by-project]\n                   [--json] [--reset] [--file PATH]       Summarize local calls or clear the log\n  bloodtools shims enable|disable|status [--dir DIR] [--bin-dir BIN_DIR] [--tools CSV] [--json]\n                                                          Try Blood for git (including init, rev-parse and fenced add), pytest, rg, jq, grep and python3\n  bloodtools guide [--json]                               Show agent command alternatives\n  bloodtools doctor [--json] [--pin FILE]                Check PATH, versions and offline smoke probes (bpython optional)\n  bloodtools pack --bin-dir DIR --out FILE [--self PATH]  Build single-file BLDTLS01 bundle\n  bloodtools unpack [--prefix DIR] [--symlinks]           Extract & verify embedded binaries\n  bloodtools verify [--file PATH]                         Verify SHA-256 of embedded binaries\n  bloodtools install-links [--src-root DIR] [--prefix DIR] [--force]\n                                                          Symlink bloodtools + built or bundled tools into prefix\n  bloodtools mcp-config [bview|bbrain|bsynth|bcomp|bdiff-live|bssh|broute|bcode|bcloud|bedit|bproxy|bsandbox|all]\n                                                          Print MCP servers by name or CSV (bproxy and bsandbox wrap bcode)\n  bloodtools version | --version | -V | --help                 Print version or usage\n\nTools:\n"
-    for t in all_known_tools() {
-        help = "${help}  ${pad_right(t.name, 12)} ${t.summary}\n"
-    }
+    let help = USAGE.replace("bloodtools VERSION", "bloodtools $VERSION")
+    for t in suite_tools() { help.push("  ${pad_right(t.name, 12)} ${t.summary}\n") }
     "${help}\nHook routing: bloodtools bguard dispatch --help\nShared libraries (source only): bsafe, bcow, btelemetry\n"
 }
 
@@ -15,152 +54,6 @@ priv fn take_flag_value(args: Vec<str>, idx: u64, flag: str) -> str fails { CliE
     args[idx + 1u64].clone()
 }
 
-priv const STATS_HELP: str = r#"Use this instead of reading the local telemetry log by hand.
-  bloodtools stats [--days N] [--tool NAME] [--project NAME] [--by-project] [--json] [--file PATH]
-  bloodtools stats --reset [--file PATH] [--json]
-
-Show the last 7 days by default. Use --days 0 for all history.
-Includes optional bpython calls when logged. Use --tool bpython to isolate them.
---project matches the project basename. JSON always includes both groupings.
-See Blood calls and the three most frequent fallback reasons per shim (JSON: shims[].top_fallbacks).
---file overrides BLOODTOOLS_TELEMETRY_FILE and the default cache path.
---reset removes the entire log and its .1 backup. Use a dedicated log file.
-Examples:
-  bloodtools stats --tool bcode --days 30 --by-project
-  bloodtools stats --project demo --json
-"#
-
-priv struct StatsOptions {
-    days: u64 = 7,
-    tool: str = "",
-    project: str = "",
-    path: str = "",
-    by_project: bool = false,
-    json: bool = false,
-    reset: bool = false,
-}
-
-priv fn stats_options(args: Vec<str>) -> StatsOptions fails { CliError } {
-    let opts = StatsOptions {}
-    let seen = Set.new<str>()
-    let i = 1u64
-    while i < args.len() {
-        let flag = args[i]
-        if !seen.insert(flag.clone()) { fail CliError.InvalidArgs { detail: "duplicate flag $flag" } }
-        match flag {
-            "--reset" => { opts.reset = true },
-            "--json" => { opts.json = true },
-            "--by-project" => { opts.by_project = true },
-            "--days" | "--tool" | "--project" | "--file" => {
-                let value = take_flag_value(args, i, flag)?
-                i += 1
-                if flag == "--days" {
-                    opts.days = std.num.parse_u64(value) ?? { fail CliError.InvalidArgs { detail: "--days requires a nonnegative integer" } }
-                } else if flag == "--tool" { opts.tool = move value }
-                else if flag == "--project" { opts.project = move value }
-                else { opts.path = move value }
-            },
-            _ => {
-                let name = flag[..flag.find("=") ?? flag.len()]
-                fail CliError.InvalidArgs { detail: "unknown flag $name" }
-            },
-        }
-        i += 1
-    }
-    if opts.reset && (seen.contains("--days") || seen.contains("--tool") || seen.contains("--project") || opts.by_project) {
-        fail CliError.InvalidArgs { detail: "--reset clears the entire log and cannot take filters or --by-project" }
-    }
-    move opts
-}
-
-@derive(std.Json)
-priv struct StatsRow {
-    name: str, calls: u64, errors: u64,
-    p50_ms: f64, p95_ms: f64, p50_rss_mib: f64, max_rss_mib: f64,
-    total_out_bytes: u64, total_est_tokens: u64,
-}
-
-@derive(std.Json)
-priv struct StatsReport {
-    total_calls: u64, total_errors: u64, total_out_bytes: u64, total_est_tokens: u64,
-    malformed_lines: u64, by_tool: Vec<StatsRow>, by_project: Vec<StatsRow>,
-    // Left out when no shim passed a call on.
-    @std.Json(omit_empty)
-    shims: Vec<ShimRate> = [],
-}
-
-priv fn stats_rows(groups: Vec<btelemetry.ToolStats>) -> Vec<StatsRow> {
-    let rows = Vec.with_capacity<StatsRow>(groups.len())
-    for g in groups {
-        rows.push(StatsRow {
-            name: g.name.clone(), calls: g.calls, errors: g.errors,
-            p50_ms: g.p50_us.to_f64() / 1000.0, p95_ms: g.p95_us.to_f64() / 1000.0,
-            p50_rss_mib: g.p50_rss_kb.to_f64() / 1024.0, max_rss_mib: g.max_rss_kb.to_f64() / 1024.0,
-            total_out_bytes: g.total_out_bytes, total_est_tokens: g.total_est_tokens,
-        })
-    }
-    move rows
-}
-
-// Round to thousandths without multiplying the entire counter by 1000.
-priv fn stats_decimal(n: u64, scale: u64) -> str {
-    let fraction = ((n % scale) * 1000 + scale / 2) / scale
-    let digits = "${1000 + fraction % 1000}"
-    "${n / scale + fraction / 1000}.${digits[1..]}"
-}
-
-priv fn stats_table(title: str, groups: Vec<btelemetry.ToolStats>) -> str {
-    let width = 12u64
-    for g in groups { width = std.num.max(width, g.name.len()) }
-    let text = "${pad_right(title, width)}  Calls    Errors   p50 ms     p95 ms     RSS p50 MiB  RSS max MiB  Stdout B     Est tokens\n"
-    for g in groups {
-        let name = if g.name.is_empty() { "(unknown)" } else { g.name.clone() }
-        text.push("${pad_right(name, width)}  ${pad_right("${g.calls}", 7)}  ${pad_right("${g.errors}", 7)}  ")
-        text.push("${pad_right(stats_decimal(g.p50_us, 1000), 9)}  ${pad_right(stats_decimal(g.p95_us, 1000), 9)}  ")
-        text.push("${pad_right(stats_decimal(g.p50_rss_kb, 1024), 11)}  ${pad_right(stats_decimal(g.max_rss_kb, 1024), 11)}  ")
-        text.push("${pad_right("${g.total_out_bytes}", 11)}  ${g.total_est_tokens}\n")
-    }
-    move text
-}
-
-priv fn render_stats(s: btelemetry.StatsSummary, rates: Vec<ShimRate>, opts: StatsOptions) -> str {
-    if opts.json {
-        let report = StatsReport {
-            total_calls: s.total_calls, total_errors: s.total_errors,
-            total_out_bytes: s.total_out_bytes, total_est_tokens: s.total_est_tokens,
-            malformed_lines: s.malformed_lines, by_tool: stats_rows(s.by_tool), by_project: stats_rows(s.by_project),
-            shims: rates.clone(),
-        }
-        return "${std.json.encode(report)}\n"
-    }
-    let text = "${s.total_calls} calls, ${s.total_errors} errors, ${s.total_out_bytes} stdout bytes, ${s.total_est_tokens} estimated tokens\n"
-    if s.malformed_lines > 0 { text.push("Skipped ${s.malformed_lines} malformed log lines.\n") }
-    text.push("\n${stats_table("Tool", s.by_tool)}")
-    if opts.by_project { text.push("\n${stats_table("Project", s.by_project)}") }
-    if !rates.is_empty() { text.push("\n${shim_rates_text(rates)}") }
-    move text
-}
-
-priv fn run_stats_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
-    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
-        write_stdout(STATS_HELP)
-        return 0
-    }
-    let opts = try { stats_options(args)? } catch {
-        err => { std.sys.Stdio.eprintln("bloodtools stats: ${err.describe()}\nSee bloodtools stats --help"); return 2 },
-    }
-    if opts.path.is_empty() { opts.path = btelemetry.default_log_path() }
-    if opts.reset {
-        btelemetry.reset_log(opts.path) ?? { std.sys.Stdio.eprintln("bloodtools stats: could not reset log"); return 1 }
-        write_stdout(if opts.json { "{\"reset\":true}\n" } else { "Telemetry log reset.\n" })
-        return 0
-    }
-    let now = std.sys.Clock.wall().ns / 1000000000
-    let (summary, rates) = stats_with_reasons(opts, now)
-    write_stdout(render_stats(summary, rates, opts))
-    0
-}
-
 priv fn default_prefix() -> str needs { std.sys.Env } {
     match std.sys.Env.var_non_empty("HOME") {
         .Some(h) => std.path.join(std.path.join(h, ".local"), "bin"),
@@ -168,162 +61,17 @@ priv fn default_prefix() -> str needs { std.sys.Env } {
     }
 }
 
-priv fn run_pack_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
-    let bin_dir = ""
-    let out_path = ""
-    let base_self = self_path.clone()
-    let i: u64 = 1u64
-    let parsed: Result<(), CliError> = try {
-        while i < args.len() {
-            let a = args[i]
-            if a == "--bin-dir" {
-                bin_dir = take_flag_value(args, i, "--bin-dir")?
-                i = i + 2u64
-            } else if a == "--out" {
-                out_path = take_flag_value(args, i, "--out")?
-                i = i + 2u64
-            } else if a == "--self" {
-                base_self = take_flag_value(args, i, "--self")?
-                i = i + 2u64
-            } else {
-                fail CliError.InvalidArgs { detail: "unknown flag '${a}' for pack" }
-            }
-        }
-        if bin_dir.is_empty() || out_path.is_empty() {
-            fail CliError.InvalidArgs { detail: "pack requires --bin-dir <dir> and --out <file>" }
-        }
-    }
-    if parsed is .Err(err) {
-        std.sys.Stdio.eprintln("bloodtools pack: ${err.describe()}")
-        return 2u8
-    }
-    let summary = try {
-        pack_bundle(base_self, bin_dir, out_path)?
-    } catch {
-        err => {
-            std.sys.Stdio.eprintln("bloodtools pack: ${err.describe()}")
-            return 1u8
-        },
-    }
-    write_stdout("Packed ${summary.entries.len()} tool(s) into ${summary.out_path} (${format_size(summary.total_size)}, base ${format_size(summary.base_size)})\n")
-    for e in summary.entries {
-        write_stdout("  + ${pad_right(e.name, 12u64)} ${pad_right(format_size(e.size), 10u64)} sha256:${sha12_prefix(e.sha256_hex)}\n")
-    }
-    0u8
-}
-
-priv fn run_unpack_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
-    let prefix = default_prefix()
-    let symlinks = false
-    let i: u64 = 1u64
-    let parsed: Result<(), CliError> = try {
-        while i < args.len() {
-            let a = args[i]
-            if a == "--prefix" {
-                prefix = take_flag_value(args, i, "--prefix")?
-                i = i + 2u64
-            } else if a == "--symlinks" {
-                symlinks = true
-                i = i + 1u64
-            } else {
-                fail CliError.InvalidArgs { detail: "unknown flag '${a}' for unpack" }
-            }
-        }
-    }
-    if parsed is .Err(err) {
-        std.sys.Stdio.eprintln("bloodtools unpack: ${err.describe()}")
-        return 2u8
-    }
-    let rows = try {
-        unpack_bundle(self_path, prefix, symlinks)?
-    } catch {
-        err => {
-            std.sys.Stdio.eprintln("bloodtools unpack: ${err.describe()}")
-            return 1u8
-        },
-    }
-    write_stdout("Unpacked ${rows.len()} verified tool(s) into ${prefix}\n")
-    for r in rows {
-        write_stdout("  [OK] ${pad_right(r.name, 12u64)} ${pad_right(format_size(r.size), 10u64)} ${r.dest_path}\n")
-    }
-    0u8
-}
-
-priv fn run_verify_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
-    let target = self_path.clone()
-    let i: u64 = 1u64
-    let parsed: Result<(), CliError> = try {
-        while i < args.len() {
-            let a = args[i]
-            if a == "--file" {
-                target = take_flag_value(args, i, "--file")?
-                i = i + 2u64
-            } else {
-                fail CliError.InvalidArgs { detail: "unknown flag '${a}' for verify" }
-            }
-        }
-    }
-    if parsed is .Err(err) {
-        std.sys.Stdio.eprintln("bloodtools verify: ${err.describe()}")
-        return 2u8
-    }
-    let rows = try {
-        verify_bundle(target)?
-    } catch {
-        err => {
-            std.sys.Stdio.eprintln("bloodtools verify: ${err.describe()}")
-            return 1u8
-        },
-    }
-    let passed: u64 = 0u64
-    for r in rows {
-        let tag = if r.ok { "PASS" } else { "FAIL" }
-        if r.ok { passed = passed + 1u64 }
-        write_stdout("  [${tag}] ${pad_right(r.name, 12u64)} ${pad_right(format_size(r.size), 10u64)} sha256:${sha12_prefix(r.actual_sha256)}\n")
-    }
-    write_stdout("Verified ${passed}/${rows.len()} embedded tool(s) in ${target}\n")
-    if passed == rows.len() { 0u8 } else { 1u8 }
-}
-
 priv fn run_install_links_cmd(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
-    let src_root = "."
-    let prefix = default_prefix()
-    let force = false
-    let i: u64 = 1u64
-    let parsed: Result<(), CliError> = try {
-        while i < args.len() {
-            let a = args[i]
-            if a == "--src-root" {
-                src_root = take_flag_value(args, i, "--src-root")?
-                i = i + 2u64
-            } else if a == "--prefix" {
-                prefix = take_flag_value(args, i, "--prefix")?
-                i = i + 2u64
-            } else if a == "--force" {
-                force = true
-                i = i + 1u64
-            } else {
-                fail CliError.InvalidArgs { detail: "unknown flag '${a}' for install-links" }
-            }
-        }
+    let flags = command_flags(args, "install-links", ["--src-root", "--prefix"], ["--force"]) catch {
+        e => { std.sys.Stdio.eprintln("bloodtools install-links: ${e.describe()}"); return 2 },
     }
-    if parsed is .Err(err) {
-        std.sys.Stdio.eprintln("bloodtools install-links: ${err.describe()}")
-        return 2u8
+    let prefix = flags.lookup("--prefix") ?? default_prefix()
+    let res = run_install_links(flags.lookup("--src-root") ?? ".", prefix, flags.contains("--force"), self_path) catch {
+        e => { std.sys.Stdio.eprintln("bloodtools install-links: ${e.describe()}"); return 1 },
     }
-    let res = try {
-        run_install_links(src_root, prefix, force, self_path)?
-    } catch {
-        err => {
-            std.sys.Stdio.eprintln("bloodtools install-links: ${err.describe()}")
-            return 1u8
-        },
-    }
-    for line in res.lines {
-        write_stdout("${line}\n")
-    }
+    for line in res.lines { write_stdout("${line}\n") }
     write_stdout("Summary: ${res.linked} linked, ${res.skipped} skipped, ${res.missing} missing\n")
-    0u8
+    0
 }
 
 priv fn argv0_dir_from(raw_argv0: str) -> str {
@@ -339,155 +87,128 @@ priv fn argv0_dir_from(raw_argv0: str) -> str {
 priv fn command_help(cmd: str) -> str {
     match cmd {
         "sync" => "Use this to check or install a pinned release locally or over bssh.\n  bloodtools sync --pin FILE [--all | --host NAME | --hosts CSV] [--remote-only]\n    [--dir DIR] [--single-file | --tarball] [--check] [--force]\n    [--base-url URL] [--bssh-bin PATH] [--json]\n  bloodtools sync --pin bloodtools-pin.json --check --json\n",
-        "update" => "Use this to check or install a verified release.\n  bloodtools update [--check] [--version vX.Y.Z] [--sha256 HEX]\n    [--single-file | --tarball] [--dir DIR] [--force] [--base-url URL] [--json]\n  bloodtools update --check --json\n",
+        "update" => "Use this to check or install a verified release: 21 executables and the bpython library.\n  bloodtools update [--check] [--version vX.Y.Z] [--sha256 HEX]\n    [--single-file | --tarball] [--dir DIR] [--force] [--base-url URL] [--json]\n  bloodtools update --check --json\nReleases before v0.6.8 have another layout. Install those with install.sh --version.\n",
         "doctor" => "Use this to check PATH, versions and offline smoke tests.\n  bloodtools doctor [--pin FILE] [--json]\n  bloodtools doctor --json\nThe report includes executable paths and elapsed_ms. A pin mismatch prints a sync command.\n",
         "versions" => "Use this to inventory versions and SHA-256 without running the tools.\n  bloodtools versions [--no-cache] [--json]\n  bloodtools versions --no-cache --json\n",
-        "pack" => "Use this to bundle standalone tools into one executable.\n  bloodtools pack --bin-dir DIR --out FILE [--self PATH]\n  bloodtools pack --bin-dir ./bin --out ./suite\nLinks back to the hub cannot be packed.\n",
-        "unpack" => "Use this to extract and verify embedded tools.\n  bloodtools unpack [--prefix DIR] [--symlinks]\n  bloodtools unpack --prefix ./bin\n",
-        "verify" => "Use this to check embedded tools against their SHA-256 digests.\n  bloodtools verify [--file PATH]\n  bloodtools verify --file ./suite\n",
+        "pack" => "Use this to bundle standalone tools and the bpython library into one executable.\n  bloodtools pack --bin-dir DIR --out FILE [--share-dir DIR] [--self PATH]\n  bloodtools pack compare BUNDLE ARCHIVE [--json]\n  bloodtools pack --bin-dir stage/bin --out ./suite\nThe default --share-dir is ../share/bloodtools beside --bin-dir. Links to the hub cannot be packed.\ncompare exits 1 on any difference in names, SHA-256, modes or required files.\n",
+        "unpack" => "Use this to extract and verify the embedded files.\n  bloodtools unpack [--prefix DIR] [--symlinks]\n  bloodtools unpack --share-only [--prefix DIR | --share-dir DIR]\n  bloodtools unpack --prefix ./bin\nThe bpython library goes to share/bloodtools beside the prefix. --share-only extracts nothing else.\n",
+        "verify" => "Use this to check embedded files against their SHA-256 digests.\n  bloodtools verify [--file PATH]\n  bloodtools verify --file ./suite\n",
         "install-links" => "Use this to link built or bundled tools.\n  bloodtools install-links [--src-root DIR] [--prefix DIR] [--force]\n  bloodtools install-links --prefix ./bin\n",
         "mcp-config" => "Use this to print a JSON server configuration.\n  bloodtools mcp-config [all | NAME[,NAME...]]\n  bloodtools mcp-config bcode,bedit,bbrain\nName bproxy or bsandbox explicitly to wrap bcode.\n",
         "guide" => "Use this to find Blood alternatives to common commands.\n  bloodtools guide [--json]\n",
         "list" => "Use this to list suite tools and installation status.\n  bloodtools list [--json]\n",
         "version" => "Use this to print the hub version.\n  bloodtools version\n",
+        "upgrade-check" => "Use this to run blood check, lint and test for all 26 packages of the 24 repositories in Boat Linux sandboxes.\n  bloodtools upgrade-check --boat [--repos-dir DIR] [--snapshot NAME] [--jobs N] [--only REPO,...] [--dry-run] [--json]\n  bloodtools upgrade-check --boat --only bjq,bedit --dry-run\n  --repos-dir DIR  folder with the checkouts side by side (default ..)\n  --snapshot NAME  Boat snapshot with Blood (default blood-linux-028)\n  --jobs N         sandboxes at the same time, 1 to 16 (default 4)\nIt tests commits only: a checkout with changes is blocked. A failure prints a replay recipe.\nEvery sandbox is deleted, and Boat has to confirm it. Sandboxes cost money, --dry-run starts none.\nExit 0 all passed, 1 a check failed, 2 wrong call, 3 no verdict or a sandbox is left.\n",
+        "ship" => "Use this to build and rehearse the Linux x86_64 release in Boat. It tags and publishes nothing.\n  bloodtools ship --boat --out DIR [--repos-dir DIR] [--snapshot NAME] [--dry-run] [--json]\n  bloodtools ship --boat --out ./dist --dry-run\nOne sandbox builds the 21 commands and packs the archive and the bundle. pack compare must find them equal.\nA second one installs both and runs shims_e2e.sh and sync_e2e.sh. Both are deleted, and Boat has to confirm it.\nExit 0 rehearsed, 1 a step failed, 2 wrong call, 3 no verdict or a sandbox is left.\n",
         _ => usage_text(),
     }
+}
+
+priv const PLAIN_COMMANDS: [str; 13] = ["help", "version", "list", "guide", "doctor", "versions", "update", "sync", "pack", "unpack", "verify", "install-links", "mcp-config"]
+
+/// Why the arguments of a simple command do not fit, or "". Sets the value of `--pin`.
+priv fn argument_problem(args: Vec<str>, mut pin: str) -> str {
+    let cmd = args[0]
+    let seen: Vec<str> = []
+    let i = 1u64
+    while i < args.len() {
+        let flag = args[i]
+        if seen.contains(flag) { return "duplicate flag '$flag'" }
+        seen.push(flag.clone())
+        i += 1
+        if cmd == "doctor" && flag == "--pin" {
+            pin = take_flag_value(args, i - 1, flag) catch { e => return e.describe() }
+            i += 1
+        } else if !(flag == "--json" && (cmd == "guide" || cmd == "list" || cmd == "doctor" || cmd == "versions")) &&
+            !(cmd == "versions" && flag == "--no-cache") &&
+            !(cmd == "mcp-config" && i == 2 && !flag.starts_with("-")) {
+            return "unexpected argument '$flag'"
+        }
+    }
+    ""
+}
+
+priv fn run_doctor_cmd(json: bool, pin: str, self_path: str, argv0_dir: str) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio }
+{
+    let warning = try { doctor_pin_warning(pin)? } catch {
+        err => { std.sys.Stdio.eprintln("bloodtools doctor: ${err.describe()}"); return 2u8 },
+    }
+    let rep = try { run_doctor(self_path, argv0_dir)? } catch {
+        err => { std.sys.Stdio.eprintln("bloodtools doctor: ${err.describe()}"); return 1u8 },
+    }
+    rep.pin_warning = warning
+    write_stdout(format_doctor_report(rep, json))
+    for t in rep.tools {
+        if !t.ok && t.status != "missing" { return 1u8 }
+    }
+    0u8
+}
+
+priv fn run_list_cmd(json: bool, self_path: str, argv0_dir: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    let out = render_list_output(self_path, argv0_dir, json) catch {
+        err => { std.sys.Stdio.eprintln("bloodtools list: ${err.describe()}"); return 1u8 },
+    }
+    write_stdout(out)
+    0u8
 }
 
 pub fn run_cli(
     raw_argv0: str,
     args: Vec<str>,
     self_path: str,
-) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc, std.tasks.Tasks } {
     let argv0_dir = argv0_dir_from(raw_argv0)
     let base = parse_argv0_basename(raw_argv0)
     if is_known_tool(base) {
         return exec_tool(base, args, self_path, argv0_dir)
     }
-    if args.is_empty() {
-        let out = try {
-            render_list_output(self_path, argv0_dir, false)?
-        } catch {
-            err => {
-                std.sys.Stdio.eprintln("bloodtools error: ${err.describe()}")
-                return 1u8
-            },
-        }
-        write_stdout(out)
-        return 0u8
-    }
+    if args.is_empty() { return run_list_cmd(false, self_path, argv0_dir) }
     let cmd = args[0]
     // Tool arguments belong to the child, including its own repeatable flags.
     if is_known_tool(cmd) {
         return exec_tool(cmd, args.slice(1, args.len()), self_path, argv0_dir)
     }
-    if cmd == "stats" { return run_stats_cmd(args) }
-    if cmd == "shims" { return run_shims_cmd(args, self_path) }
-    let commands: Vec<str> = ["help", "version", "list", "guide", "doctor", "versions", "update", "sync", "pack", "unpack", "verify", "install-links", "mcp-config"]
-    if commands.contains(cmd) && args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
-        write_stdout(command_help(cmd))
-        return 0u8
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") {
+        for name in PLAIN_COMMANDS { if cmd == name { write_stdout(command_help(cmd)); return 0u8 } }
     }
-    if cmd == "sync" { return run_sync_cmd(args, self_path) }
-    if cmd == "update" { return run_update_cmd(args, self_path) }
-    let seen: Vec<str> = []
+    // These read their own arguments.
+    match cmd {
+        "stats" => return run_stats_cmd(args),
+        "shims" => return run_shims_cmd(args, self_path),
+        "shim" => return run_explain_cmd(args, self_path),
+        "upgrade-check" | "ship" => return run_fleet_cmd(args),
+        "sync" => return run_sync_cmd(args, self_path),
+        "update" => return run_update_cmd(args, self_path),
+        "pack" => return run_pack_cmd(args, self_path),
+        "unpack" => return run_unpack_cmd(args, self_path),
+        "verify" => return run_verify_cmd(args, self_path),
+        "install-links" => return run_install_links_cmd(args, self_path),
+        _ => (),
+    }
     let pin = ""
-    let i = 1u64
-    while i < args.len() {
-        let flag = args[i]
-        if seen.contains(flag) {
-            std.sys.Stdio.eprintln("bloodtools $cmd: duplicate flag '$flag'")
-            return 2u8
-        }
-        seen.push(flag.clone())
-        if cmd == "doctor" && flag == "--pin" {
-            pin = try { take_flag_value(args, i, flag)? } catch {
-                err => { std.sys.Stdio.eprintln("bloodtools $cmd: ${err.describe()}"); return 2u8 },
+    let problem = argument_problem(args, mut pin)
+    if !problem.is_empty() {
+        std.sys.Stdio.eprintln("bloodtools $cmd: $problem")
+        return 2u8
+    }
+    let json = args.contains("--json")
+    match cmd {
+        "guide" => { write_stdout(render_guide(json)); 0u8 },
+        "-h" | "--help" | "help" => { write_stdout(usage_text()); 0u8 },
+        "-V" | "--version" | "version" => { write_stdout("bloodtools ${VERSION}\n"); 0u8 },
+        "list" => run_list_cmd(json, self_path, argv0_dir),
+        "versions" => run_versions_cmd(args, self_path, argv0_dir),
+        "doctor" => run_doctor_cmd(json, pin, self_path, argv0_dir),
+        "mcp-config" => {
+            let config = render_mcp_config(if args.len() > 1 { args[1].clone() } else { "all" }) catch {
+                err => { std.sys.Stdio.eprintln("bloodtools mcp-config: ${err.describe()}"); return 2u8 },
             }
-            i = i + 1
-        } else if cmd == "pack" || cmd == "unpack" || cmd == "verify" || cmd == "install-links" {
-            // The individual parsers check option names and values.
-            if flag != "--force" && flag != "--symlinks" { i = i + 1 }
-        } else if !(flag == "--json" && (cmd == "guide" || cmd == "list" || cmd == "doctor" || cmd == "versions")) &&
-            !(cmd == "versions" && flag == "--no-cache") &&
-            !(cmd == "mcp-config" && i == 1 && !flag.starts_with("-")) {
-            std.sys.Stdio.eprintln("bloodtools $cmd: unexpected argument '$flag'")
-            return 2u8
-        }
-        i = i + 1
+            write_stdout(config)
+            0u8
+        },
+        _ => { std.sys.Stdio.eprintln("bloodtools: unknown command '${cmd}' (run 'bloodtools --help')"); 2u8 },
     }
-    if cmd == "guide" { write_stdout(render_guide(args.contains("--json"))); return 0u8 }
-    if cmd == "-h" || cmd == "--help" || cmd == "help" {
-        write_stdout(usage_text())
-        return 0u8
-    }
-    if cmd == "-V" || cmd == "--version" || cmd == "version" {
-        write_stdout("bloodtools ${VERSION}\n")
-        return 0u8
-    }
-    if cmd == "list" {
-        let json_mode = args.len() > 1u64 && args[1] == "--json"
-        let out = try {
-            render_list_output(self_path, argv0_dir, json_mode)?
-        } catch {
-            err => {
-                std.sys.Stdio.eprintln("bloodtools list: ${err.describe()}")
-                return 1u8
-            },
-        }
-        write_stdout(out)
-        return 0u8
-    }
-    if cmd == "versions" {
-        return run_versions_cmd(args, self_path, argv0_dir)
-    }
-    if cmd == "doctor" {
-        let json_mode = args.contains("--json")
-        let warning = try { doctor_pin_warning(pin)? } catch {
-            err => { std.sys.Stdio.eprintln("bloodtools doctor: ${err.describe()}"); return 2u8 },
-        }
-        let rep = try {
-            run_doctor(self_path, argv0_dir)?
-        } catch {
-            err => {
-                std.sys.Stdio.eprintln("bloodtools doctor: ${err.describe()}")
-                return 1u8
-            },
-        }
-        rep.pin_warning = warning
-        write_stdout(format_doctor_report(rep, json_mode))
-        for t in rep.tools {
-            if !t.ok && t.status != "missing" { return 1u8 }
-        }
-        return 0u8
-    }
-    if cmd == "pack" {
-        return run_pack_cmd(args, self_path)
-    }
-    if cmd == "unpack" {
-        return run_unpack_cmd(args, self_path)
-    }
-    if cmd == "verify" {
-        return run_verify_cmd(args, self_path)
-    }
-    if cmd == "install-links" {
-        return run_install_links_cmd(args, self_path)
-    }
-    if cmd == "mcp-config" {
-        let target = if args.len() > 1u64 { args[1].clone() } else { "all" }
-        let json_out = try {
-            render_mcp_config(target)?
-        } catch {
-            err => {
-                std.sys.Stdio.eprintln("bloodtools mcp-config: ${err.describe()}")
-                return 2u8
-            },
-        }
-        write_stdout(json_out)
-        return 0u8
-    }
-    std.sys.Stdio.eprintln("bloodtools: unknown command '${cmd}' (run 'bloodtools --help')")
-    2u8
 }
 
 // Count completed stdout writes at the CLI boundary. Forward every other
@@ -504,37 +225,20 @@ priv layer CountStdout(total: std.sync.Atomic<u64>): std.sys.Stdio needs { std.s
 priv fn telemetry_command(raw_argv0: str, args: Vec<str>) -> str {
     // A symlink invocation passes only the child's arguments.
     let base = parse_argv0_basename(raw_argv0)
-    for tool in all_known_tools() {
-        if base == tool.name { return tool.name.clone() }
-    }
-    if !args.is_empty() {
-        for tool in all_known_tools() {
-            if args[0] == tool.name { return tool.name.clone() }
-        }
+    for tool in suite_tools() {
+        if base == tool.name || !args.is_empty() && args[0] == tool.name && !is_known_tool(base) { return tool.name.clone() }
     }
     if args.is_empty() { return "list" }
     match args[0] {
         "--help" | "-h" | "help" => "help",
         "--version" | "-V" | "version" => "version",
-        "list" => "list",
-        "guide" => "guide",
-        "doctor" => "doctor",
-        "versions" => "versions",
-        "update" => "update",
-        "sync" => "sync",
-        "pack" => "pack",
-        "unpack" => "unpack",
-        "verify" => "verify",
-        "install-links" => "install-links",
-        "mcp-config" => "mcp-config",
-        "stats" => "stats",
-        "shims" => "shims",
-        _ => "",
+        "stats" => "stats", "shims" => "shims", "shim" => "shim", "upgrade-check" => "upgrade-check", "ship" => "ship",
+        _ => for name in PLAIN_COMMANDS { if args[0] == name { break name.clone() } } else { "" },
     }
 }
 
 priv fn run_counted(raw_argv0: str, args: Vec<str>, total: std.sync.Atomic<u64>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.os.Libc, std.tasks.Tasks }
 {
     provide { CountStdout(total) } {
         let self_path = match (try { std.sys.Process.self_path()? }) {
@@ -546,7 +250,7 @@ priv fn run_counted(raw_argv0: str, args: Vec<str>, total: std.sync.Atomic<u64>)
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, ShimSys, btelemetry.TelemetrySys } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, ShimSys, std.tasks.PoolTasks, btelemetry.TelemetrySys } {
         let raw_argv0 = match std.os.argv0_bytes() {
             .Some(b) => std.text.from_utf8_lossy(b.view_of()),
             .None => "bloodtools",
@@ -560,6 +264,7 @@ pub fn main() -> u8 {
         }
         let label = telemetry_command(raw_argv0, args)
         if label == "doctor" { return run_counted(raw_argv0, args, std.sync.Atomic.new(0u64)) }
+        // btelemetry adds the model, account and provider of the caller to the record.
         let span = btelemetry.begin("bloodtools", label)
         let total = std.sync.Atomic.new(0u64)
         let code = run_counted(raw_argv0, args, total)
@@ -568,19 +273,16 @@ pub fn main() -> u8 {
     }
 }
 
-test "stats flags and command labels keep caller values private" {
+test "command labels keep caller values private" {
     assert telemetry_command("bloodtools", ["privateword"]) == ""
     assert telemetry_command("bcode", ["stats", "privateword"]) == "bcode"
+    assert telemetry_command("bcode", ["bgit"]) == "bcode" && telemetry_command("hub", ["bgit", "privateword"]) == "bgit"
     assert telemetry_command("bloodtools", ["stats", "--file", "privateword"]) == "stats"
-    assert stats_options(["stats"])?.days == 7
-    assert (try stats_options(["stats", "--days", "bad"])) is .Err(_)
-    assert (try stats_options(["stats", "--file", "--reset"])) is .Err(_)
-    assert (try stats_options(["stats", "--tool", "one", "--tool", "two"])) is .Err(_)
-    assert (try stats_options(["stats", "--reset", "--project", "demo"])) is .Err(_)
+    assert telemetry_command("bloodtools", ["upgrade-check", "--boat"]) == "upgrade-check" && telemetry_command("bloodtools", ["mcp-config", "all"]) == "mcp-config"
 }
 
 test "stats reads both generations, filters, converts units and resets" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
         let tmp = std.r#test.TempDir.with_prefix("stats-")?
         defer std.r#test.TempDir.close(move tmp)?
         let path = tmp.join("events")?

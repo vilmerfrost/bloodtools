@@ -59,7 +59,92 @@ priv fn unittest_args(args: Vec<str>) -> Option<Vec<str>> {
     if modules { .Some(move out) } else { .None }
 }
 
-priv fn route_python(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio } {
+// Modules of the standard library that behave alike in bpython and CPython and need no compiled extension
+// of their own. Everything else, such as an installed package or a module beside the script, is for the
+// real interpreter.
+priv const SHARED_MODULES: str = " abc argparse base64 binascii bisect calendar collections collections.abc configparser contextlib copy csv dataclasses datetime decimal difflib enum fnmatch fractions functools glob hashlib heapq html io itertools json math operator os os.path pathlib random re secrets shutil statistics string struct sys tempfile textwrap time tomllib typing urllib.parse uuid __future__ "
+// Names that reach other code, or that tell the interpreters apart.
+priv const PYTHON_DIVIDES: [str; 16] = ["__import__", "eval", "exec", "compile", "version", "version_info", "hexversion", "implementation", "executable",
+    "prefix", "base_prefix", "settrace", "setprofile", "getrefcount", "getsizeof", "_getframe"]
+
+priv fn is_name_byte(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' || c >= 128 }
+
+/// Whether a program uses nothing outside SHARED_MODULES. Text that only looks like an import counts too.
+priv fn shares_modules(source: str) -> bool {
+    let imports = 0u64
+    for row in source.replace(";", "\n").lines() {
+        let line = row.trim().clone()
+        if line.starts_with("import ") {
+            let names = line[7..line.find("#") ?? line.len()].clone()
+            for part in names.split(",") {
+                if !SHARED_MODULES.contains(" ${part.trim().split(" ")[0]} ") { return false }
+            }
+            imports += 1
+        } else if line.starts_with("from ") && line.contains(" import ") {
+            if !SHARED_MODULES.contains(" ${line[5..].trim().split(" ")[0]} ") { return false }
+            imports += 1
+        }
+    }
+    let i = 0u64
+    while i < source.len() {
+        if !is_name_byte(source.byte(i)) { i += 1; continue }
+        let start = i
+        while i < source.len() && is_name_byte(source.byte(i)) { i += 1 }
+        let word = source[start..i]
+        if word == "import" {
+            // One that the rows above did not explain.
+            if imports == 0 { return false }
+            imports -= 1
+        }
+        for name in PYTHON_DIVIDES { if word == name { return false } }
+    }
+    imports == 0
+}
+
+/// The program of `python3 [-uBIEsSO] -c CODE` or `python3 [...] SCRIPT`. `.None`: another form.
+priv fn python_source(args: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    for i in 0..args.len() {
+        let a = args[i]
+        if a == "-c" { return if i + 1 < args.len() { .Some(args[i + 1].clone()) } else { .None } }
+        if !a.starts_with("-") {
+            if !(stat_follow(a) is .Ok(st) && st.kind == .File) || !a.ends_with(".py") { return .None }
+            let data = std.sys.Fs.read_regular_bounded_nofollow(a, 1_048_576) ?? return .None
+            let text = std.text.from_utf8_slice(data.view_of()) ?? return .None
+            return .Some(text.clone())
+        }
+        if a.len() < 2 { return .None }
+        for k in 1..a.len() { if !"uBIEsSO".contains(a[k..k + 1]) { return .None } }
+    }
+    .None
+}
+
+/// bpython in place of an interpreter. Without one it takes every call. Next to one it runs only on request,
+/// because a program has effects and cannot run twice: nothing may depend on a second try.
+priv fn prepare_bpython(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { NoRoute } {
+    let real = find_real("python3", call.self_path, call.depth)
+    if real is .Some(python) {
+        if !is_on("BLOODTOOLS_SHIM_BPYTHON") { fail NoRoute { why: "stock" } }
+        // A virtual environment holds packages, and these variables change what an import finds.
+        for name in ["VIRTUAL_ENV", "CONDA_PREFIX", "PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONUSERBASE"] {
+            if std.sys.Env.var_non_empty(name).is_some() { fail NoRoute { why: "env" } }
+        }
+        let bin = std.path.parent(python) ?? "/"
+        if !is_missing(std.path.join(std.path.parent(bin) ?? "/", "pyvenv.cfg")) || !is_missing("pyvenv.cfg") || !is_missing(".venv") { fail NoRoute { why: "env" } }
+        if !shares_modules(python_source(call.args) ?? { fail NoRoute { why: "flags" } }) { fail NoRoute { why: "modules" } }
+    }
+    let bpython = find_blood("bpython", call.self_path) ?? { fail NoRoute { why: "missing" } }
+    if real.is_some() && !has_stdlib(std.path.parent(real_or(bpython)) ?? "/") { fail NoRoute { why: "missing" } }
+    .Become { job: ProbeJob { tool: "bpython", logged: "python3", path: bpython, argv: call.args.clone(), env: next_env(call) } }
+}
+
+priv fn prepare_python(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { NoRoute } {
+    let job = python_tests(call)
+    if job is .Some(found) { return .Probe { job: found.clone() } }
+    prepare_bpython(call)?
+}
+
+/// `python3 -m pytest` and `python3 -m unittest`, for btest.
+priv fn python_tests(call: ShimCall) -> Option<ProbeJob> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let i = 0u64
     let unbuffered = false
     let no_bytecode = false
@@ -71,7 +156,7 @@ priv fn route_python(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, 
         i += 1
     }
     if i + 1 >= call.args.len() || call.args[i] != "-m" || (call.args[i + 1] != "pytest" && call.args[i + 1] != "unittest") { return .None }
-    if std.sys.Stdio.is_tty(1) || std.sys.Stdio.is_tty(2) || std.sys.Env.var_non_empty("PYTHONPATH").is_some() { return .None }
+    if call.tty || call.stderr_tty || std.sys.Env.var_non_empty("PYTHONPATH").is_some() { return .None }
     let module = call.args[i + 1]
     if !is_missing(module) || !is_missing("$module.py") { return .None }
     let args = call.args.slice(i + 2, call.args.len())
@@ -94,12 +179,9 @@ priv fn route_python(call: ShimCall) -> Option<u8> needs { ShimSys, std.sys.Fs, 
     let runner = find_blood("btest", call.self_path)?
     argv.push("--python")
     argv.push(python)
-    let env = std.sys.EnvMap.set(next_env(call), "PATH", path_without_shims(call.self_path)) ?? return .None
+    // Record the result as btest/python3, so it cannot also count as a pytest hit.
+    let env = std.sys.EnvMap.set(quiet_env(call), "PATH", path_without_shims(call.self_path)) ?? return .None
     if unbuffered { env = std.sys.EnvMap.set(move env, "PYTHONUNBUFFERED", "1") ?? return .None }
     if no_bytecode { env = std.sys.EnvMap.set(move env, "PYTHONDONTWRITEBYTECODE", "1") ?? return .None }
-    // Record the result as btest/python3, so it cannot also count as a pytest hit.
-    env = std.sys.EnvMap.set(move env, "BLOODTOOLS_TELEMETRY", "0") ?? return .None
-    let probe = call.clone()
-    probe.raw = []
-    probe_shim(probe, runner, argv, env, false, false)
+    .Some(ProbeJob { tool: "btest", logged: "python3", path: runner, argv, env: move env })
 }

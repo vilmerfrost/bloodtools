@@ -126,7 +126,7 @@ pub fn resolve_executable_for_run(
     let manifest = read_bundle_manifest(self_path)?
     if manifest is .Some(m) {
         if find_bundle_entry(m, tool_name) is .Some(entry) {
-            return ensure_cached_entry(self_path, entry)?
+            return ensure_cached_entry(self_path, m, entry)?
         }
     }
     let info = resolve_tool_info(tool_name, self_path, argv0_dir, .None)

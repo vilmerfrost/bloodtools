@@ -8,7 +8,12 @@ struct FleetTool {
     version_source: str,
     sha256: str,
     ok: bool,
+    // Only for a tool whose license notice belongs to someone else.
+    @std.Json(omit_empty)
+    attribution: str = "",
 }
+
+pub const BPYTHON_CREDIT: str = "MIT, Copyright (c) 2026 Jeff Garzik, https://github.com/jgarzik/bpython"
 
 @derive(std.Json)
 struct FleetReport {
@@ -121,7 +126,7 @@ priv fn load_versions(path: str) -> Vec<CachedTool> needs { std.sys.Fs } {
 }
 
 priv fn version_key(name: str, path: str, st: std.sys.Stat) -> str {
-    "v5:${name}:${st.dev}:${st.inode}:${st.len}:${st.modified.ns}:${st.changed.ns}:${path}"
+    "v6:${name}:${st.dev}:${st.inode}:${st.len}:${st.modified.ns}:${st.changed.ns}:${path}"
 }
 
 // bjq prints its banner as jq does: "bjq-1.0.0".
@@ -130,13 +135,13 @@ priv fn banner_prefix(name: str) -> str { if name == "bjq" { "bjq-" } else { "${
 // Add each release of these tools here, newest first.
 priv fn known_versions(name: str) -> Vec<str> {
     match name {
-        "btest" => ["1.5.8", "1.5.7", "1.5.6", "1.5.5", "1.5.4", "1.5.2", "1.5.0"],
-        "broute" => ["1.5.3", "1.5.2", "1.5.1", "1.5.0"],
-        "bbrain" => ["1.6.5", "1.6.4", "1.6.3", "1.6.2", "1.6.1", "1.6.0", "1.5.0"],
-        "bview" | "bsynth" | "bdiff-live" => ["1.5.3", "1.5.2", "1.5.1", "1.5.0"],
-        "bssh" => ["1.5.2", "1.5.1", "1.5.0"],
-        "bcomp" | "bmerge" => ["1.5.1", "1.5.0"],
-        "bjq" => ["1.0.1", "1.0.0"],
+        "btest" => ["1.6.0", "1.5.8", "1.5.7", "1.5.6", "1.5.5", "1.5.4", "1.5.2", "1.5.0"],
+        "broute" => ["1.6.0", "1.5.3", "1.5.2", "1.5.1", "1.5.0"],
+        "bbrain" => ["1.7.0", "1.6.5", "1.6.4", "1.6.3", "1.6.2", "1.6.1", "1.6.0", "1.5.0"],
+        "bview" | "bsynth" | "bdiff-live" => ["1.6.0", "1.5.3", "1.5.2", "1.5.1", "1.5.0"],
+        "bssh" => ["1.6.0", "1.5.2", "1.5.1", "1.5.0"],
+        "bcomp" | "bmerge" => ["1.6.0", "1.5.1", "1.5.0"],
+        "bjq" => ["1.1.0", "1.0.1", "1.0.0"],
         _ => [],
     }
 }
@@ -200,9 +205,9 @@ priv fn inspect_binary(name: str, path: str, embedded: Option<BundleEntry>, old:
     cache.push(CachedTool { key, version_source: row.version_source.clone(), version: row.version.clone(), sha256: row.sha256.clone() })
     row.ok = !row.version.is_empty() && (st.mode == 0 || (st.mode & 0o111u16) != 0)
     if name == "bpython" {
-        let dir = match (try { std.path.parent(target)? }) { .Ok(d) => d, .Err(_) => { row.ok = false; return row } }
-        let lib = std.path.OsPath.from_str(std.path.join(dir, "stdlib"))
-        row.ok = row.ok && (try { std.sys.Fs.stat_follow_os(lib)?.kind == .Dir } catch { std.sys.IoError { .. } => false })
+        row.attribution = BPYTHON_CREDIT
+        // A bundle carries the library itself.
+        row.ok = row.ok && (embedded is .Some(_) || has_stdlib(std.path.parent(target) ?? "/"))
     }
     row
 }

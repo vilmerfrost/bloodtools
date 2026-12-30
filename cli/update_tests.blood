@@ -61,14 +61,14 @@ test "update tarball replaces all tools and rejects missing and non-executable m
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("update-tar-")?
         defer std.r#test.TempDir.close(move tmp)?
-        let dir = tmp.join("installed")?
-        let bins = tmp.join("bins")?
+        let dir = tmp.join("installed/bin")?
+        let old_lib = tmp.join("installed/$SHARE_ROOT/$STDLIB_DIR/old.py")?
+        let stage = tmp.join("stage")?
+        let bins = "$stage/bin"
         let release = tmp.join("download/v1.2.3")?
-        std.sys.Fs.make_dir_all(release)?
-        std.sys.Fs.make_dir_all(bins)?
-        std.sys.Fs.make_dir_all("$dir/stdlib")?
-        std.sys.write_text("$dir/bpython", "keep")?
-        std.sys.write_text("$dir/stdlib/data", "keep")?
+        for at in [release.clone(), bins.clone(), dir.clone(), std.path.parent(old_lib) ?? ""] { std.sys.Fs.make_dir_all(at)? }
+        std.sys.write_text(old_lib, "old")?
+        write_payload("$stage/$SHARE_ROOT", "new")?
         let asset = "bloodtools-v1.2.3-${update_platform()?}.tar.gz"
         let args: Vec<str> = ["update", "--dir", dir.clone(), "--version", "v1.2.3", "--base-url", "file://${tmp.path()}"]
         let tar_args: Vec<str> = ["-czf", "$release/$asset", "-C", bins.clone()]
@@ -80,12 +80,22 @@ test "update tarball replaces all tools and rejects missing and non-executable m
                 tar_args.push(name.clone())
             }
         }
+        // A release without the library, one without a tool, then a tool that cannot run.
+        tar_args.push("bcloud")
+        write_fake_tool("$bins/bcloud", "#!/bin/sh\necho bcloud 1.2.3\n")?
+        let _ = run_checked("/usr/bin/tar", tar_args)?
+        let _ = write_fixture_sums(release, asset)?
+        assert run_update_cmd(args, "") == 1
+        tar_args.truncate(tar_args.len() - 1)
+        tar_args.append_cloned(["-C", stage.clone(), SHARE_ROOT])
         let _ = run_checked("/usr/bin/tar", tar_args)?
         let _ = write_fixture_sums(release, asset)?
         assert run_update_cmd(args, "") == 1
         assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
+        std.sys.Fs.remove("$bins/bcloud")?
         std.sys.write_text("$bins/bcloud", "non-executable")?
-        tar_args.push("bcloud")
+        // GNU tar refuses a `-C` that no member follows.
+        tar_args.append_cloned(["-C", bins.clone(), "bcloud"])
         let _ = run_checked("/usr/bin/tar", tar_args)?
         let _ = write_fixture_sums(release, asset)?
         assert run_update_cmd(args, "") == 1
@@ -104,15 +114,19 @@ test "update tarball replaces all tools and rejects missing and non-executable m
         assert run_update_cmd(args, "") == 1
         assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
         for name in release_names() { assert std.sys.Fs.read_text("$dir/$name")? == "old" }
+        assert std.sys.Fs.read_text(old_lib)? == "old"
         let _ = write_fixture_sums(release, asset)?
         assert run_update_cmd(args, "") == 0
         for name in release_names() {
             assert std.sys.Fs.stat("$dir/$name")?.kind == .File
             assert fixture_hash("$dir/$name")? == fixture_hash("$bins/$name")?
         }
-        assert std.sys.Fs.read_text("$dir/bpython")? == "keep"
-        assert std.sys.Fs.read_text("$dir/stdlib/data")? == "keep"
-        assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
+        // The library changes hands as a whole.
+        let share = tmp.join("installed/$SHARE_ROOT")?
+        assert is_missing(old_lib) && has_stdlib(dir) && std.sys.Fs.read_text("$share/$STDLIB_DIR/os.py")? == "new"
+        assert std.sys.Fs.exists("$share/$NOTICES_FILE")? && is_missing("$share/.bloodtools-update") && is_missing("$dir/.bloodtools-update")
+        // Older releases have another layout, which install.sh knows.
+        assert run_update_cmd(["update", "--dir", dir.clone(), "--version", "v0.6.7", "--base-url", "file://${tmp.path()}"], "") == 1
     }
 }
 
@@ -120,14 +134,14 @@ test "update single-file requires successful staged verify before changing links
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("update-bin-")?
         defer std.r#test.TempDir.close(move tmp)?
-        let dir = tmp.join("installed")?
-        let bins = tmp.join("bins")?
+        let dir = tmp.join("installed/bin")?
+        let bins = tmp.join("stage/bin")?
         let release = tmp.join("download/v1.2.3")?
         std.sys.Fs.make_dir_all(release)?
         std.sys.Fs.make_dir_all(bins)?
         std.sys.Fs.make_dir_all(dir)?
         std.sys.write_text("$dir/bloodtools", "old")?
-        std.sys.write_text("$dir/bpython", "keep")?
+        write_payload(tmp.join("stage/$SHARE_ROOT")?, "new")?
         for tool in suite_tools() { write_fake_tool("$bins/${tool.name}", "#!/bin/sh\nexit 0\n")? }
         let asset = "bloodtools-v1.2.3-${update_platform()?}.bin"
         let args: Vec<str> = ["update", "--single-file", "--version", "v1.2.3", "--dir", dir.clone(), "--base-url", "file://${tmp.path()}"]
@@ -140,14 +154,13 @@ test "update single-file requires successful staged verify before changing links
             let status = run_update_cmd(args, "")
             if code != "0" {
                 assert status == 1 && std.sys.Fs.read_text("$dir/bloodtools")? == "old"
-                assert !std.sys.Fs.exists("$dir/btest")?
+                assert !std.sys.Fs.exists("$dir/btest")? && !has_stdlib(dir)
             } else {
-                assert status == 0 && verify_bundle("$dir/bloodtools")?.len() == 19
+                assert status == 0 && has_stdlib(dir) && verify_bundle("$dir/bloodtools")?.len() == 21 + REQUIRED_PAYLOAD.len()
                 assert detect_mode(dir)? == "single-file"
                 assert (std.sys.Fs.stat("$dir/bloodtools")?.mode & 0o777u16) == 0o755u16
                 for tool in suite_tools() { assert std.sys.Fs.read_link("$dir/${tool.name}")? == "bloodtools" }
             }
-            assert std.sys.Fs.read_text("$dir/bpython")? == "keep"
             assert !std.sys.Fs.exists("$dir/.bloodtools-update")?
         }
     }
@@ -194,8 +207,12 @@ test "update rolls back earlier exchanges and new files on a late rename error" 
         std.sys.write_text("$out/bview", "new")?
         std.sys.Fs.symlink("bloodtools", "$dir/btest")?
         std.sys.write_text("$out/btest", "standalone")?
+        for (at, text) in [("$dir/lib", "old"), ("$out/lib", "new")] {
+            std.sys.Fs.make_dir_all(at)?
+            std.sys.write_text("$at/os.py", text)?
+        }
         let failed = try {
-            swap_release(dir, out, ["bloodtools", "bview", "btest", "missing"])?
+            swap_all([Swap { from: "$out/$name", to: "$dir/$name" } for name in ["lib", "bloodtools", "bview", "btest", "missing"]])?
             false
         } catch {
             std.sys.IoError { .. } => true,
@@ -205,5 +222,89 @@ test "update rolls back earlier exchanges and new files on a late rename error" 
         assert std.sys.Fs.read_text("$dir/bloodtools")? == "before"
         assert std.sys.Fs.read_link("$dir/btest")? == "bloodtools"
         assert !std.sys.Fs.exists("$dir/bview")?
+        assert std.sys.Fs.read_text("$dir/lib/os.py")? == "old" && std.sys.Fs.read_text("$out/lib/os.py")? == "new"
+        // A folder never replaces a file, nor a file a folder.
+        for (from, to) in [("$out/lib", "$dir/bloodtools"), ("$out/bloodtools", "$dir/lib")] {
+            assert try { swap_all([Swap { from: from.clone(), to: to.clone() }])?; false } catch { CliError.IoFailed { detail } => detail.contains("unsafe"), _ => ? }
+        }
     }
+}
+
+priv fn refuses_archive(path: str) -> bool needs { std.sys.Fs } fails { CliError, std.sys.IoError } {
+    try { let _ = read_release(path)?; false } catch { CliError.BundleInvalid { .. } => true, _ => ? }
+}
+
+/// The smallest complete payload below `share`, as a release has it.
+priv fn write_payload(share: str, marker: str) needs { std.sys.Fs } fails { CliError, std.sys.IoError } {
+    for name in REQUIRED_PAYLOAD { write_mode("$share/${payload_leaf(name)}", if name.ends_with("os.py") { marker } else { "" }, false)? }
+    write_mode("$share/$STDLIB_DIR/runner.py", "#!/bin/sh\n", true)?
+}
+
+priv fn write_mode(at: str, text: str, exec: bool) needs { std.sys.Fs } fails { CliError, std.sys.IoError } {
+    let _ = try std.sys.Fs.remove(at)
+    let fd = create_payload_file(at, exec)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.bytes.of_str(text))?
+}
+
+test "a release archive holds plain files with known names only" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("release-tar-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = tmp.path()
+        let good = tar_entry("bgit", '0', "0000755", "x")
+        let lib = tar_entry("share/bloodtools/bpython/stdlib/os.py", '0', "0000644", "import sys\n")
+        let folder = tar_entry("./share/bloodtools/bpython/stdlib/", '5', "0000755", "")
+        let stamp = tar_entry("PaxHeader/bgit", 'x', "0000644", "20 mtime=1700000000\n")
+        let archive = "$root/a.tar.gz"
+        write_archive(archive, [stamp.clone(), good.clone(), folder.clone(), lib.clone()])?
+        let ok = read_release(archive)?
+        assert ok.members.len() == 2 && ok.members[0].exec && !ok.members[1].exec && ok.members[1].name.ends_with("stdlib/os.py")
+        for bad in [tar_entry("../bgit", '0', "0000755", "x"), tar_entry("/bgit", '0', "0000755", "x"), tar_entry("share/bloodtools/../../bgit", '0', "0000644", "x"),
+            tar_entry("bview", '2', "0000755", ""), tar_entry("bview", '1', "0000755", ""), tar_entry("bview", '0', "0000644", "x"), tar_entry("bview", '0', "0004755", "x"),
+            tar_entry("bview", '0', "0000755", ""), tar_entry("share/bloodtools/a", '0', "0000600", "x"), tar_entry("bgit", '0', "0000755", "y"), tar_entry("BGIT", '0', "0000755", "y"),
+            tar_entry("share/bloodtools/bpython/stdlib", '0', "0000644", "x"), tar_entry("etc/", '5', "0000755", ""), tar_entry("p", 'x', "0000644", "14 path=../ev\n"), tar_entry("p", 'x', "0000644", "13 size=9999\n"),
+            tar_entry("p", 'g', "0000644", "")] {
+            write_archive(archive, [good.clone(), lib.clone(), bad.clone()])?
+            assert refuses_archive(archive)?
+        }
+        // A damaged header, and an archive that ends early.
+        let torn = good.clone()
+        torn[0] = 'c'
+        write_archive(archive, [torn])?
+        assert refuses_archive(archive)?
+        std.sys.Fs.write(archive, std.compress.gzip.compress(good.view_of()))?
+        assert refuses_archive(archive)?
+    }
+}
+
+/// One ustar entry with its data, padded to blocks of 512 bytes.
+priv fn tar_entry(name: str, kind: u8, mode: str, data: str) -> Vec<u8> {
+    let block = Vec.filled<u8>(512, 0)
+    let put = std.bytes.of_str(name)
+    for i in 0..put.len() { block[i] = put[i] }
+    let size = "00000000000${octal(data.len())}"
+    for (at, text) in [(100u64, mode.clone()), (108, "0000000"), (116, "0000000"), (124, size[size.len() - 11..].clone()), (136, "00000000000"), (257, "ustar\u{0}00")] {
+        let bytes = std.bytes.of_str(text)
+        for i in 0..bytes.len() { block[at + i] = bytes[i] }
+    }
+    block[156] = kind
+    let sum = 8u64 * 32
+    for i in 0u64..512 { if i < 148 || i >= 156 { sum += block[i].to_u64() } }
+    let digits = "000000${octal(sum)}"
+    let check = std.bytes.of_str(digits[digits.len() - 6..])
+    for i in 0u64..6 { block[148 + i] = check[i] }
+    block[155] = ' '
+    for b in std.bytes.of_str(data) { block.push(b) }
+    while block.len() % 512 != 0 { block.push(0) }
+    move block
+}
+
+priv fn octal(n: u64) -> str { if n < 8 { "$n" } else { "${octal(n / 8)}${n % 8}" } }
+
+priv fn write_archive(path: str, entries: Vec<Vec<u8>>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<u8> = []
+    for e in entries { all.append_copy(e) }
+    for _ in 0u64..1024 { all.push(0) }
+    std.sys.Fs.write(path, std.compress.gzip.compress(all))?
 }

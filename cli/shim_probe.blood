@@ -3,6 +3,8 @@ namespace bloodtools
 // On a rejected query execve must see the input again, even if it came from a pipe.
 pub extern service ShimSys {
     fn dup2(from: i32, to: i32) -> i32 fails { std.os.Errno } = "dup2"
+    /// Where standard input stands, and back to there. -1 for a pipe.
+    fn lseek(fd: i32, offset: i64, whence: i32) -> i64 = "lseek"
 }
 
 priv fn spool_input(path: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -31,60 +33,58 @@ priv fn replay_output(path: str, err: bool) needs { std.sys.Fs, std.sys.Stdio } 
     }
 }
 
-// Git needs no replayable input. Capture the original bytes without temporary files.
-priv fn probe_git(call: ShimCall, path: str, args: Vec<str>, words: Vec<str>) -> Option<u8>
-    needs { std.sys.Process, std.sys.Env, std.sys.Stdio }
-{
-    let cmd = std.sys.command(path)
-    cmd.args = args.clone()
-    let env: Vec<str> = []
-    for entry in std.sys.EnvMap.entries_bytes(next_env(call)) {
+/// The environment as a captured command takes it. `.None`: a name or value is not UTF-8.
+priv fn env_words(env: std.sys.EnvMap) -> Option<Vec<str>> {
+    let words: Vec<str> = []
+    for entry in std.sys.EnvMap.entries_bytes(env) {
         let key = entry.key.to_str() ?? return .None
         let value = entry.value.to_str() ?? return .None
-        env.push("$key=$value")
+        words.push("$key=$value")
     }
-    cmd.env = .Some(move env)
-    let result = std.sys.run_bytes(cmd, 0) ?? return .None
-    if result.truncated { return .Some(1) }
-    let code = exit_byte(result.status)
-    if git_retry(words[0], code, result.stdout.is_empty()) { return .None }
-    if words[0] == "add" && code == 3 && result.stdout.is_empty() &&
-        ignored_add(words, std.text.from_utf8_lossy(result.stderr.view_of())) { return .None }
-    std.sys.Stdio.write_out(result.stdout.view_of()) ?? return .Some(1)
-    std.sys.Stdio.write_err_bytes(result.stderr.view_of()) ?? return .Some(1)
-    .Some(code)
+    .Some(move words)
+}
+
+/// Runs a query and keeps its output in memory. Nothing is printed yet, so the real tool can still answer.
+priv fn capture_quiet(path: str, args: Vec<str>, env: std.sys.EnvMap) -> std.sys.BytesOutput needs { std.sys.Process } fails { NoRoute } {
+    let cmd = std.sys.command(path)
+    cmd.args = args.clone()
+    cmd.env = .Some(env_words(env) ?? { fail NoRoute { why: "env" } })
+    std.sys.run_bytes(cmd, 0) ?? { fail NoRoute { why: "missing" } }
+}
+
+/// Prints a captured answer. A reader that has gone away ends Git with SIGPIPE, which a shell reports as 141.
+priv fn print_captured(out: std.sys.BytesOutput, code: u8) -> u8 needs { std.sys.Stdio } {
+    if !(std.sys.Stdio.write_out_or_broken_pipe(out.stdout.view_of()) ?? return 1) { return 141 }
+    std.sys.Stdio.write_err_bytes(out.stderr.view_of()) ?? return 1
+    code
 }
 
 // Hold both streams until the exit status is known. A rejected probe must leave no diagnostics
 // or partial results. Disk-backed streams keep memory bounded and avoid pipe deadlocks.
-priv fn probe_shim(call: ShimCall, path: str, lead: Vec<str>, env: std.sys.EnvMap, stdin: bool, explicit_halt: bool) -> Option<u8>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ShimSys }
-{
-    let tmp = std.r#test.TempDir.with_prefix("bshim") ?? return .None
+priv fn probe_shim(call: ShimCall, job: ProbeJob) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, ShimSys } fails { NoRoute } {
+    let tmp = std.r#test.TempDir.with_prefix("bshim") ?? { fail NoRoute { why: "other" } }
     defer { let _ = try std.r#test.TempDir.close(move tmp) }
-    let out = tmp.join("out") ?? return .None
-    let err = tmp.join("err") ?? return .None
-    let input = tmp.join("in") ?? return .None
-    if stdin {
+    let out = tmp.join("out") ?? { fail NoRoute { why: "other" } }
+    let err = tmp.join("err") ?? { fail NoRoute { why: "other" } }
+    let input = tmp.join("in") ?? { fail NoRoute { why: "other" } }
+    if job.stdin {
         try { spool_input(input)?; reset_input(input)? } catch {
-            _ => { std.sys.Stdio.eprintln("bloodtools shim: cannot save stdin"); return .Some(2) },
+            _ => { std.sys.Stdio.eprintln("bloodtools shim: cannot save stdin"); return 2 },
         }
     }
-    let cmd = shim_command(path, lead, call.raw, env)
+    let cmd = shim_command(job.path, job.argv, [], job.env)
     let opts = std.sys.SpawnOptions {
-        stdin: if stdin || call.tool == "pytest" || call.tool == "python3" { .Inherit } else { .Null }, stdout: .File { path: out.clone() }, stderr: .File { path: err.clone() },
+        stdin: if job.stdin || job.tool == "btest" { .Inherit } else { .Null }, stdout: .File { path: out.clone() }, stderr: .File { path: err.clone() },
         own_group: false, reset_sigpipe: false,
     }
     let done = try std.sys.run_raw_inherit(cmd, opts)
     let code = match done { .Ok(exit) => exit_byte(exit), .Err(_) => 78u8 }
     // halt_error can deliberately return any status, including a usage or retry code.
-    if (!explicit_halt || done is .Err(_)) && may_retry(call.tool, code) {
-        if stdin {
-            reset_input(input) ?? return .Some(2)
-        }
-        return .None
+    if (!job.halt || done is .Err(_)) && may_retry(call.tool, code) {
+        if job.stdin { reset_input(input) ?? return 2 }
+        fail NoRoute { why: "retry" }
     }
-    replay_output(out, false) ?? return .Some(1)
-    replay_output(err, true) ?? return .Some(1)
-    .Some(code)
+    replay_output(out, false) ?? return 1
+    replay_output(err, true) ?? return 1
+    code
 }

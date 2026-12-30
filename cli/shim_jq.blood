@@ -156,29 +156,23 @@ priv fn jq_plan(args: Vec<str>) -> Option<JqPlan> {
     .Some(JqPlan { stdin, files, program, bindings, halt: info.halt, null_input })
 }
 
-priv fn route_jq(call: ShimCall, mut attempted: bool) -> Option<u8>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, ShimSys }
-{
-    if std.sys.Stdio.is_tty(1) { return .None }
-    for i in 0..call.raw.len() {
-        if call.raw[i].view_of() != std.bytes.of_str(call.args[i]).view_of() { return .None }
-    }
-    let plan = jq_plan(call.args)?
-    let bjq = find_blood("bjq", call.self_path)?
+priv fn prepare_jq(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { NoRoute } {
+    if call.tty { fail NoRoute { why: "tty" } }
+    let plan = jq_plan(call.args) ?? { fail NoRoute { why: "flags" } }
+    let bjq = find_blood("bjq", call.self_path) ?? { fail NoRoute { why: "missing" } }
     // Only regular files can be opened a second time after a rejected probe.
     for file in plan.files {
-        if file != "-" && !(stat_follow(file) is .Ok(st) && st.kind == .File) { return .None }
+        if file != "-" && !(stat_follow(file) is .Ok(st) && st.kind == .File) { fail NoRoute { why: "file" } }
     }
     for file in plan.bindings {
-        if !(stat_follow(file) is .Ok(st) && st.kind == .File) { return .None }
+        if !(stat_follow(file) is .Ok(st) && st.kind == .File) { fail NoRoute { why: "file" } }
     }
     if !plan.program.is_empty() {
-        let data = std.sys.Fs.read_regular_bounded_nofollow(plan.program, 65536) ?? return .None
-        let info = shared_filter(std.text.from_utf8_slice(data.view_of()) ?? "")?
+        let data = std.sys.Fs.read_regular_bounded_nofollow(plan.program, 65536) ?? { fail NoRoute { why: "file" } }
+        let info = shared_filter(std.text.from_utf8_slice(data.view_of()) ?? "") ?? { fail NoRoute { why: "flags" } }
         plan.halt = info.halt
         plan.stdin = (!plan.null_input || info.reads) && (plan.files.is_empty() || plan.files.contains("-"))
     }
-    if plan.stdin && std.sys.Stdio.is_tty(0) { return .None }
-    attempted = true
-    probe_shim(call, bjq, [], next_env(call), plan.stdin, plan.halt)
+    if plan.stdin && call.stdin_tty { fail NoRoute { why: "tty" } }
+    .Probe { job: ProbeJob { tool: "bjq", path: bjq, argv: call.args.clone(), env: next_env(call), stdin: plan.stdin, halt: plan.halt } }
 }

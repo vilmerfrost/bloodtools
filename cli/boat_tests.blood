@@ -1,0 +1,219 @@
+namespace bloodtools
+
+// A stand-in for the `boat` CLI. A sandbox is a folder, and `exec` runs the command in it on this computer,
+// with a fake `blood` and with the GNU tools of the guest. No test talks to Boat.
+priv const STUB_BOAT: str = r#"#!/bin/bash
+root=ROOT
+shift # --no-update
+echo "$*" | cut -c1-200 | head -1 >> "$root/calls"
+cmd=$1; shift
+json() { sed 's/\\/\\\\/g; s/"/\\"/g; s/	/\\t/g' | awk '{ printf "%s\\n", $0 }'; }
+case $cmd in
+  new)
+    [ ! -e "$root/refuse" ] || { echo '{"error":"no machine","event":"error","status":503}'; exit 1; }
+    n=1; while [ $# -gt 0 ]; do [ "$1" != --count ] || n=$2; shift; done
+    for k in $(seq "$n"); do mkdir -p "$root/boxes/bx_$k"; echo "{\"event\":\"ready\",\"id\":\"bx_$k\",\"error\":null}"; done ;;
+  exec)
+    while [ "$1" != -- ]; do box=$1; shift; done; shift
+    cd "$root/boxes/$box" || exit 1
+    [ "$2" != -lc ] || { shift 2; set -- bash -c "$@"; }
+    HOME=$PWD PATH="$root/guest:$PATH" GIT_CONFIG_GLOBAL="$root/gitconfig" "$@" > out.$$ 2> err.$$ < /dev/null; code=$?
+    echo '{"processId":1,"type":"attached"}'
+    [ ! -s out.$$ ] || echo "{\"type\":\"stdout\",\"data\":\"$(json < out.$$)\"}"
+    [ ! -s err.$$ ] || echo "{\"type\":\"stderr\",\"data\":\"$(json < err.$$)\"}"
+    rm -f out.$$ err.$$
+    [ -e "$root/cut" ] && case "$*" in *blood*) exit 1 ;; esac
+    echo "{\"type\":\"exit\",\"exitCode\":$code}"; exit $code ;;
+  delete) rm -rf "$root/boxes"; echo '{"operations":[{"id":"bdop_1","status":"pending"},{"id":"bdop_2","status":"pending"}]}' ;;
+  list) if [ -e "$root/boxes" ]; then echo '{"sandboxes":[{"id":"bx_1"}]}'; else echo '{"sandboxes":[]}'; fi ;;
+  deletion) echo "{\"operation\":{\"id\":\"$2\",\"status\":\"completed\"}}" ;;
+esac
+"#
+priv const GUEST_BLOOD: str = r#"#!/bin/sh
+case $1 in
+  check) echo 'ok: check' ;;
+  lint) echo "ok: $(cat findings 2>/dev/null || echo 0) lint findings" ;;
+  test) [ "$BLOOD_NO_VERDICT_CACHE" = 1 ] || exit 9; [ ! -e broken ] || { echo 'demo.test x: fail cases=1: assert failed (seed=42, shard 2/3)'; exit 1; }; echo ok ;;
+  build) for out in "$@"; do :; done; echo built > "$out" ;;
+esac
+"#
+// macOS has other versions of these.
+priv const GUEST_GNU: [(str, str); 4] = [
+    ("sha256sum", "#!/bin/sh\n[ ! -x /usr/bin/sha256sum ] || exec /usr/bin/sha256sum \"$$@\"\nexec /usr/bin/shasum -a 256 \"$$@\"\n"),
+    ("base64", "#!/bin/sh\n[ \"$$1\" != -w0 ] || { /usr/bin/base64 | tr -d '\\n'; exit; }\nexec /usr/bin/base64 \"$$@\"\n"),
+    ("truncate", "#!/bin/sh\n[ \"$$2\" != 0 ] || { : > \"$$3\"; exit; }\nhead -c \"$$2\" \"$$3\" > \"$$3.cut\" && mv \"$$3.cut\" \"$$3\"\n"),
+    // With a file `lazy` beside the sandboxes, the home folder is still on the network at the first look.
+    ("stat", "#!/bin/sh\n[ \"$$1\" != -f ] || { rm \"$$HOME/../../lazy\" 2>/dev/null && echo fuseblk || echo ext2/ext3; exit; }\nwc -c < \"$$3\" | tr -d ' '\n"),
+]
+
+priv fn test_git(dir: str, line: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command("git")
+    cmd.args = ["-C", dir.clone(), "-c", "user.name=Example", "-c", "user.email=example@example.invalid", "-c", "init.defaultBranch=main", "-c", "commit.gpgSign=false"]
+    for word in line.split(" ") { cmd.args.push(word.clone()) }
+    let r = std.sys.Process.run_status(cmd)?
+    if !(r.status is .Code { code: 0 }) { fail std.sys.IoError { kind: .Invalid, path: "git $line: ${r.stderr}" } }
+}
+
+/// A folder of checkouts, the stub and the guest tools. Returns the path of the stub.
+priv fn boat_fixture(root: str, names: Vec<str>) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    for dir in ["guest", "repos"] { std.sys.Fs.make_dir_all("$root/$dir")? }
+    write_fake_tool("$root/guest/blood", GUEST_BLOOD)?
+    for (name, script) in GUEST_GNU { write_fake_tool("$root/guest/$name", script)? }
+    let boat = "$root/boat"
+    write_fake_tool(boat, STUB_BOAT.replace("root=ROOT", "root='$root'"))?
+    // The public address of a checkout leads to the folder itself.
+    std.sys.write_text("$root/gitconfig", "[url \"file://$root/repos/\"]\n\tinsteadOf = https://github.com/example/\n[safe]\n\tdirectory = *\n")?
+    for name in names {
+        let dir = "$root/repos/$name"
+        std.sys.Fs.make_dir_all(dir)?
+        for r in FLEET { if r.name == name { for folder in r.roots { if !folder.is_empty() {
+            std.sys.Fs.make_dir_all("$dir/$folder")?
+            std.sys.write_text("$dir/$folder/package.blood", "Package { name: \"$name\" }\n")?
+        } } } }
+        for line in ["init -q", "add .", "commit -qm one"] { test_git(dir, line)? }
+    }
+    boat
+}
+
+priv fn fleet_run(root: str, boat: str, words: str, mut code: u8) -> CheckReport needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.tasks.Tasks } fails { std.json.Bad } {
+    let env = std.sys.EnvMap.set(std.sys.Env.snapshot(), "BLOODTOOLS_BOAT_BIN", boat) ?? std.sys.Env.snapshot()
+    let args = words.split(" ")
+    for word in ["--boat", "--json", "--repos-dir", "$root/repos"] { args.push(word.clone()) }
+    let text = provide { std.sys.Env.Fixed(move env), std.sys.Stdio.Capture } {
+        code = run_fleet_cmd(args)
+        std.sys.Stdio.Capture.stdout_text() ?? ""
+    }
+    std.json.decode<CheckReport>(text)?
+}
+
+test "the manifest has 24 repositories, 26 packages and every command once" {
+    assert FLEET.len() == 24
+    let packages = 0u64
+    let names: Vec<str> = []
+    for r in FLEET {
+        assert !names.contains(r.name) && !r.name.contains("/")
+        names.push(r.name.clone())
+        for root in r.roots { if !root.is_empty() { packages += 1 } }
+    }
+    assert packages == 26
+    for t in suite_tools() { assert names.contains(t.name) }
+    for name in ["bloodtools", "bsafe", "bcow", "btelemetry"] { assert names.contains(name) }
+}
+
+test "upgrade-check tests commits, replays failures, blocks changed checkouts and deletes every sandbox" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("fleet-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = std.sys.Fs.resolve(tmp.path())?
+        let boat = boat_fixture(root, ["bjq", "bedit", "bsafe", "bgit", "bsap"])?
+        std.sys.write_text("$root/repos/bedit/broken", "x")?
+        for line in ["add .", "commit -qm two"] { test_git("$root/repos/bedit", line)? }
+        std.sys.write_text("$root/repos/bsafe/changed", "x")?
+        // This commit is public, so the guest fetches it.
+        for line in ["remote add origin git@github.com:example/bsap", "update-ref refs/remotes/origin/main HEAD"] { test_git("$root/repos/bsap", line)? }
+        let code = 0u8
+
+        let plan = fleet_run(root, boat, "upgrade-check --only bjq,bedit,bsafe,bgit,bsap --dry-run", mut code)?
+        assert code == 3 && plan.dry_run && plan.packages == 6 && plan.blocked == 1 && is_missing("$root/calls")
+
+        std.sys.write_text("$root/lazy", "")?
+        let r = fleet_run(root, boat, "upgrade-check --only bjq,bedit,bsafe,bgit,bsap --jobs 2", mut code)?
+        // The first sandbox was asked again, and only then came the work.
+        assert is_missing("$root/lazy")
+        assert code == 1 && !r.ok && r.jobs == 2 && r.repos == 5 && r.packages == 6 && r.passed == 4 && r.failed == 1 && r.blocked == 1
+        assert r.sandboxes_deleted && r.deletions == ["bdop_1", "bdop_2"] && r.error.is_empty() && is_missing("$root/boxes")
+        for x in r.results {
+            assert x.transport == if x.repo == "bsap" { "fetch" } else { "upload" }
+            match x.repo {
+                "bedit" => {
+                    assert x.status == "fail" && x.steps.len() == 3 && x.steps[2].exit == 1
+                    assert x.replay is .Some(p) && p.seed == "42" && p.shard == "2/3" && p.exit == 1 && p.commit == x.commit && p.commit.len() == 40 && p.command.ends_with("blood test") && p.symptom.contains("assert failed") && p.snapshot == BOAT_SNAPSHOT
+                },
+                "bsafe" => assert x.status == "blocked" && x.detail.contains("uncommitted"),
+                _ => assert x.status == "pass" && x.steps.len() == 3 && x.replay.is_none(),
+            }
+        }
+        let calls = std.sys.Fs.read_text("$root/calls")?
+        assert calls.contains("--from blood-linux-028 --count 2") && calls.contains("--no-env") && calls.contains("--inbound boat-only") && !calls.contains(root)
+
+        // One finding of the linter is a failure, although the tool ends with 0.
+        std.sys.write_text("$root/repos/bjq/findings", "1")?
+        for line in ["add .", "commit -qm lint"] { test_git("$root/repos/bjq", line)? }
+        let lint = fleet_run(root, boat, "upgrade-check --only bjq", mut code)?
+        assert code == 1 && lint.jobs == 1 && lint.results[0].steps.len() == 2 && lint.results[0].replay is .Some(l) && l.command.ends_with("blood lint")
+    }
+}
+
+test "no machine and a cut connection are no verdict, and still nothing is left behind" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("fleet-cut-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = std.sys.Fs.resolve(tmp.path())?
+        let boat = boat_fixture(root, ["bjq"])?
+        let code = 0u8
+        std.sys.write_text("$root/cut", "")?
+        let cut = fleet_run(root, boat, "upgrade-check --only bjq", mut code)?
+        assert code == 3 && cut.passed == 0 && cut.blocked == 1 && cut.results[0].detail.contains("without the exit status") && cut.sandboxes_deleted && is_missing("$root/boxes")
+        std.sys.write_text("$root/refuse", "")?
+        let none = fleet_run(root, boat, "upgrade-check --only bjq", mut code)?
+        assert code == 3 && none.error.contains("no machine") && none.results.is_empty() && none.sandboxes_deleted
+        let missing = fleet_run(root, "$root/none", "upgrade-check --only bjq", mut code)?
+        assert code == 3 && missing.error.contains("no boat CLI")
+        // A pass with a sandbox left behind is not a pass.
+        let left = new_report(FleetOptions {}, 1, 1)
+        left.passed = 1
+        assert fleet_exit(left) == 0
+        left.sandboxes_deleted = false
+        assert fleet_exit(left) == 3 && fleet_text(left).contains("WARNING")
+    }
+}
+
+test "ship refuses an incomplete fleet and never packs after a failed build" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let tmp = std.r#test.TempDir.with_prefix("fleet-ship-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = std.sys.Fs.resolve(tmp.path())?
+        let names: Vec<str> = []
+        for r in FLEET { if r.name != "bsafe" && r.name != "bcow" && r.name != "btelemetry" && r.name != "bjq" { names.push(r.name.clone()) } }
+        let boat = boat_fixture(root, names)?
+        let code = 0u8
+        let short = fleet_run(root, boat, "ship --out $root/dist", mut code)?
+        assert code == 3 && short.error.contains("clean checkout") && short.blocked == 1 && is_missing("$root/calls") && is_missing("$root/dist")
+        // With every checkout the 21 builds run. This bloodtools has no package script, so that step fails.
+        let _ = boat_fixture(root, ["bjq"])?
+        let r = fleet_run(root, boat, "ship --out $root/dist", mut code)?
+        assert code == 1 && r.passed == 21 && r.failed == 1 && r.artifacts.is_empty() && r.error == "the release was not packed" && r.sandboxes_deleted && is_missing("$root/boxes")
+    }
+}
+
+test "fleet options name what is wrong" {
+    for line in ["upgrade-check", "upgrade-check --jobs 2", "upgrade-check --boat --jobs 0", "upgrade-check --boat --jobs 17", "upgrade-check --boat --only nothing", "upgrade-check --boat --out d",
+        "upgrade-check --boat --snapshot a;b", "ship --boat", "ship --out d", "ship --boat --out d --jobs 2", "upgrade-check --boat --boat"] {
+        assert (try fleet_options(line.split(" "))) is .Err(.InvalidArgs { .. })
+    }
+    let o = fleet_options(["upgrade-check", "--boat", "--only", "bjq,bgit,bjq"])?
+    assert o.repos_dir == ".." && o.snapshot == BOAT_SNAPSHOT && o.jobs == 4 && o.only == ["bjq", "bgit"]
+    assert public_url("git@github.com:example/a.git") == "https://github.com/example/a.git" && public_url("https://github.com/example/a") == "https://github.com/example/a"
+    assert public_url("ssh://host/a").is_empty() && public_url("https://github.com/a;b").is_empty() && public_url("/home/x/a").is_empty()
+}
+
+test "a file reaches the guest and comes back whole, and a wrong digest is refused" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("fleet-files-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = std.sys.Fs.resolve(tmp.path())?
+        let boat = boat_fixture(root, [])?
+        std.sys.Fs.make_dir_all("$root/boxes/bx_1")?
+        // More than one call, with every byte value.
+        let data: Vec<u8> = []
+        for i in 0u64..CHUNK * CHUNKS_PER_CALL + 1000 { data.push((i * 7 % 256).to_u8()) }
+        std.sys.Fs.write("$root/data", data)?
+        let guest = Guest { boat, id: "bx_1" }
+        assert boat_put(guest, "$root/data", "up/dir/data") == "" && std.sys.Fs.read("$root/boxes/bx_1/up/dir/data")? == data
+        assert boat_get(guest, "up/dir/data", "$root/back") == "" && std.sys.Fs.read("$root/back")? == data
+        assert boat_get(guest, "up/none", "$root/none").contains("download of up/none") && is_missing("$root/none")
+        std.sys.write_text("$root/boxes/bx_1/x.part", "other")?
+        let wrong = boat_exec(guest, ["bash", "-c", PUT_END, "put", "x", "0"])
+        assert wrong.code == 9 && wrong.stderr.contains("SHA-256") && is_missing("$root/boxes/bx_1/x")
+    }
+}

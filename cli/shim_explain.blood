@@ -1,0 +1,230 @@
+namespace bloodtools
+
+// `bloodtools shim explain -- git status` says where a shim would send a call, and why. It takes the same
+// decision as the shim, with the same code, and stops before any program starts.
+
+priv const EXPLAIN_HELP: str = r#"Use this to see where a shim sends a call, without running it.
+  bloodtools shim explain [--json] [--tty] -- COMMAND [ARGS...]
+  bloodtools shim explain -- git -c core.quotepath=false status --porcelain
+  bloodtools shim explain --json -- grep -n 'fn main' main.blood
+
+COMMAND is git, pytest, rg, jq, grep or python3. The files, settings and environment of this folder count.
+  --tty   decide as for output on a terminal (default: output into a pipe or a file)
+Exit 0 with an answer, 2 for a wrong call. route is "blood" or "stock". reason is one word:
+"#
+
+/// Every word that NoRoute, early_reason and explain use, with its meaning.
+priv const ROUTE_REASONS: [(str, str); 19] = [
+    ("exact", "Blood gives the same answer"),
+    ("flags", "an option, a form or a pattern that only the real tool reads"),
+    ("regex", "a pattern that the programs may read in different ways"),
+    ("stdin", "input that can be read only once, or not by this process"),
+    ("file", "a file that is missing, special, binary, not UTF-8 or over 16 MiB"),
+    ("dir", "a folder. BLOODTOOLS_SHIM_GREP_DIRS=1 and BLOODTOOLS_SHIM_RG_DIRS=1 allow more"),
+    ("tty", "a terminal gets colours, headings or a pager"),
+    ("env", "a variable in the environment changes the answer"),
+    ("config", "a setting changes the answer"),
+    ("repo", "no plain checkout of yours in this folder"),
+    ("hooks", "bgit runs no Git hooks. BLOODTOOLS_SHIM_GIT_COMMIT=1 allows it"),
+    ("stock", "the real interpreter runs programs. BLOODTOOLS_SHIM_BPYTHON=1 allows bpython"),
+    ("modules", "the program imports or uses something that bpython may not share"),
+    ("missing", "the Blood tool is not installed"),
+    ("off", "a variable switched the shim off"),
+    ("nested", "the call comes from a tool behind a shim"),
+    ("bytes", "an argument is not UTF-8"),
+    ("retry", "the Blood tool had no exact answer"),
+    ("other", "no temporary folder"),
+]
+
+priv fn reason_text(why: str) -> str {
+    for pair in ROUTE_REASONS { if pair.0 == why { return pair.1.clone() } }
+    ""
+}
+
+@derive(std.Json)
+priv struct Explained {
+    command: Vec<str>,
+    /// "blood" or "stock", and the program that runs. `argv` is what it gets. In this process nothing runs.
+    route: str, tool: str, path: str, argv: Vec<str>, in_process: bool,
+    reason: str, detail: str,
+    /// The row that `bloodtools stats` will count: tool/command.
+    logged: str,
+    /// Blood may still find no exact answer. Then the real tool runs, and only its output shows.
+    may_retry: bool, stock_path: str,
+}
+
+priv fn explain_job(call: ShimCall, job: ShimJob, mut e: Explained) {
+    let bcode = "bcode/${call.tool}"
+    match job {
+        .Search { .. } => {
+            e.tool = "bloodtools"
+            e.path = call.self_path.clone()
+            e.argv = call.args.clone()
+            e.in_process = true
+            e.logged = bcode
+            // A binary file, or a line that the locale decides, shows only in the data.
+            e.may_retry = true
+        },
+        .Folder { bcode, plan } => {
+            e.tool = "bcode"
+            e.path = bcode.clone()
+            e.argv = ["search", plan.pattern.clone(), "--repo", if plan.path.is_empty() { "." } else { plan.path.clone() }, "--json"]
+            e.logged = "bcode/rg"
+            e.may_retry = true
+        },
+        .Git { job: git } => {
+            e.tool = "bgit"
+            e.path = git.bgit.clone()
+            e.argv = git.plan.argv.clone()
+            e.logged = "bgit/git-${git.verb}"
+            e.may_retry = true
+        },
+        .Probe { job: p } => {
+            e.tool = p.tool.clone()
+            e.path = p.path.clone()
+            e.argv = p.argv.clone()
+            e.logged = "${p.tool}/${if p.logged.is_empty() { call.tool.clone() } else { p.logged.clone() }}"
+            e.may_retry = !p.halt
+        },
+        .Become { job: p } => {
+            e.tool = p.tool.clone()
+            e.path = p.path.clone()
+            e.argv = p.argv.clone()
+            e.logged = "${p.tool}/${if p.logged.is_empty() { call.args[0].clone() } else { p.logged.clone() }}"
+        },
+    }
+}
+
+priv fn explain_call(call: ShimCall) -> Explained needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc } {
+    let command: Vec<str> = [call.tool.clone()]
+    for a in call.args { command.push(a.clone()) }
+    let stock = find_real(call.tool, call.self_path, call.depth) ?? ""
+    let e = Explained { command, route: "blood", tool: "", path: "", argv: [], in_process: false, reason: "exact", detail: "", logged: "", may_retry: false, stock_path: stock }
+    let why = early_reason(call)
+    if why.is_empty() {
+        match (try prepare_shim(call)) { .Ok(job) => explain_job(call, job, mut e), .Err(no) => why = no.why.clone() }
+    }
+    if !why.is_empty() {
+        e.route = "stock"
+        e.tool = call.tool.clone()
+        e.path = e.stock_path.clone()
+        e.argv = call.args.clone()
+        e.logged = "bshim/${fallback_reason(call.tool, call.args, why)}"
+        e.reason = why
+    }
+    e.detail = if e.reason == "off" { "${shim_off_by(call.tool)} switched the shim off" } else { reason_text(e.reason) }
+    move e
+}
+
+/// One word for a shell to read again.
+priv fn shell_word(word: str) -> str {
+    let plain = !word.is_empty()
+    for i in 0..word.len() {
+        let c = word.byte(i)
+        if !std.text.is_ascii_alnum(c) && std.text.find_byte_in("-_./=:@%+,", 0, 10, c) == 10 { plain = false }
+    }
+    if plain { word.clone() } else { "'${word.replace("'", "'\\''")}'" }
+}
+
+priv fn explained_text(e: Explained) -> str {
+    let words = std.text.join([shell_word(w) for w in e.command], " ")
+    let run = std.text.join([shell_word(w) for w in e.argv], " ")
+    let to = if e.route == "stock" { "the real ${e.tool}" } else if e.in_process { "Blood, inside the shim" } else { "Blood, ${e.tool}" }
+    let program = if e.in_process { "" } else if e.path.is_empty() { "  runs     nothing: no ${e.tool} on PATH\n" } else { "  runs     ${shell_word(e.path)} $run\n" }
+    let then = if e.may_retry { "  else     ${if e.stock_path.is_empty() { "nothing: no real tool on PATH" } else { e.stock_path.clone() }}, if Blood finds no exact answer\n" } else { "" }
+    "$words\n  goes to  $to\n$program$then  reason   ${e.reason}: ${e.detail}\n  logged   ${e.logged}\n"
+}
+
+priv fn run_explain_cmd(args: Vec<str>, self_path: str) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc }
+{
+    let json = false
+    let tty = false
+    let at = args.len()
+    let problem = if args.len() < 2 { "missing command. Use explain" } else if args[1] == "explain" { "" }
+        else if args[1] == "--help" || args[1] == "-h" { "help" } else { "unknown command '${args[1]}'. Use explain" }
+    let i = 2u64
+    while problem.is_empty() && i < args.len() {
+        match args[i] {
+            "--" => { at = i + 1; break },
+            "--json" if !json => json = true,
+            "--tty" if !tty => tty = true,
+            "--help" | "-h" => problem = "help",
+            _ => problem = if args[i].starts_with("-") { "unexpected flag '${args[i]}'" } else { "put -- before '${args[i]}'" },
+        }
+        i += 1
+    }
+    if problem == "help" {
+        write_stdout(EXPLAIN_HELP)
+        for pair in ROUTE_REASONS { write_stdout("  ${pad_right(pair.0, 8)}${pair.1}\n") }
+        return 0
+    }
+    if problem.is_empty() {
+        if at >= args.len() { problem = "missing -- COMMAND" }
+        else if !is_shim_name(parse_argv0_basename(args[at])) { problem = "no shim for '${args[at]}'. Use git, pytest, rg, jq, grep or python3" }
+    }
+    if !problem.is_empty() {
+        std.sys.Stdio.eprintln("bloodtools shim: $problem\nSee bloodtools shim --help")
+        return 2
+    }
+    let words = args.slice(at + 1, args.len())
+    let depth = match std.sys.Env.var_non_empty(DEPTH_VAR) { .Some(v) => std.num.parse_u64(v) ?? DIRECT_DEPTH, .None => 0 }
+    let raw = [std.bytes.Bytes.from_vec(std.bytes.of_str(w)) for w in words]
+    let call = ShimCall { tool: parse_argv0_basename(args[at]), args: words, raw, self_path: self_path.clone(), depth, tty, stderr_tty: tty }
+    let e = explain_call(call)
+    write_stdout(if json { "${std.json.encode(e)}\n" } else { explained_text(e) })
+    0
+}
+
+test "every reason of the shims has words" {
+    for tool in SHIM_TOOLS {
+        for pair in ROUTE_REASONS { assert fallback_reason(tool, [], pair.0).starts_with("$tool-fallback:") }
+    }
+    for why in ["exact", "off", "nested", "bytes", "retry", "flags", "stock"] { assert !reason_text(why).is_empty() }
+    assert reason_text("unknown").is_empty() && shell_word("it's") == "'it'\\''s'" && shell_word("a/b.c") == "a/b.c" && shell_word("") == "''"
+}
+
+test "shim explain names the route without running a program" {
+    provide { std.sys.Host, std.os.Libc } {
+        let tmp = std.r#test.TempDir.with_prefix("explain-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = std.sys.Fs.resolve(tmp.path())?
+        let hub = "$root/bin/bloodtools"
+        for dir in ["bin", "real", "repo/.git"] { std.sys.Fs.make_dir_all("$root/$dir")? }
+        // Each program would leave a file behind.
+        for path in [hub.clone(), "$root/bin/bgit", "$root/bin/bjq", "$root/real/git", "$root/real/grep", "$root/real/jq", "$root/real/python3"] {
+            std.sys.write_text(path, "#!/bin/sh\necho ran > '$root/ran'\n")?
+            let fd = std.sys.Fs.open(path, .ReadWrite)?
+            defer std.sys.Fs.close(move fd)?
+            std.sys.set_file_mode(fd, 0o755u32)?
+        }
+        std.sys.write_text("$root/words", "alpha\n")?
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("PATH", "$root/real")
+            std.sys.Env.Test.set("HOME", root)
+            let cases: Vec<(str, str, str, str)> = [
+                ("grep -n alpha $root/words", "blood", "exact", "bcode/grep"),
+                ("grep -P alpha $root/words", "stock", "flags", "bshim/grep-fallback:flags"),
+                ("grep alpha $root/none", "stock", "file", "bshim/grep-fallback:file"),
+                ("git -C $root/repo rev-parse HEAD", "blood", "exact", "bgit/git-rev-parse"),
+                ("git -C $root/repo log PRIVATE", "stock", "flags", "bshim/git-fallback:log"),
+                ("git -C $root/repo commit -m x", "stock", "hooks", "bshim/git-fallback:commit"),
+                ("jq -n true", "blood", "exact", "bjq/jq"),
+                ("python3 private.py", "stock", "stock", "bshim/python3-fallback:script"),
+            ]
+            for (line, route, reason, logged) in cases {
+                provide { std.sys.Stdio.Capture } {
+                    let args: Vec<str> = ["shim", "explain", "--json", "--"]
+                    for word in line.split(" ") { args.push(word.clone()) }
+                    assert run_explain_cmd(args, hub) == 0
+                    let e = std.json.decode<Explained>(std.sys.Stdio.Capture.stdout_text()?)?
+                    assert e.route == route && e.reason == reason && e.logged == logged && !e.detail.is_empty()
+                }
+            }
+            let wrong: Vec<Vec<str>> = [["shim"], ["shim", "explain"], ["shim", "explain", "git"], ["shim", "explain", "--"], ["shim", "explain", "--", "ls"], ["shim", "run"], ["shim", "explain", "--json", "--json", "--", "git"]]
+            for args in wrong { provide { std.sys.Stdio.Capture } { assert run_explain_cmd(args, hub) == 2 } }
+            provide { std.sys.Stdio.Capture } { assert run_explain_cmd(["shim", "--help"], hub) == 0 }
+        }
+        assert is_missing("$root/ran")
+    }
+}

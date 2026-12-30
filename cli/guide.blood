@@ -1,6 +1,6 @@
 namespace bloodtools
 
-priv const BREAKDOWN: str = "19 bundled Blood CLIs + bloodtools hub + 3 shared libraries (bsafe, bcow, btelemetry — source deps, not CLIs) = 23 repos, plus the optional bpython runtime"
+priv const BREAKDOWN: str = "20 bundled Blood CLIs + bloodtools hub = 21 CLIs, + 3 shared libraries (bsafe, bcow, btelemetry — source deps, not CLIs) = 24 repos. bpython is by Jeff Garzik (jgarzik/bpython, MIT)"
 
 @derive(std.Json)
 priv struct Tip {
@@ -37,9 +37,9 @@ priv fn render_guide(json: bool) -> str {
             Tip { instead_of: "raw shell", command: "bsandbox run --no-net -- /usr/bin/true" },
             Tip { instead_of: "sed -i", command: "bedit replace a.txt --old x --new y" },
             Tip { instead_of: "jq", command: "bjq .name package.json" },
-            Tip { instead_of: "python3 (optional)", command: "bpython -c 'print(42)'" },
+            Tip { instead_of: "python3 (by Jeff Garzik, MIT)", command: "bpython -c 'print(42)'" },
         ],
-        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for top fallbacks and bloodtools shims enable for git, pytest, rg, jq, grep and python3 test runners.",
+        libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for top fallbacks, bloodtools shims enable for git, pytest, rg, jq, grep and python3, and bloodtools shim explain -- git status for one routing decision.",
     }
     if json { return "${std.json.encode(card)}\n" }
     let out = ""

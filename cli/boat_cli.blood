@@ -1,0 +1,274 @@
+namespace bloodtools
+
+// A typed adapter for the `boat` CLI (1.0.210): Linux sandboxes that live for one run.
+//
+// Three rules. A sandbox never outlives the run: a supervisor shell in its own session creates the
+// sandboxes and deletes them when its stdin ends, which also happens when this process dies. Only the end
+// frame of `boat exec` counts as an exit status, so a cut connection is never a pass. And a sandbox gets no
+// secret and accepts connections from Boat only, so every file travels through `boat exec` with its SHA-256.
+
+priv const BOAT_SNAPSHOT: str = "blood-linux-028"
+/// The last net when this computer dies: the sandbox ends by itself.
+priv const BOAT_TTL: str = "7200"
+
+// Arguments: boat, run ID, then those of `boat new`.
+priv const BOAT_SUPERVISOR: str = r#"
+trap '' INT TERM HUP PIPE
+boat=$1; label="bloodtools-run=$2"; shift 2
+"$boat" --no-update new "$@" --label "$label" --json </dev/null 2>&1
+echo "created $?"
+while IFS= read -r _; do :; done
+tries=0
+while [ $tries -lt 8 ]; do
+    "$boat" --no-update delete --label "$label" --yes --json </dev/null 2>/dev/null | tr -d '\n'
+    echo
+    left=$("$boat" --no-update list --all --label "$label" --json </dev/null 2>/dev/null | tr -d ' \n')
+    case $left in *'"sandboxes":[]'*) echo gone; exit 0 ;; esac
+    tries=$((tries + 1))
+    sleep $tries
+done
+echo left
+exit 1
+"#
+
+/// A value of a JSON object or of an object inside it. Boat prints one object per line.
+priv fn json_find(v: std.json.Value, name: str) -> Option<std.json.Value> {
+    match v {
+        .Object { keys, values } => {
+            for i in 0..std.num.min(keys.len(), values.len()) { if keys[i] == name { return .Some(values[i].clone()) } }
+            for i in 0..values.len() { if json_find(values[i], name) is .Some(found) { return .Some(found.clone()) } }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+priv fn json_text(line: str, name: str) -> str {
+    let v: Option<std.json.Value> = try std.json.decode<std.json.Value>(line)
+    let found = json_find(v ?? { return "" }, name)
+    match found { .Some(.Str { value }) => value.clone(), .Some(.Number { value }) => value.text.clone(), _ => "" }
+}
+
+/// What a command in a sandbox printed, and its exit status. `why` is not empty when there is no status.
+priv struct GuestAnswer { why: str = "", code: u64 = 0, stdout: str = "", stderr: str = "" }
+
+/// The frames of `boat exec --json`: output, then the exit.
+priv fn read_guest(raw: str) -> GuestAnswer {
+    let a = GuestAnswer {}
+    let code = ""
+    for line in raw.lines() {
+        if line.trim().is_empty() { continue }
+        match json_text(line, "type") {
+            "stdout" => a.stdout.push(json_text(line, "data")),
+            "stderr" => a.stderr.push(json_text(line, "data")),
+            "exit" => code = json_text(line, "exitCode"),
+            _ => if !json_text(line, "error").is_empty() { a.why = "boat exec: ${clipped(json_text(line, "error"), 300)}" },
+        }
+    }
+    let status: Option<u64> = try std.num.parse_u64(code)
+    if status is .Some(n) { a.code = n } else if a.why.is_empty() { a.why = "boat exec ended without the exit status of the command" }
+    a
+}
+
+/// Boat did not find the sandbox yet, and never said that the command started.
+priv fn exec_refused(raw: str) -> bool {
+    for line in raw.lines() { if !json_text(line, "type").is_empty() { return false } }
+    raw.contains("404")
+}
+
+priv fn clipped(text: str, limit: u64) -> str {
+    let clean = text.trim()
+    if clean.len() <= limit { return clean.clone() }
+    let end = limit
+    while end > 0 && !clean.is_char_boundary(end) { end -= 1 }
+    "${clean[..end]}..."
+}
+
+priv struct BoatAnswer { ok: bool, stdout: str, stderr: str }
+
+priv fn boat_run(boat: str, args: Vec<str>) -> BoatAnswer needs { std.sys.Process } {
+    let cmd = std.sys.command(boat)
+    cmd.args = ["--no-update"]
+    for a in args { cmd.args.push(a.clone()) }
+    let r = std.sys.run_bytes(cmd, 0) catch { std.sys.IoError { .. } => return BoatAnswer { ok: false, stdout: "", stderr: "cannot start $boat" } }
+    BoatAnswer { ok: exit_byte(r.status) == 0 && !r.truncated, stdout: std.text.from_utf8_lossy(r.stdout.view_of()), stderr: std.text.from_utf8_lossy(r.stderr.view_of()) }
+}
+
+/// One sandbox, and the `boat` program that reaches it.
+priv struct Guest { boat: str, id: str }
+
+/// Runs `words` in the sandbox. A command that Boat refused runs again, one that started never does:
+/// a second try could hide a test that kills its machine.
+priv fn boat_exec(guest: Guest, words: Vec<str>) -> GuestAnswer needs { std.sys.Process, std.sys.Clock } {
+    let argv: Vec<str> = ["exec", "--timeout", "7000", "--json", guest.id.clone(), "--"]
+    for w in words { argv.push(w.clone()) }
+    let ran = BoatAnswer { ok: false, stdout: "", stderr: "" }
+    for _ in 0..5 {
+        ran = boat_run(guest.boat, argv)
+        if !exec_refused(ran.stdout) { break }
+        std.sys.Clock.sleep(std.time.seconds(1))
+    }
+    let a = read_guest(ran.stdout)
+    if !a.why.is_empty() && !ran.stderr.trim().is_empty() { a.why.push(" (${clipped(ran.stderr, 200)})") }
+    a
+}
+
+// A new sandbox reads its home folder over the network at first, and moves it to its own disk within a minute.
+// A build that is running at that moment loses its files: "Invalid cross-device link", "source is corrupt".
+priv const SETTLE: str = r#"
+for _ in $(seq 600); do
+    case $(stat -f -c %T "$HOME" 2>/dev/null) in fuse*) sleep 1 ;; *) exit 0 ;; esac
+done
+exit 5
+"#
+
+/// Waits until the home folder of a new sandbox lies on its own disk. Returns why it does not, or "".
+priv fn boat_settle(guest: Guest) -> str needs { std.sys.Process, std.sys.Clock } {
+    let a = boat_exec(guest, ["bash", "-c", SETTLE])
+    if !a.why.is_empty() { a.why.clone() } else if a.code != 0 { "the disk of sandbox ${guest.id} was not ready within ten minutes" } else { "" }
+}
+
+// Linux takes at most 128 KiB for one argument. A chunk is a multiple of three, so it has no padding inside.
+priv const CHUNK: u64 = 90000
+priv const CHUNKS_PER_CALL: u64 = 6
+priv const PUT: str = r#"set -e; f=$1; at=$2; shift 2; mkdir -p "$(dirname "$f")"; touch "$f.part"; truncate -s "$at" "$f.part"; for p in "$@"; do printf %s "$p" | base64 -d >> "$f.part"; done"#
+priv const PUT_END: str = r#"set -e; got=$(sha256sum < "$1.part" | cut -d' ' -f1); [ "$got" = "$2" ] || { echo "SHA-256 is $got, expected $2" >&2; exit 9; }; mv "$1.part" "$1""#
+
+/// Copies a file into the sandbox and proves it by SHA-256. Returns why it failed, or "".
+priv fn boat_put(guest: Guest, from: str, to: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let data = std.sys.Fs.read(from) catch { std.sys.IoError { .. } => return "cannot read $from" }
+    let at = 0u64
+    while at < data.len() {
+        let words: Vec<str> = ["bash", "-c", PUT, "put", to.clone(), "$at"]
+        for _ in 0..CHUNKS_PER_CALL {
+            if at >= data.len() { break }
+            let end = std.num.min(data.len(), at + CHUNK)
+            words.push(std.enc.base64_str(data[at..end], .Standard))
+            at = end
+        }
+        // The guest cuts the file to the offset first, so the same call twice does no harm.
+        let a = boat_exec(guest, words)
+        if !a.why.is_empty() || a.code != 0 { a = boat_exec(guest, words) }
+        if !a.why.is_empty() || a.code != 0 { return "upload of $to: ${if a.why.is_empty() { clipped(a.stderr, 200) } else { a.why.clone() }}" }
+    }
+    let done = boat_exec(guest, ["bash", "-c", PUT_END, "put", to.clone(), hex_encode(std.crypto.sha256(data.view_of()))])
+    if done.why.is_empty() && done.code == 0 { "" } else { "upload of $to: ${done.why}${clipped(done.stderr, 200)}" }
+}
+
+priv const PIECE: u64 = 3000000
+
+/// Copies a file out of the sandbox and proves it by SHA-256. Returns why it failed, or "".
+priv fn boat_get(guest: Guest, from: str, to: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let facts = boat_exec(guest, ["bash", "-c", "stat -c %s \"$$1\" && sha256sum < \"$$1\" | cut -d' ' -f1", "get", from.clone()])
+    let lines = facts.stdout.trim().split("\n")
+    if !facts.why.is_empty() || facts.code != 0 || lines.len() != 2 { return "download of $from: ${facts.why}${clipped(facts.stderr, 200)}" }
+    let size = std.num.parse_u64(lines[0]) ?? return "download of $from: no size"
+    let data: Vec<u8> = []
+    while data.len() < size {
+        let a = boat_exec(guest, ["bash", "-c", "tail -c +$$2 \"$$1\" | head -c $$3 | base64 -w0", "get", from.clone(), "${data.len() + 1}", "$PIECE"])
+        let piece = std.enc.base64_decode_vec(std.bytes.of_str(a.stdout.trim()), .Standard) ?? return "download of $from: the data is no base64"
+        if !a.why.is_empty() || a.code != 0 || piece.is_empty() { return "download of $from: ${a.why}${clipped(a.stderr, 200)}" }
+        data.append_move(move piece)
+    }
+    if hex_encode(std.crypto.sha256(data.view_of())) != lines[1] { return "download of $from: the SHA-256 is wrong" }
+    std.sys.Fs.write(to, data) catch { std.sys.IoError { .. } => return "cannot write $to" }
+    ""
+}
+
+/// The sandboxes of one run. `stop` is the only way to get rid of the value.
+linear struct BoatFleet { child: std.sys.IoChild, buf: std.bytes.Bytes, boat: str, boxes: Vec<str>, error: str }
+
+/// How a run ended: whether Boat lists no sandbox any more, and the ID of each deletion.
+struct Cleanup { gone: bool = true, deletions: Vec<str> = [] }
+
+priv fn supervisor_line(mut child: std.sys.IoChild, mut buf: std.bytes.Bytes) -> Option<str> {
+    loop {
+        let end = std.bytes.find_byte(buf.view_of(), 0, buf.len(), '\n')
+        if end < buf.len() {
+            let line = std.text.from_utf8_lossy(buf.view_range(0, end))
+            buf.consume(end + 1)
+            return .Some(line)
+        }
+        let n = child.read_stdout_some(mut buf) ?? return .None
+        if n == 0 { return .None }
+    }
+}
+
+priv fn start_fleet(boat: str, run: str, snapshot: str, count: u64) -> Result<BoatFleet, str> needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh")
+    cmd.args = ["-c", BOAT_SUPERVISOR, "bloodtools-boat", boat.clone(), run.clone(), "--from", snapshot.clone(), "--count", "$count", "--type", "large",
+        "--ttl", BOAT_TTL, "--no-env", "--no-snapshots", "--network", "open", "--inbound", "boat-only"]
+    let options = std.sys.SpawnOptions.piped()
+    options.stderr = .Null
+    options.detached = true
+    let child = std.sys.spawn_io(cmd, options) catch { e => return .Err("cannot start /bin/sh: ${e.kind.message()}") }
+    let fleet = BoatFleet { child: move child, buf: std.bytes.Bytes.new(), boat: boat.clone(), boxes: [], error: "" }
+    loop {
+        let .Some(line) = supervisor_line(mut fleet.child, mut fleet.buf) else { fleet.error = "the supervisor ended early"; break }
+        if line.starts_with("created ") {
+            if line != "created 0" && fleet.error.is_empty() { fleet.error = "boat new failed" }
+            break
+        }
+        let id = json_text(line, "id")
+        if id.starts_with("bx_") && !fleet.boxes.contains(id) { fleet.boxes.push(id) }
+        let bad = json_text(line, "error")
+        if !bad.is_empty() || !line.trim().is_empty() && !line.starts_with("{") { fleet.error = "boat new: ${clipped(if bad.is_empty() { line } else { bad }, 300)}" }
+    }
+    if fleet.error.is_empty() && fleet.boxes.len() != count { fleet.error = "boat new gave ${fleet.boxes.len()} of $count sandboxes" }
+    .Ok(move fleet)
+}
+
+/// Whether Boat finished a deletion. An operation that it does not know any more is finished too.
+priv fn deletion_done(raw: str) -> bool { json_text(raw, "status") == "completed" || json_text(raw, "code") == "not_found" }
+
+/// Deletes every sandbox of the run and waits until Boat confirms it.
+fn BoatFleet.stop(move f: BoatFleet) -> Cleanup needs { std.sys.Process, std.sys.Clock } {
+    let BoatFleet { child, buf, boat, .. } = move f
+    child.close_stdin()
+    let c = Cleanup { gone: false }
+    loop {
+        let .Some(line) = supervisor_line(mut child, mut buf) else { break }
+        if line == "gone" { c.gone = true }
+        for word in line.split("\"") { if word.starts_with("bdop_") && !c.deletions.contains(word) { c.deletions.push(word.clone()) } }
+    }
+    // A supervisor that did not end well may have left something, whatever it printed.
+    let ended = std.sys.IoChild.wait(move child) catch { std.sys.IoError { .. } => .Unknown }
+    c.gone = c.gone && ended is .Code { code: 0 }
+    for id in c.deletions {
+        let done = false
+        for _ in 0..60 {
+            done = deletion_done(boat_run(boat, ["deletion", "status", id.clone(), "--json"]).stdout)
+            if done { break }
+            std.sys.Clock.sleep(std.time.seconds(1))
+        }
+        c.gone = c.gone && done
+    }
+    c
+}
+
+priv fn find_boat() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if std.sys.Env.var_non_empty("BLOODTOOLS_BOAT_BIN") is .Some(p) { return if is_executable_file(p).is_some() { .Some(p.clone()) } else { .None } }
+    for dir in std.path.split_paths(std.sys.Env.var("PATH") ?? "") {
+        let path = std.path.join(dir, "boat")
+        if !dir.is_empty() && is_executable_file(path).is_some() { return .Some(path) }
+    }
+    let home = std.path.join(std.sys.Env.var_non_empty("HOME")?, ".ascii/bin/boat")
+    if is_executable_file(home).is_some() { .Some(home) } else { .None }
+}
+
+/// A label for the sandboxes of this run. Nothing in it tells about this computer.
+priv fn run_id() -> str needs { std.sys.Clock, std.sys.Process } {
+    let seed = "${std.sys.Clock.wall().ns} ${std.sys.Process.pid()}"
+    hex_encode(std.crypto.sha256(std.bytes.of_str(seed)))[..12].clone()
+}
+
+test "a guest answer needs the end frame" {
+    let out = "{\"type\":\"attached\",\"processId\":1}\n{\"data\":\"one\\n\",\"type\":\"stdout\"}\n{\"data\":\"bad\",\"type\":\"stderr\"}\n"
+    let full = read_guest("$out{\"exitCode\":7,\"type\":\"exit\"}\n")
+    assert full.why.is_empty() && full.code == 7 && full.stdout == "one\n" && full.stderr == "bad"
+    assert !read_guest(out).why.is_empty() && !read_guest("").why.is_empty()
+    let refused = "{\"error\":\"not found (404)\",\"event\":\"error\",\"status\":404}\n"
+    assert read_guest(refused).why.contains("404") && exec_refused(refused) && !exec_refused("$out$refused")
+    assert deletion_done("{\"operation\":{\"id\":\"bdop_1\",\"status\":\"completed\"}}") && deletion_done("{\"code\":\"not_found\",\"status\":404}")
+    assert !deletion_done("{\"operation\":{\"status\":\"pending\"}}") && !deletion_done("")
+}
