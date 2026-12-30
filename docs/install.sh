@@ -2,11 +2,11 @@
 set -eu
 
 REPO="vilmerfrost/bloodtools"
-DEFAULT_VERSION="v0.6.7"
-ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq"
+DEFAULT_VERSION="v0.6.8"
+ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython"
 
 PREFIX="${PREFIX:-$HOME/.local/bin}"
-SRC_DIR="${SRC_DIR:-$HOME/.local/share/bloodtools}"
+SRC_DIR="${SRC_DIR:-$HOME/.local/share/bloodtools/src}"
 VERSION="${BLOODTOOLS_VERSION:-$DEFAULT_VERSION}"
 RELEASE_ROOT=""
 UNINSTALL=0
@@ -19,28 +19,32 @@ SELECTED_TOOLS=""
 
 usage() {
   cat <<'EOF'
-bloodtools installer — pure-Blood 0.0.26 suite (20 CLIs including bloodtools)
+bloodtools installer — pure-Blood 0.0.28 suite (21 CLIs including bloodtools)
 
 Usage:
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- [OPTIONS] [TOOL...]
 
 Options:
-  --single-file       Install the 1-file BLDTLS01 bundle + symlinks for 19 tools
-  --uninstall         Remove unchanged suite binaries and links recorded in the prefix
-  --list-tools        Print the 20 release CLI names
+  --single-file       Install the 1-file BLDTLS02 bundle + symlinks for 20 tools
+  --uninstall         Remove unchanged suite files and links recorded in the prefix
+  --list-tools        Print the 21 release CLI names
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
-  --version TAG       Release tag to install (default: v0.6.7)
+  --version TAG       Release tag to install (default: v0.6.8)
   --base-url URL      HTTPS release mirror or file:/// fixture (requires a pin)
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
-  --with-bpython      Include the optional Python runtime and its stdlib/ (build if missing with Blood + git, unless pinned)
+  --with-bpython      Accepted for older commands: bpython is part of the suite since v0.6.8
   --tool NAME         Install only a specific tool (may be repeated)
-  --from-source       Build from source using the local Blood 0.0.26+ toolchain
+  --from-source       Build from source using the local Blood 0.0.28+ toolchain
   -h, --help          Show this help message
 
 Tools (the bloodtools hub is always installed):
-  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq
+  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython
 Shared libraries: bsafe, bcow and btelemetry (source dependencies, no commands).
+
+bpython is a Python 3.12 runtime by Jeff Garzik (https://github.com/jgarzik/bpython, MIT license).
+Its standard library goes to share/bloodtools/bpython/stdlib beside the install directory.
+All notices are in share/bloodtools/THIRD_PARTY_LICENSES.md.
 EOF
 }
 
@@ -173,6 +177,8 @@ case "$PREFIX" in
   /*) ;;
   *) PREFIX="$PWD/$PREFIX" ;;
 esac
+# The hub, bpython and this script look for shared files here.
+SHARE_DIR="$(dirname "$PREFIX")/share/bloodtools"
 
 case "$VERSION" in
   v*) ;;
@@ -184,6 +190,9 @@ if [ -n "$SELECTED_TOOLS" ]; then
 else
   TOOLS="$ALL_TOOLS"
   case "$VERSION:$FROM_SOURCE" in
+    v0.6.[1-7]:0)
+      TOOLS="${ALL_TOOLS%% bpython}"
+      [ "$WITH_BPYTHON" -eq 0 ] || printf 'Note: %s has no bpython with its library. Install v0.6.8 or later.\n' "$VERSION" >&2 ;;
     v0.6.0:0) TOOLS="${ALL_TOOLS%% bedit *}" ;;
     v0.5.*:0) TOOLS="${ALL_TOOLS%% bproxy *}" ;;
     v0.[0-4].*:0) TOOLS="${ALL_TOOLS%% bgit *}" ;;
@@ -239,8 +248,17 @@ sha256_file() {
   fi
 }
 
+# One digest for a folder: every name and content, apart from caches that Python writes.
+tree_digest() {
+  if command -v shasum >/dev/null 2>&1; then _hash="shasum -a 256"; else _hash=sha256sum; fi
+  # shellcheck disable=SC2086
+  (cd "$1" && find . -type f ! -path '*/__pycache__/*' | LC_ALL=C sort | xargs $_hash) | $_hash | awk '{print $1}'
+}
+
 # Keep receipts in the prefix. Never use a path supplied by a receipt.
 receipt="$PREFIX/.bloodtools-install"
+STDLIB="$SHARE_DIR/bpython/stdlib"
+NOTICES="$SHARE_DIR/THIRD_PARTY_LICENSES.md"
 record_install() {
   _new=$(mktemp "$PREFIX/.bloodtools-install.XXXXXX")
   for _name in bloodtools $ALL_TOOLS; do
@@ -257,6 +275,10 @@ record_install() {
         fi ;;
     esac
   done > "$_new"
+  case " $TOOLS " in
+    *" bpython "*) printf 'share/stdlib %s\nshare/notices %s\n' "$(tree_digest "$STDLIB")" "$(sha256_file "$NOTICES")" >> "$_new" ;;
+    *) [ ! -f "$receipt" ] || awk '$1 ~ /^share\// {print $1, $2}' "$receipt" >> "$_new" ;;
+  esac
   mv -f "$_new" "$receipt"
 }
 
@@ -275,6 +297,18 @@ if [ "$UNINSTALL" -eq 1 ]; then
     rm -f "$_path"
     say "Removed $_path"
   done
+  _sig=$(awk '$1 == "share/stdlib" {print $2; exit}' "$receipt")
+  if [ -n "$_sig" ] && [ -d "$STDLIB" ] && [ ! -L "$STDLIB" ] && [ "$(tree_digest "$STDLIB")" = "$_sig" ]; then
+    rm -rf "$STDLIB"
+    say "Removed $STDLIB"
+  fi
+  _sig=$(awk '$1 == "share/notices" {print $2; exit}' "$receipt")
+  if [ -n "$_sig" ] && [ -f "$NOTICES" ] && [ ! -L "$NOTICES" ] && [ "$(sha256_file "$NOTICES")" = "$_sig" ]; then
+    rm -f "$NOTICES"
+    say "Removed $NOTICES"
+  fi
+  # Only empty folders go: shims and sources can live here too.
+  rmdir "$SHARE_DIR/bpython" "$SHARE_DIR" 2>/dev/null || true
   rm -f "$receipt"
   exit 0
 fi
@@ -304,34 +338,44 @@ check_bpython_headers() {
   fi
 }
 
-# bpython loads its standard library from `stdlib/` beside the real executable.
+# Only replace something that is recognizably a Python standard library.
+check_stdlib_target() {
+  if [ -e "$STDLIB" ] || [ -L "$STDLIB" ]; then
+    [ ! -L "$STDLIB" ] && [ -f "$STDLIB/os.py" ] && [ -d "$STDLIB/json" ] ||
+      die "$STDLIB exists and is not a Python standard library. Move it or choose another --prefix"
+  fi
+}
+
+# bpython finds its standard library in ../share/bloodtools beside the folder of the real executable.
 install_bpython_stdlib() {
   _src="$1"
-  _dest="$PREFIX/stdlib"
+  _notices="$2"
   [ -f "$_src/os.py" ] || die "bpython standard library not found at $_src"
-  if [ -e "$_dest" ] || [ -L "$_dest" ]; then
-    # Only replace something that is recognizably a Python standard library.
-    [ -f "$_dest/os.py" ] && [ -d "$_dest/json" ] ||
-      die "$_dest exists and is not a Python standard library. Move it or choose another --prefix"
+  [ -f "$_notices" ] || die "license notices not found at $_notices"
+  check_stdlib_target
+  mkdir -p "$SHARE_DIR/bpython"
+  rm -rf "$STDLIB.tmp.$$"
+  cp -R "$_src" "$STDLIB.tmp.$$"
+  # The tests of CPython are no part of a release.
+  rm -rf "$STDLIB.tmp.$$/test"
+  if [ -e "$STDLIB" ]; then
+    mv "$STDLIB" "$STDLIB.old.$$"
   fi
-  rm -rf "$_dest.tmp.$$"
-  cp -R "$_src" "$_dest.tmp.$$"
-  if [ -e "$_dest" ]; then
-    mv "$_dest" "$_dest.old.$$"
-  fi
-  mv "$_dest.tmp.$$" "$_dest"
-  rm -rf "$_dest.old.$$"
+  mv "$STDLIB.tmp.$$" "$STDLIB"
+  rm -rf "$STDLIB.old.$$"
+  cp "$_notices" "$NOTICES.tmp.$$"
+  chmod 0644 "$NOTICES.tmp.$$"
+  mv -f "$NOTICES.tmp.$$" "$NOTICES"
 }
 
 # `bpython --version` works without a standard library, so prove that an import does.
-bpython_imports() {
-  "$1" -I -c 'import json' >/dev/null 2>&1
-}
-
 verify_bpython() {
-  bpython_imports "$PREFIX/bpython" ||
-    die "$PREFIX/bpython cannot run 'import json'. Its standard library belongs in $PREFIX/stdlib"
+  "$PREFIX/bpython" -I -c 'import json' >/dev/null 2>&1 ||
+    die "$PREFIX/bpython cannot run 'import json'. Its standard library belongs in $STDLIB"
   say "  [OK] bpython import check passed"
+  if [ -f "$PREFIX/stdlib/os.py" ]; then
+    say "Note: $PREFIX/stdlib is from an older bpython and no longer used. You can delete it."
+  fi
 }
 
 build_tool() (
@@ -353,7 +397,7 @@ build_tool() (
     blood build --release -o "$PREFIX/$_tool.tmp.$$"
   )
   if [ "$_tool" = bpython ]; then
-    install_bpython_stdlib "$_repo_dir/stdlib"
+    install_bpython_stdlib "$_repo_dir/stdlib" "$_hub_dir/THIRD_PARTY_LICENSES.md"
   fi
   chmod 0755 "$PREFIX/$_tool.tmp.$$"
   mv -f "$PREFIX/$_tool.tmp.$$" "$PREFIX/$_tool"
@@ -361,9 +405,7 @@ build_tool() (
 )
 
 install_from_source() {
-  if [ "$WITH_BPYTHON" -eq 1 ]; then
-    check_bpython_headers
-  fi
+  case " $TOOLS " in *" bpython "*) check_bpython_headers; check_stdlib_target ;; esac
   command -v blood >/dev/null 2>&1 || die "blood toolchain not found on PATH (see https://blood-lang.org)"
   command -v git >/dev/null 2>&1 || die "git not found on PATH"
 
@@ -381,9 +423,12 @@ install_from_source() {
   if [ "$SINGLE_FILE" -eq 1 ]; then
     # Pack only this selection, even when the prefix already contains other tools.
     _dest_prefix="$PREFIX"
+    _dest_share="$SHARE_DIR"
     _stage=$(mktemp -d "$PREFIX/.bloodtools-build.XXXXXX")
     trap 'rm -rf "$_stage"' EXIT INT TERM
-    PREFIX="$_stage"
+    PREFIX="$_stage/bin"
+    use_share "$_stage/share/bloodtools"
+    mkdir -p "$PREFIX"
   fi
   say "==> Building bloodtools CLI (release)"
   (cd "$_hub_dir/cli" && blood build --release -o "$PREFIX/bloodtools")
@@ -397,35 +442,32 @@ install_from_source() {
 
   if [ "$SINGLE_FILE" -eq 1 ] && [ -x "$PREFIX/bloodtools" ]; then
     say "==> Packing single-file bundle at $_dest_prefix/bloodtools"
-    "$PREFIX/bloodtools" pack --bin-dir "$PREFIX" --out "$PREFIX/bloodtools"
+    "$PREFIX/bloodtools" pack --bin-dir "$PREFIX" --share-dir "$SHARE_DIR" --out "$_stage/bundle"
     PREFIX="$_dest_prefix"
-    mv -f "$_stage/bloodtools" "$PREFIX/bloodtools"
+    use_share "$_dest_share"
+    unpack_share "$_stage/bundle"
+    mv -f "$_stage/bundle" "$PREFIX/bloodtools"
     for _tool in $TOOLS; do
       rm -f "$PREFIX/$_tool"
       ln -sf bloodtools "$PREFIX/$_tool"
     done
   fi
-  if [ "$WITH_BPYTHON" -eq 1 ]; then
-    # Stays a separate binary in every mode: a bundle cannot carry stdlib/.
-    build_tool bpython "$SRC_DIR"
-    BUILT_BPYTHON=1
-    [ "$SINGLE_FILE" -eq 1 ] || _count=$((_count + 1))
-  fi
   INSTALLED_COUNT="$_count"
 }
 
-optional_bpython_missing() {
-  # A release pin must never trigger a build from an unpinned checkout.
-  if [ -z "$PIN" ] && command -v blood >/dev/null 2>&1 && command -v git >/dev/null 2>&1; then
-    say "==> $VERSION has no bpython with its standard library. Building the optional runtime from source."
-    check_bpython_headers
-    mkdir -p "$PREFIX"
-    build_tool bpython "$_tmp"
-    BUILT_BPYTHON=1
-    return
-  fi
-  say "Note: $VERSION for $PLATFORM has no bpython with its standard library. The optional Python runtime was not installed." >&2
-  say "To build it with Blood, run install.sh --from-source --with-bpython without a release pin or clone https://github.com/vilmerfrost/bpython." >&2
+use_share() {
+  SHARE_DIR="$1"
+  STDLIB="$SHARE_DIR/bpython/stdlib"
+  NOTICES="$SHARE_DIR/THIRD_PARTY_LICENSES.md"
+}
+
+# The library of bpython and the notices, from a bundle that has proved its digests.
+unpack_share() {
+  case " $TOOLS " in
+    *" bpython "*)
+      check_stdlib_target
+      "$1" unpack --share-only --share-dir "$SHARE_DIR" >/dev/null || die "cannot unpack the bpython library into $SHARE_DIR" ;;
+  esac
 }
 
 install_prebuilt() {
@@ -451,21 +493,10 @@ install_prebuilt() {
         die "bundle missing $_tool"
     done
     mkdir -p "$PREFIX"
+    unpack_share "$_tmp/$_asset"
     cp "$_tmp/$_asset" "$PREFIX/bloodtools.tmp.$$"
     chmod 0755 "$PREFIX/bloodtools.tmp.$$"
     mv -f "$PREFIX/bloodtools.tmp.$$" "$PREFIX/bloodtools"
-
-    if [ "$WITH_BPYTHON" -eq 1 ]; then
-      # Probe through a temporary link: a bundle without stdlib/ must not replace a working bpython.
-      mkdir "$_tmp/probe"
-      ln -s "$PREFIX/bloodtools" "$_tmp/probe/bpython"
-      if awk '$1 == "[PASS]" && $2 == "bpython" { found=1 } END { exit !found }' "$_tmp/verified" &&
-        bpython_imports "$_tmp/probe/bpython"; then
-        TOOLS="$TOOLS bpython"
-      else
-        optional_bpython_missing
-      fi
-    fi
     _count=0
     for _tool in $TOOLS; do
       ln -sf bloodtools "$PREFIX/$_tool"
@@ -485,23 +516,18 @@ install_prebuilt() {
       [ -f "$_tmp/extract/$_tool" ] && [ ! -L "$_tmp/extract/$_tool" ] || die "archive missing $_tool"
     done
 
-    if [ "$WITH_BPYTHON" -eq 1 ]; then
-      if [ -f "$_tmp/extract/bpython" ] && [ -f "$_tmp/extract/stdlib/os.py" ]; then
-        TOOLS="$TOOLS bpython"
-        mkdir -p "$PREFIX"
-        install_bpython_stdlib "$_tmp/extract/stdlib"
-      else
-        optional_bpython_missing
-      fi
-    fi
     mkdir -p "$PREFIX"
+    # The library first: a new bpython must never run beside an old one or none.
+    case " $TOOLS " in
+      *" bpython "*) install_bpython_stdlib "$_tmp/extract/share/bloodtools/bpython/stdlib" "$_tmp/extract/share/bloodtools/THIRD_PARTY_LICENSES.md" ;;
+    esac
     if [ -f "$_tmp/extract/bloodtools" ]; then
       cp "$_tmp/extract/bloodtools" "$PREFIX/bloodtools.tmp.$$"
       chmod 0755 "$PREFIX/bloodtools.tmp.$$"
       mv -f "$PREFIX/bloodtools.tmp.$$" "$PREFIX/bloodtools"
     fi
 
-    _count="$BUILT_BPYTHON"
+    _count=0
     for _tool in $TOOLS; do
       if [ -f "$_tmp/extract/$_tool" ]; then
         cp "$_tmp/extract/$_tool" "$PREFIX/$_tool.tmp.$$"
@@ -530,7 +556,6 @@ detect_platform
 say "bloodtools installer ($VERSION · $PLATFORM · prefix: $PREFIX)"
 
 INSTALLED_COUNT=0
-BUILT_BPYTHON=0
 if [ "$FROM_SOURCE" -eq 1 ]; then
   install_from_source
 elif has_prebuilt; then
@@ -543,16 +568,12 @@ fi
 
 case " $TOOLS " in
   *" bpython "*) verify_bpython ;;
-  *) [ "$BUILT_BPYTHON" -eq 0 ] || verify_bpython ;;
 esac
 
 record_install
 say ""
 if [ "$SINGLE_FILE" -eq 1 ]; then
   say "Done! Installed bloodtools ($VERSION single-file bundle) + $INSTALLED_COUNT tool symlink(s) in $PREFIX."
-  if [ "$BUILT_BPYTHON" -eq 1 ]; then
-    say "Installed bpython separately at $PREFIX/bpython."
-  fi
 else
   say "Done! Installed bloodtools ($VERSION) + $INSTALLED_COUNT tool(s) in $PREFIX."
 fi

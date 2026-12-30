@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.6.7"
+    "0.6.8"
 }
 
 @derive(Copy, Eq, Show)
@@ -46,7 +46,7 @@ priv fn write_stdout(text: str) needs { std.sys.Stdio } {
 }
 
 pub fn usage_text() -> str {
-    "sitegen 0.6.7 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
+    "sitegen 0.6.8 — pure-Blood static site generator for bloodtools.bloodpkgs.org\n\nUsage:\n  sitegen build [--out PATH]\n  sitegen serve [--dir PATH] [--port PORT]\n  sitegen --version\n  sitegen --help\n"
 }
 
 pub fn format_ms_tenths(elapsed_ns: u64) -> str {
@@ -320,7 +320,7 @@ test "build_site_end_to_end" {
         assert(html.contains("bdiff-live"))
         assert(html.contains("bmerge"))
         assert(html.contains("broute"))
-        assert(html.contains("by pure Blood 0.0.26"))
+        assert(html.contains("by pure Blood 0.0.28"))
         assert(html.contains("https://bloodtools.bloodpkgs.org/install.sh"))
         assert(html.contains("--single-file"))
         assert(html.contains("--from-source"))
@@ -328,11 +328,11 @@ test "build_site_end_to_end" {
         for dir in ["Users", "home"] { assert !html.contains("/${dir}/") }
         assert(rep.docs_html_bytes > 10000u64)
         let docs_html = std.sys.Fs.read_text(rep.docs_path)?
-        assert all_tools().len() == 20 && all_tool_docs().len() == 21
+        assert all_tools().len() == 21 && all_tool_docs().len() == 21
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
         }
-        for label in ["v0.6.7", "bedit", "bjq", "bloodtools shims enable", "vilmerfrost/btelemetry", "bproxy", "bsandbox", "bloodtools guide", "v3.2.5", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "Zero-Friction Hard-Denylist", "Group A", "bsafe.fence", "gh pr merge", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "660/660", "44/44", "79/79", "123/123", "bguard dispatch", "[[escalate]]", "109/109", "2.24 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
+        for label in ["brain/", "Python 3.12.12", "Copyright (c) 2026 Jeff Garzik", "jgarzik/bpython", "THIRD_PARTY_LICENSES.md", "v0.2.0", "v0.6.8", "bedit", "bjq", "bloodtools shims enable", "vilmerfrost/btelemetry", "bproxy", "bsandbox", "bloodtools guide", "v3.3.0", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "Zero-Friction Hard-Denylist", "Group A", "bsafe.fence", "gh pr merge", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "712/712", "45/45", "82/82", "51/51", "bguard dispatch", "[[escalate]]", "113/113", "2.24 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert docs_html.contains("id=\"whats-new\"") && docs_html.contains("STALE_ASYNC_RESPONSE") && docs_html.contains("<code>python3</code>")
@@ -346,7 +346,9 @@ test "build_site_end_to_end" {
         assert(docs_html.contains("41.7 GiB"))
         assert(docs_html.contains("2.90 GiB"))
         assert(docs_html.contains("bpython"))
-        assert(docs_html.contains("Jeff Garzik"))
+        for label in ["BLDTLS02", "pack compare", "--postgres auto", "bbrain web", "ship --boat", "--ignore-polling", "shim explain", "512 B"] {
+            assert docs_html.contains(label)
+        }
         assert(docs_html.contains("jgarzik/bpython"))
         assert(docs_html.contains("https://bloodtools.bloodpkgs.org/install.sh"))
         assert(docs_html.contains("--single-file"))

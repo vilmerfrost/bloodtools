@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en" data-mode="static">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="bbrain">
+<title>bbrain</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="app.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <h1 class="brand">bbrain</h1>
+  <form id="ask" role="search">
+    <label class="sr" for="q">Search code, commits, cards and documents</label>
+    <input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="A symbol, a ticket or a behavior">
+    <label class="sr" for="repo">Repository</label>
+    <select id="repo"><option value="">All repositories</option></select>
+  </form>
+  <p id="state" class="state"></p>
+</header>
+<main>
+  <section id="found" aria-label="Search results">
+    <div id="verdict" aria-live="polite"></div>
+    <ol id="hits"></ol>
+  </section>
+  <section id="work" aria-label="Investigation" tabindex="-1"></section>
+</main>
+<div id="toast" role="status"></div>
+</body>
+</html>

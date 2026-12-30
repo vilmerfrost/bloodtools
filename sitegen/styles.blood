@@ -1020,9 +1020,9 @@ pub fn css_animations_and_responsive() -> str {
 @media (max-width: 720px) {
   .wrap { padding: 0 16px; }
   .nav-inner { flex-wrap: wrap; row-gap: 8px; padding-top: 12px; padding-bottom: 12px; }
-  .bs-band[id] { scroll-margin-top: 128px; }
+  .bs-band[id] { scroll-margin-top: 168px; }
   .nav-links { width: 100%; justify-content: flex-start; gap: 4px; padding-top: 6px; border-top: 1px solid var(--rule); }
-  .nav-link { padding: 0 10px; font-size: 12px; }
+  .nav-link { padding: 0 6px; font-size: 12px; }
   .hero-band { padding: 40px 0 38px; }
   .install-line { flex-direction: column; padding: 12px; gap: 10px; }
   .btn-crimson { width: 100%; }
@@ -1038,7 +1038,7 @@ pub fn css_animations_and_responsive() -> str {
 }
 @media (max-width: 380px) {
   .nav-links { gap: 2px; }
-  .nav-link { padding: 0 6px; }
+  .nav-link { padding: 0 4px; }
 }
 "##
 }
