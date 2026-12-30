@@ -26,8 +26,8 @@ priv fn push_head(mut h: std.bytes.Bytes) {
     h.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n")
     h.push_str("<meta charset=\"utf-8\">\n")
     h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
-    h.push_str("<title>bloodtools — Developer &amp; Agent Tools at Native Speed</title>\n")
-    h.push_str("<meta name=\"description\" content=\"21 native Blood CLIs and 3 shared libraries for Git, code search, testing, review and infrastructure.\">\n")
+    h.push_str("<title>bloodtools v${version()} — Developer &amp; Agent Tools at Native Speed</title>\n")
+    h.push_str("<meta name=\"description\" content=\"bloodtools v${version()} includes 21 native Blood CLIs and 3 shared libraries for Git, code search, testing, review and infrastructure.\">\n")
     h.push_str("<link rel=\"icon\" type=\"image/svg+xml\" href=\"assets/mark.svg\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n")
@@ -58,7 +58,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     let install_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
     let single_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     h.push_str("<main id=\"main\">\n<section class=\"hero-band\" id=\"top\">\n<div class=\"wrap hero-grid\">\n<div>\n")
-    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.28 · 21 CLIs · v0.6.8 · 712/712 torture checks</span></div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.28 · 21 CLIs · v${version()} · 23,884 shim parity checks</span></div>\n")
     h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
     h.push_str("<p class=\"hero-sub\">Search code, prepare worktrees, run tests and review changes with <span class=\"hi\">21 Pure-Blood CLIs</span>. One install for macOS arm64 or Linux x86_64.</p>\n")
     h.push_str("<p><a class=\"tool-repo-link\" href=\"brain/\">Explore all 24 repositories in bbrain →</a></p>\n")
@@ -79,7 +79,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     h.push_str("<p class=\"install-variant-lbl\">Use <code class=\"install-variant-code\">bloodtools sync</code> for pinned releases across hosts.</p>\n")
     h.push_str("<div class=\"hero-specs\">\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>No compiler required</span>\n")
-    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span><a class=\"tool-repo-link\" href=\"docs/#whats-new\">New in v0.6.8</a></span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span><a class=\"tool-repo-link\" href=\"docs/#whats-new\">New in v${version()}</a></span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>24 public repositories</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\" aria-hidden=\"true\">/</span>3 shared libraries</span>\n")
     h.push_str("</div>\n</div>\n")
@@ -184,17 +184,17 @@ fn push_libraries(mut h: std.bytes.Bytes, docs: bool) {
     }
     h.push_str("<p class=\"doc-p\">These three Pure-Blood packages ship as source dependencies. The installer adds no commands for them.</p>")
     h.push_str("<div class=\"tool-ref-list\">")
-    for name in ["bsafe", "bcow", "btelemetry"] {
+    for (name, release) in [("bsafe", "0.3.0"), ("bcow", "0.2.0"), ("btelemetry", "0.3.0")] {
         let summary = if name == "bsafe" {
-            "A .Fs-only secret fence pins files between checking and reading to prevent TOCTOU races. It also redacts sensitive output."
+            "Pin files between checks and reads, fence secrets and redact output. Use bsafe.fixture for disposable test data. Keep durable writes for production data."
         } else if name == "bcow" {
             "Copy-on-write cloning for worktrees. A 38-line C11 shim calls clonefile on APFS and FICLONE on Linux."
         } else {
-            "Each local record uses at most 512 B. Filter bloodtools stats by model, account or provider. Arguments, output and paths stay out of the log."
+            "Each local event uses at most 512 B. Group bloodtools stats by provider, session, UTC day or outcome. Arguments, output and paths stay out of the log."
         }
         h.push_str("<article class=\"tool-ref-card library\"><div class=\"tool-ref-head\"><h3 class=\"tool-ref-name\">${name}</h3>")
         h.push_str("<a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/${name}\">github.com/vilmerfrost/${name} →</a></div>")
-        h.push_str("<p class=\"tool-ref-summary\">${summary}</p><div class=\"tool-meta-line num\">v0.2.0</div></article>")
+        h.push_str("<p class=\"tool-ref-summary\">${summary}</p><div class=\"tool-meta-line num\">v${release}</div></article>")
     }
     h.push_str("</div>")
     if !docs { h.push_str("</div></div>") }

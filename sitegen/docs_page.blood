@@ -4,8 +4,8 @@ priv fn push_docs_head(mut h: std.bytes.Bytes) {
     h.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n")
     h.push_str("<meta charset=\"utf-8\">\n")
     h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
-    h.push_str("<title>bloodtools Docs — Install, AI Agent Recipes, Blood 0.0.28 Field Guide &amp; Tool Reference</title>\n")
-    h.push_str("<meta name=\"description\" content=\"Official documentation for bloodtools: 1-line install (all 21 CLIs), AI coding agent setup, the 435k+ LOC Blood 0.0.28 Field Guide (204k+ without bpython), and reference directory.\">\n")
+    h.push_str("<title>bloodtools v${version()} Docs — Install, AI Agent Recipes, Blood 0.0.28 Field Guide &amp; Tool Reference</title>\n")
+    h.push_str("<meta name=\"description\" content=\"Official documentation for bloodtools v${version()} with 1-line install (all 21 CLIs), AI coding agent setup, the 435k+ LOC Blood 0.0.28 Field Guide (204k+ without bpython), and reference directory.\">\n")
     h.push_str("<link rel=\"icon\" type=\"image/svg+xml\" href=\"../assets/mark.svg\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n")
@@ -39,15 +39,15 @@ priv fn push_docs_hero(mut h: std.bytes.Bytes) {
     h.push_str("<section class=\"docs-hero\" id=\"top\">\n<div class=\"wrap\">\n")
     h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>bloodtools Documentation · Blood 0.0.28 · 21 CLIs + 3 Shared Libraries</span></div>\n")
     h.push_str("<h1 class=\"docs-title\">Operational <mark class=\"stamp\">Docs</mark> &amp; Field Guide</h1>\n")
-    h.push_str("<p class=\"docs-lead\">Install <code>v0.6.8</code>, configure your coding agent and look up the commands and shared libraries. <a href=\"../brain/\">Explore all 24 public repositories in bbrain</a>.</p>\n")
+    h.push_str("<p class=\"docs-lead\">Install <code>v${version()}</code>, configure your coding agent and look up the commands and shared libraries. <a href=\"../brain/\">Explore all 24 public repositories in bbrain</a>.</p>\n")
     h.push_str("<div class=\"docs-rule1-banner\">\n")
     h.push_str("<span class=\"docs-rule1-badge\">RULE #1</span>\n")
     h.push_str("<p class=\"docs-rule1-text\">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, <code>blood guide list</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>\n")
     h.push_str("</div>\n")
     h.push_str("<div class=\"hero-specs docs-hero-specs\">\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 435k+ tracked Blood LOC with bpython (204k+ without)</span>\n")
-    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 21 CLIs (v0.6.8)</span>\n")
-    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 712/712 torture PASS</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 21 CLIs (v${version()})</span>\n")
+    h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> 23,884 shim parity checks</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Prebuilt macOS arm64 + Linux x86_64</span>\n")
     h.push_str("<span class=\"hero-spec-item\"><span class=\"hero-spec-mark\">■</span> Press <code>/</code> to filter docs</span>\n")
     h.push_str("</div>\n</div>\n</section>\n")
@@ -98,15 +98,21 @@ priv fn push_code_box(mut h: std.bytes.Bytes, label: str, code: str, copy_label:
 
 // The changelog of the current release. Keep it in step with "New in" in README.md.
 priv fn push_whats_new(mut h: std.bytes.Bytes) {
-    h.push_str("<h3 class=\"doc-h3\" id=\"whats-new\">New in v0.6.8</h3>\n")
-    h.push_str("<p class=\"doc-p\">Blood 0.0.28 powers all 21 commands. Both downloads include <strong>bpython 0.1.0</strong>, a Python 3.12.12 runtime with its standard library and no Homebrew or OpenSSL links. MIT License · Copyright (c) 2026 Jeff Garzik · <a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\">jgarzik/bpython</a> · <a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md\">Third-party licenses</a></p>\n")
+    h.push_str("<h3 class=\"doc-h3\" id=\"whats-new\">New in v${version()}</h3>\n")
+    h.push_str("<p class=\"doc-p\">Blood 0.0.28 powers all 21 commands. Both downloads include <strong>bpython 0.1.1</strong>, a Python 3.12.12 runtime with its standard library and no Homebrew or OpenSSL links. MIT License · Copyright (c) 2026 Jeff Garzik · <a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\">jgarzik/bpython</a> · <a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md\">Third-party licenses</a></p>\n")
     let news = [
+        ("bloodtools ${version()}", "Choose a command with <code>bloodtools guide --for-task test</code>. Use <code>bloodtools doctor --harness</code> or <code>bloodtools facts --json</code> to check all 21 tools, pins, active links, runtime imports and CLI/MCP contracts."),
+        ("bgit 2.7.0 and shims", "Blood answered 85.19%–85.71% of Git calls across runs of the 23,884 parity checks. Set <code>BLOODTOOLS_SHIM_RECEIPT=1</code> to see the predicted engine, actual engine and reason on stderr."),
+        ("bbrain 1.8.0", "Warm queries took 28.8 ms at p95 with 0 SQLite locks. Add task lists with <code>--todos-dir</code>. Browse locally with <code>bbrain web</code> or open the <a href=\"../brain/\">24-repository explorer</a>."),
+        ("bdiff-live 1.7.0", "Resident memory fell to 17.8 MiB on macOS and 7.3 MiB on Linux."),
+        ("blint 2.7.0", "The compact report cut stdout by 99.35%. Run <code>blint check --repo . --pack blood</code> to catch advice even when <code>blood lint</code> exits 0."),
+        ("btest 1.7.0", "The 500 MiB pool limit includes all descendants. Use <code>--lf</code> to retry failures or <code>--ff</code> to run them first. Passed 46/46 torture and 50/50 mutation checks."),
+        ("bguard 3.4.0", "Passed 89/89 torture checks with 0/10 false denials in the Gauntlet."),
+        ("bcode 2.7.0", "Follow <code>next_cursor</code> until it is null on any paged result. <code>files_only</code> keeps every matching file across pages. Passed 60/60 torture checks."),
+        ("bedit 1.2.0", "Review minimal diffs and undo a recorded edit with <code>bedit undo receipt.json</code>. Passed 51/51 torture checks."),
+        ("bview 1.7.0", "Passed 52/52 live Chrome torture checks. Use <code>--ignore-polling</code> for pages with background requests."),
+        ("btelemetry 0.3.0", "Group calls by provider, session, UTC day or outcome in one inclusive window. Full groups add up to the total. <code>--top N</code> limits displayed rows and keeps the newest days."),
         ("Packaging", "Check names, modes and file contents across the BLDTLS02 bundle and archive with <code>bloodtools pack compare a.bin a.tar.gz</code>."),
-        ("Shims", "<code>shim_grep</code> scans files and pipes in process. Waves 1–6 of <code>shim_git</code> cover common Git calls including status, config, remote and ls-files. See the route without running a command with <code>bloodtools shim explain -- git status</code>."),
-        ("btest 1.6.0", "Start a disposable server with <code>--postgres auto</code>, check the simulator with <code>pg compare</code> and isolate shards with <code>--boat</code>. Use <code>--bisect-order</code> to find test interactions and <code>affected --explain</code> to see why a test was selected."),
-        ("bbrain 1.7.0", "Trace a change with a v2 investigation brief. Browse locally with <code>bbrain web</code> or open the <a href=\"../brain/\">24-repository explorer</a>."),
-        ("bview 1.6.0", "Uses statically linked <code>tls.awslc</code>. Add <code>--ignore-polling</code> when background polls keep a page busy."),
-        ("btelemetry 0.2.0", "Records model, account and provider in at most 512 B per event. Filter with <code>bloodtools stats --since 24h --errors-only</code>, <code>--until</code>, <code>--tool</code>, <code>--project</code>, <code>--model</code>, <code>--account</code>, <code>--provider</code> or <code>--exclude-tmp</code>."),
         ("Boat", "Maintainers can run the Linux fleet checks with <code>bloodtools upgrade-check --boat</code> and rehearse a release with <code>bloodtools ship --boat --out DIR</code>. Both use paid sandboxes."),
     ]
     for (name, text) in news { h.push_str("<p class=\"doc-p\"><strong>${name}.</strong> ${text}</p>\n") }
@@ -116,11 +122,11 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
     let std_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
     let single_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     let src_install = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source"
-    let cli_cmds = "bloodtools versions --json   # < 5 ms warm fleet versions & SHA-256\nbloodtools doctor            # verify PATH, binaries, blood, chrome, docker\nbloodtools list --json       # machine-readable status for all installed tools\nbloodtools pack --bin-dir ./dist --out ./bloodtools\nbloodtools verify --file ./bloodtools\nbloodtools unpack --prefix ~/.local/bin --symlinks"
+    let cli_cmds = "bloodtools guide --for-task edit\nbloodtools doctor --harness\nbloodtools facts --json\nbloodtools stats --since 24h --until 5m --by-provider --by-session --by-day --by-outcome\nbloodtools versions --json   # < 5 ms warm fleet versions & SHA-256\nbloodtools doctor            # verify PATH, binaries, blood, chrome, docker\nbloodtools list --json       # machine-readable status for all installed tools\nbloodtools pack --bin-dir ./dist --out ./bloodtools\nbloodtools verify --file ./bloodtools\nbloodtools unpack --prefix ~/.local/bin --symlinks"
     h.push_str("<section class=\"doc-section\" id=\"install\">\n")
     h.push_str("<div class=\"rail-num\">01 / INSTALL &amp; QUICKSTART</div>\n")
     h.push_str("<h2 class=\"doc-h2\">Zero-dependency <mark class=\"stamp\">prebuilt</mark> install</h2>\n")
-    h.push_str("<p class=\"doc-p\">Prebuilt, SHA-256 verified release binaries for all 21 CLIs (<code>v0.6.8</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code>. Upgrading from an older hub? Run the installer once. Earlier hubs cannot read the new release layout.</p>\n")
+    h.push_str("<p class=\"doc-p\">Prebuilt, SHA-256 verified release binaries for all 21 CLIs (<code>v${version()}</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code>. Upgrading from an older hub? Run the installer once. Earlier hubs cannot read the new release layout.</p>\n")
     h.push_str("<p class=\"doc-p\">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds.</p>\n")
     h.push_str("<p class=\"doc-p\">Run <code>sh install.sh --uninstall --prefix DIR</code> to remove unchanged suite files recorded in that directory.</p>\n")
     h.push_str("<p class=\"doc-p\">The installer puts the Python standard library in <code>share/bloodtools/bpython/stdlib</code> alongside the bin directory. Try <code>bpython -c &#39;import json&#39;</code>.</p>\n")
@@ -134,8 +140,8 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
     h.push_str("<p class=\"doc-p\">Use <code>--version vX.Y.Z</code> to select a tag. The hub detects its own directory and layout. Override them with <code>--dir DIR</code> and <code>--single-file</code> or <code>--tarball</code>. Use <code>--base-url URL</code> for a trusted HTTPS releases mirror.</p>\n")
     h.push_str("<p class=\"doc-p\">System curl handles HTTPS. Blood checks the release SHA256SUMS and any additional <code>--sha256 HEX</code> pin before staging the tools. Each file swaps atomically, with rollback on a failed swap.</p>\n")
     h.push_str("<h3 class=\"doc-h3\">Sync a pinned release</h3>\n")
-    h.push_str("<p class=\"doc-p\">Use the v0.6.8 hub to check all 21 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>\n")
-    push_code_box(mut h, "bloodtools-pin.json", "{\n  \"version\": \"v0.6.8\",\n  \"darwin_arm64_tar_sha256\": \"ARCHIVE_DIGEST\",\n  \"darwin_arm64_bin_sha256\": \"BUNDLE_DIGEST\",\n  \"linux_x86_64_tar_sha256\": \"ARCHIVE_DIGEST\",\n  \"linux_x86_64_bin_sha256\": \"BUNDLE_DIGEST\",\n  \"hosts\": [\"build-a\", \"build-b\"]\n}", "pin file template")
+    h.push_str("<p class=\"doc-p\">Use the v${version()} hub to check all 21 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>\n")
+    push_code_box(mut h, "bloodtools-pin.json", "{\n  \"version\": \"v${version()}\",\n  \"darwin_arm64_tar_sha256\": \"ARCHIVE_DIGEST\",\n  \"darwin_arm64_bin_sha256\": \"BUNDLE_DIGEST\",\n  \"linux_x86_64_tar_sha256\": \"ARCHIVE_DIGEST\",\n  \"linux_x86_64_bin_sha256\": \"BUNDLE_DIGEST\",\n  \"hosts\": [\"build-a\", \"build-b\"]\n}", "pin file template")
     push_code_box(mut h, "Check and sync", "bloodtools sync --pin bloodtools-pin.json --all --check --json\nbloodtools sync --pin bloodtools-pin.json --host build-a\nbloodtools sync --pin bloodtools-pin.json --all --remote-only", "sync commands")
     h.push_str("<p class=\"doc-p\">Local checks skip downloads when the version matches and all tools are executable. Add remote hosts with <code>--host NAME</code> or <code>--hosts build-a,build-b</code>. Use <code>--all</code> for the pin’s list or, when empty or absent, the configured bssh aliases. Use <code>--remote-only</code> to skip local checks.</p>\n")
     h.push_str("<p class=\"doc-p\">Each host keeps its layout by default. Override it with <code>--tarball</code> or <code>--single-file</code>. Use <code>--force</code> to reinstall, <code>--dir</code> for a shared bin path, <code>--base-url</code> for a release mirror and <code>--bssh-bin</code> for a client path. Older or missing remote hubs bootstrap with a pinned installer. Each remote install runs doctor and upgrades a changed bssh daemon.</p>\n")
@@ -146,6 +152,7 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
     push_code_box(mut h, "Enable, check and disable", "bloodtools shims enable\nbloodtools shims status\nbloodtools shim explain -- git status\nbloodtools shims disable", "shim commands")
     h.push_str("<h3 class=\"doc-h3\">Unified Hub CLI</h3>\n")
     h.push_str("<p class=\"doc-p\">The pure-Blood <code>bloodtools</code> hub binary provides a warm <code>&lt; 5 ms</code> fleet inventory (<code>bloodtools versions --json</code>), bundle verification, symlinks, environment health checks, and MCP configuration snippets.</p>\n")
+    h.push_str("<p class=\"doc-p\">Choose one task with <code>guide --for-task test|edit|blood|pr|all</code>. Filter <code>stats</code> with <code>--tool</code>, <code>--project</code>, <code>--model</code>, <code>--account</code>, <code>--provider</code>, <code>--session</code>, <code>--worktree</code>, <code>--kind</code>, <code>--outcome</code>, <code>--errors-only</code> or <code>--exclude-tmp</code>. Group by project, command, error, model, account, provider, session, day or outcome.</p>\n")
     push_code_box(mut h, "bloodtools Hub Commands", cli_cmds, "bloodtools hub commands")
     h.push_str("</section>\n")
 }

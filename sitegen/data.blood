@@ -178,9 +178,9 @@ pub fn all_tools() -> Vec<ToolCard> {
         name: "btest",
         category: "testing",
         category_label: "Testing & QA",
-        summary: "Use btest --version or btest pytest --help. Run --bisect-order to find test interactions or affected --explain to check selection. Version 1.6.0 runs dotted files such as foo.test.py by path, forks Python child processes from a warm zygote, shards suites with --shard K/M and shortens sleeps with --time-scale N. --compact shows only the summary and rerun: preserves flags. Detect .venv or select --python PATH. Confirm failures with stock pytest in auto mode. Test pgvector and row-level security (RLS) locally or connect with native psycopg over TCP.",
+        summary: "Run btest --version or btest pytest --help. Retry failures with --lf, trace order dependencies with --bisect-order and inspect selection with affected --explain. The default 500 MiB pool limit includes all descendants. Test pgvector and row-level security locally or use psycopg over TCP.",
         stat_primary: "400 subprocess tests in 296 ms · 16.3× faster",
-        stat_secondary: "v1.6.0 · 137/137 tests · 45/45 torture + 50/50 mutate",
+        stat_secondary: "v1.7.0 · 46/46 torture + 50/50 mutate",
         cli: "btest pytest tests/ --cache-shared --changed-from main --progress-jsonl",
         repo_url: "https://github.com/vilmerfrost/btest",
     })
@@ -192,7 +192,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Testing & QA",
         summary: "Uses static tls.awslc and --ignore-polling for busy pages. Runs parallel sessions in 10 invisible Chrome tabs with self-healing suggested_refs + auth_redirected, zero-image clean --baseline --diff-only (<= 60 KB cropped WebP diff), slim 5.9 KB MCP tools/list, and 34k req/s load tests.",
         stat_primary: "34,492 req/s · 5.9 KB MCP · <= 60 KB WebP diff",
-        stat_secondary: "v1.6.0 · 46/46 torture",
+        stat_secondary: "v1.7.0 · 52/52 live Chrome torture",
         cli: "bview check http://127.0.0.1:8787 --baseline --diff-only --a11y",
         repo_url: "https://github.com/vilmerfrost/bview",
     })
@@ -204,7 +204,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Remote & Fleet",
         summary: "Tap Paste on the first mobile keybar. Use bssh service install --os macos --background for remote terminal prompts. Resume a PTY in 0.49 ms.",
         stat_primary: "39 µs RTT · 0.49 ms PTY resume · 99.9% log cut",
-        stat_secondary: "v1.6.0 · 39/39 torture",
+        stat_secondary: "v1.6.1 · 39/39 torture",
         cli: "bssh offload <host> --back --policy ./bssh.toml -- cargo test",
         repo_url: "https://github.com/vilmerfrost/bssh",
     })
@@ -214,9 +214,9 @@ pub fn all_tools() -> Vec<ToolCard> {
         name: "bsynth",
         category: "hunting",
         category_label: "Bug Hunting",
-        summary: "Hunts crash bugs & races across 8 languages at 2.41M timelines/sec — with STALE_ASYNC_RESPONSE for web code, whole-file default pr-check, automatic --base, opt-in --changed-lines-only, and audited non-CRITICAL # bsynth-ok: <reason> suppressions.",
+        summary: "Hunts crash bugs & races across 9 ecosystems at 2.41M timelines/sec — with STALE_ASYNC_RESPONSE for web code, whole-file default pr-check, automatic --base, opt-in --changed-lines-only, and audited non-CRITICAL # bsynth-ok: <reason> suppressions.",
         stat_primary: "2.41M timelines/sec · 566 ms full VS Code scan",
-        stat_secondary: "v1.6.0 · 19/19 torture",
+        stat_secondary: "v1.7.0 · 24/24 torture",
         cli: "bsynth pr-check --repo . --prove --sarif",
         repo_url: "https://github.com/vilmerfrost/bsynth",
     })
@@ -226,9 +226,9 @@ pub fn all_tools() -> Vec<ToolCard> {
         name: "bbrain",
         category: "context",
         category_label: "Code & Context",
-        summary: "Trace calls with v2 investigation briefs or browse the index with bbrain web. Indexes on the first query and shares one index across linked worktrees, with < 50 ms git-watermark refresh (--full), capped top-level warnings (+ warnings_omitted), --workspace-config, and REMOVED detection.",
-        stat_primary: "3.19 ms search · < 50 ms watermark refresh",
-        stat_secondary: "v1.7.0 · 51/51 torture",
+        summary: "Index code and history once for linked worktrees. Include task lists with --todos-dir, trace a change with an investigation brief or browse the graph with bbrain web.",
+        stat_primary: "28.8 ms warm p95 · 0 SQLite locks",
+        stat_secondary: "v1.8.0 · 60/60 torture",
         cli: "bbrain query --workspace-config ./ws.json \"prevent double billing\"",
         repo_url: "https://github.com/vilmerfrost/bbrain",
     })
@@ -240,7 +240,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Code & Context",
         summary: "Redact tokens even in short, non-verbatim output. Native compressors for vitest/jest, tsc/vue-tsc, docker/psql and Blood, --session <id> delta (-98.7%), pack --slices, and NDJSON/NUL bypass across 5 AI providers.",
         stat_primary: "1.28 GB/s · -98.7% session delta",
-        stat_secondary: "v1.6.0 · 21/21 torture",
+        stat_secondary: "v1.7.0 · 25/25 torture",
         cli: "bcomp run --session s1 -- vitest run",
         repo_url: "https://github.com/vilmerfrost/bcomp",
     })
@@ -251,8 +251,8 @@ pub fn all_tools() -> Vec<ToolCard> {
         category: "context",
         category_label: "Code & Context",
         summary: "Watches parallel worktrees in 0.12 ms, skips branches that already landed, with export-active --json, --merge-remote across hosts, MIGRATION_COLLISION detection, and extended MANIFEST_CONTENTION guards.",
-        stat_primary: "155 worktrees in 4.56 s · 0.12 ms file check",
-        stat_secondary: "v1.6.0 · 17/17 torture",
+        stat_primary: "RSS · 17.8 MiB Mac / 7.3 MiB Linux",
+        stat_secondary: "v1.7.0 · 18/18 torture",
         cli: "bdiff-live export-active --repo . --json",
         repo_url: "https://github.com/vilmerfrost/bdiff-live",
     })
@@ -264,7 +264,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         category_label: "Remote & Fleet",
         summary: "Folds branches in 47 ms with --overlap-strategy split (transitive --depends), --branch-meta trailers, verify-remote CAS, and rollback --sync-worktree + linked worktree check.",
         stat_primary: "47 ms 8-branch fold · 2.41× faster bisect",
-        stat_secondary: "v1.6.0 · 13/13 torture",
+        stat_secondary: "v1.6.1 · 13/13 torture",
         cli: "bmerge plan --repo . --base main --overlap-strategy split --jobs 4",
         repo_url: "https://github.com/vilmerfrost/bmerge",
     })
@@ -274,9 +274,9 @@ pub fn all_tools() -> Vec<ToolCard> {
         name: "broute",
         category: "remote",
         category_label: "Remote & Fleet",
-        summary: "broute 1.6.0 detects every language in a file list and collects usage with broute quota --live and broute watch --live. Route picks read a snapshot with reset times and shared account pools.",
+        summary: "broute 1.6.1 detects every language in a file list and collects usage with broute quota --live and broute watch --live. Route picks read a snapshot with reset times and shared account pools.",
         stat_primary: "453 µs warm pick · 682 B JSON · 86% smaller",
-        stat_secondary: "v1.6.0 · live quota snapshots",
+        stat_secondary: "v1.6.1 · live quota snapshots",
         cli: "broute quota --live --json",
         repo_url: "https://github.com/vilmerfrost/broute",
     })
@@ -289,18 +289,18 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
     out.push(ToolCard {
         index: "10", slug: "bgit", name: "bgit",
         category: "context", category_label: "Code & Context",
-        summary: "Run init and rev-parse, read history, stage files with add, commit and merge trees natively. Missing targets exit 2. Use the same engine as a library, CLI or .bext extension.",
+        summary: "Read history, stage files and commit with bgit. Across 23,884 shim parity checks, Blood handled 85.19%–85.71% of Git calls. Use bloodtools shim explain -- git status to inspect routing.",
         stat_primary: "3.00 ms init · git takes 7.50 ms",
-        stat_secondary: "v2.6.0 · 33/33 torture",
+        stat_secondary: "v2.7.0 · 34/34 torture",
         cli: "bgit --json log --limit 5",
         repo_url: "https://github.com/vilmerfrost/bgit",
     })
     out.push(ToolCard {
         index: "11", slug: "bcode", name: "bcode",
         category: "context", category_label: "Code & Context",
-        summary: "Map a repository with bcode tree, then read, search, glob, outline and pack source files. Repeat -g to combine globs. The MCP server exposes code_pack and checks arguments strictly.",
+        summary: "Search, read and outline source code. Every paged result includes next_cursor. Repeat with --cursor TOKEN until it is null. files_only keeps every matching path across pages.",
         stat_primary: "9.7 ms tree of 5,000 files · 2,390 B tools/list",
-        stat_secondary: "v2.6.0 · 45/45 torture",
+        stat_secondary: "v2.7.0 · 60/60 torture",
         cli: "bcode read README.md --start 1 --end 10 --json",
         repo_url: "https://github.com/vilmerfrost/bcode",
     })
@@ -309,16 +309,16 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "remote", category_label: "Remote & Fleet",
         summary: "Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap.",
         stat_primary: "32.8 ms for 5,000 files · cp -R takes 773 ms",
-        stat_secondary: "v2.6.0 · 22/22 torture",
+        stat_secondary: "v2.7.0 · 24/24 torture",
         cli: "bsap list . --branch main --limit 5 --json",
         repo_url: "https://github.com/vilmerfrost/bsap",
     })
     out.push(ToolCard {
         index: "13", slug: "blint", name: "blint",
         category: "hunting", category_label: "Bug Hunting",
-        summary: "Pipe a patch to blint review --diff - or use blint review --help. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0.",
-        stat_primary: "3–8 ms review",
-        stat_secondary: "v2.6.0 · 37/37 torture",
+        summary: "Pipe a patch to blint review --diff - or use blint review --help. The Blood pack counts compiler advice as a finding even when blood lint exits 0.",
+        stat_primary: "99.35% less stdout on 4,001 findings",
+        stat_secondary: "v2.7.0 · 42/42 torture",
         cli: "blint review --base main --format sarif",
         repo_url: "https://github.com/vilmerfrost/blint",
     })
@@ -327,7 +327,7 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "hunting", category_label: "Bug Hunting",
         summary: "Zero-Friction Hard-Denylist on all seven providers. Everyday commands and non-admin gh pr merge pass by default. Keep merge approval in the host. Group A blocks secrets via bsafe.fence, forced or deleting pushes, GitHub credentials, admin merges and catastrophic destruction. Repeat --policy-dir for local denies. Pair match_exec with allow_secret_globs for a trusted script. Use [[escalate]] for approval hooks. See bguard hook --help.",
         stat_primary: "2.24 ms cold · minimal Python hook takes 14.5 ms",
-        stat_secondary: "v3.3.0 · 113/113 tests · 82/82 torture",
+        stat_secondary: "v3.4.0 · 89/89 torture · 0/10 Gauntlet false denials",
         cli: "bguard dispatch --provider claude --policy-dir DIR --escalate-cmd PATH",
         repo_url: "https://github.com/vilmerfrost/bguard",
     })
@@ -336,7 +336,7 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "remote", category_label: "Remote & Fleet",
         summary: "Inspect PostgreSQL, Docker, Bicep and environment files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction.",
         stat_primary: "554 probes · 0 bytes leaked",
-        stat_secondary: "v2.6.0 · 13/13 torture",
+        stat_secondary: "v2.7.0 · 15/15 torture",
         cli: "bcloud bicep audit .",
         repo_url: "https://github.com/vilmerfrost/bcloud",
     })
@@ -345,7 +345,7 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "remote", category_label: "Remote & Fleet",
         summary: "Record HTTP/SSE and MCP stdio calls, stop loops and replay from a local log. Export rate limits for broute.",
         stat_primary: "Live streams and offline replay",
-        stat_secondary: "v1.1.0 · 29/29 torture",
+        stat_secondary: "v1.1.1 · 29/29 torture",
         cli: "bproxy mcp --log calls.jsonl -- bcode mcp",
         repo_url: "https://github.com/vilmerfrost/bproxy",
     })
@@ -354,16 +354,16 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "hunting", category_label: "Bug Hunting",
         summary: "Restrict command access to files and networks with macOS Seatbelt or Linux Landlock and seccomp.",
         stat_primary: "Kernel policy on both platforms",
-        stat_secondary: "v1.1.0 · 107/107 torture",
+        stat_secondary: "v1.1.1 · 107/107 torture",
         cli: "bsandbox run --no-net -- /usr/bin/true",
         repo_url: "https://github.com/vilmerfrost/bsandbox",
     })
     out.push(ToolCard {
         index: "18", slug: "bedit", name: "bedit",
         category: "context", category_label: "Code & Context",
-        summary: "Create files atomically. Edit exact text, line ranges or one symbol, or many files in one all-or-nothing batch. A miss prints the closest lines. Secrets and .git stay off limits.",
+        summary: "Preview minimal diffs, edit one symbol or apply an atomic batch. Use bedit undo receipt.json to reverse a recorded edit. Drift stops the transaction.",
         stat_primary: "2.1 ms one file · 0.28 ms over MCP",
-        stat_secondary: "v1.1.0 · 46/46 torture",
+        stat_secondary: "v1.2.0 · 51/51 torture",
         cli: "bedit replace src/app.ts --symbol Store.save --old 'return null' --new 'return row' --dry-run",
         repo_url: "https://github.com/vilmerfrost/bedit",
     })
@@ -372,17 +372,17 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "context", category_label: "Code & Context",
         summary: "Run the jq language on JSON, JSONL, TOML and YAML. Edit files in place with -i, keeping TOML and YAML comments. bjq schema FILE prints the shape of a file.",
         stat_primary: "10,000 lines in 4.0 ms · jq takes 17.2 ms",
-        stat_secondary: "v1.1.0 · 47/47 torture",
+        stat_secondary: "v1.2.0 · 57/57 torture",
         cli: "bjq -c 'select(.level == \"error\")' log.jsonl",
         repo_url: "https://github.com/vilmerfrost/bjq",
     })
     out.push(ToolCard {
         index: "20", slug: "bloodtools", name: "bloodtools",
         category: "context", category_label: "Code & Context",
-        summary: "Use bloodtools guide for command examples, bloodtools shims enable for drop-in git, pytest, rg, jq, grep and python3, doctor --pin FILE for drift and bloodtools sync --pin FILE across hosts. Blood 0.0.28 builds passed 712/712 torture checks and 50/50 btest mutation checks.",
+        summary: "Choose a task with bloodtools guide --for-task edit. Check versions and capabilities with bloodtools doctor --harness or bloodtools facts --json. Use bloodtools shims enable for drop-in commands, bloodtools stats for usage and bloodtools sync --pin FILE across hosts.",
         stat_primary: "< 5 ms warm inventory",
-        stat_secondary: "v0.6.8 · 21 CLIs · 3 shared libraries",
-        cli: "bloodtools guide",
+        stat_secondary: "v${version()} · 21 CLIs · 3 shared libraries",
+        cli: "bloodtools guide --for-task edit",
         repo_url: "https://github.com/vilmerfrost/bloodtools",
     })
     out.push(ToolCard {
@@ -390,7 +390,7 @@ fn push_release_tools(mut out: Vec<ToolCard>) {
         category: "runtime", category_label: "Runtime & VM",
         summary: "Run Python 3.12.12 in Blood. Both release formats include the standard library. The runtime has no Homebrew or OpenSSL links.",
         stat_primary: "Bundled runtime",
-        stat_secondary: "v0.1.0 · MIT License · Copyright (c) 2026 Jeff Garzik",
+        stat_secondary: "v0.1.1 · MIT License · Copyright (c) 2026 Jeff Garzik",
         cli: "bpython -c 'import json, sys; print(sys.version)'",
         repo_url: "https://github.com/vilmerfrost/bpython",
     })
@@ -403,7 +403,7 @@ pub fn all_spotlights() -> Vec<SpotlightItem> {
         badge: "INVISIBLE BROWSER & QA",
         title: "bview: Ten isolated browser sessions, zero stolen windows",
         body: "AI agents no longer need slow 40,000-token web page dumps or pop-up browser windows fighting for your mouse. One tiny daemon shares headless Chrome across 10 isolated sessions with self-healing suggested_refs + auth_redirected, zero-image clean --baseline --diff-only (<= 60 KB cropped WebP diffs), a slim 5.9 KB MCP tools/list, and blind 1Password login.",
-        metric_a_val: "38 / 38",
+        metric_a_val: "52 / 52",
         metric_a_lbl: "Real Chrome checks",
         metric_b_val: "5.9 KB",
         metric_b_lbl: "MCP tools/list",
@@ -425,7 +425,7 @@ pub fn all_spotlights() -> Vec<SpotlightItem> {
         body: "Replace sluggish remote shells and fragile tunnels with a 3.9 MB encrypted daemon featuring 0.49 ms PTY resume, known_hosts TOFU, offload --back (O_NOFOLLOW), cp, mirror, upgrade @all, --policy <toml> (exit 77), outbound phone relay with Face ID Passkey, and a zero-bloat Red & Black Web/PWA UI.",
         metric_a_val: "0.49 ms",
         metric_a_lbl: "PTY resume",
-        metric_b_val: "37 / 37",
+        metric_b_val: "39 / 39",
         metric_b_lbl: "Stress checks PASS",
     })
     out

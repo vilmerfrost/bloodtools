@@ -37,6 +37,10 @@ Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and 
 - After editing `sitegen/`, rebuild both pages (`cd sitegen && blood build --release -o sitegen && ./sitegen build --out ../docs`) and verify `/` and `/docs/` pass `bview check --viewports desktop,iphone15 --a11y --json` with `0` bugs.
 - The sticky header is taller on phones. Keep `scroll-margin-top` in `sitegen/styles.blood` above the real header height (`112px` on `/`, `152px` on `/docs/` at 390 px wide).
 
+## Public explorer
+- Build bbrain from the matching release and use a fresh database. Pass one `--repo` per clean checkout in `cli/boat_fleet.blood` to `bbrain index`. Export with `bbrain export-site --db DB --out EMPTY_DIR`. Confirm all 24 names and HEAD revisions in `data/site.json`. Count symbols from `packs[].symbols`, which excludes file nodes.
+- Before copying to `docs/brain/`, scan the decoded display fields for private paths, IPs, names and credentials. Replace unsafe excerpts with `[source excerpt withheld]`. Keep array positions, file IDs and edges intact. Preserve the explorer title, version metadata, Jeff Garzik credit, upstream and MIT links and footer styles when refreshing the exported shell. Scan all of `docs/` again and check `/brain/` on both viewports.
+
 ## Hub Rules
 
 Use `bloodtools guide --for-task test|edit|blood|pr|all` with one task and optional `--json`. Start with the relevant card. Use `bloodtools facts --json` or `bloodtools doctor --harness` for the 21 version and health checks, pin alignment, active links, bpython capabilities, standard library imports and CLI/MCP contracts. Both accept `--pin FILE` and check `./config/bloodtools-pin.json` by default.
