@@ -1,9 +1,9 @@
 ---
 name: blood-engineering
-description: Build, optimize, test, and ship production Blood 0.0.26 systems tools and libraries using hard-won lessons from 435k+ tracked Blood LOC with bpython (204k+ without bpython) across the 20 CLIs and 3 shared libraries. Always starts with `blood guide`.
+description: Build, optimize, test, and ship production Blood 0.0.28 systems tools and libraries using hard-won lessons from 435k+ tracked Blood LOC with bpython (204k+ without bpython) across the 20 CLIs and 3 shared libraries. Always starts with `blood guide`.
 ---
 
-# Blood Engineering Skill (Blood 0.0.26)
+# Blood Engineering Skill (Blood 0.0.28)
 
 ## Rule #1 — ALWAYS Run `blood guide` First
 
@@ -13,8 +13,9 @@ Before writing or editing a single line of `.blood` or `package.blood`, query th
 blood guide           # core syntax, 5 laws, workflow, CLI idioms
 blood guide std       # compact typed stdlib signature card
 blood guide packages  # package.blood, caps, grants, workspaces, dependencies
-blood guide ffi       # extern service, C ABI, Ffi.{common,macos,linux} Link blocks
-blood guide list      # full index of all 16 live compiler guide topics
+blood guide ffi       # extern service, C ABI, Ffi.{common,macos,linux,windows}, Ffi.archives
+blood guide upgrading # Blood 0.0.28 upgrade order, UPGRADE.md, blood rewrite
+blood guide list      # full index of all live compiler guide topics
 blood show <symbol>   # exact per-function signature & docs (run inside a Blood package)
 blood map --sig       # module & function signatures (run inside a Blood package)
 blood map --hotspots  # spot oversized/complex functions (run inside a Blood package)
@@ -29,23 +30,48 @@ Quick reminders straight from `blood guide`:
 - Effects & errors: `fn f() -> T needs { S } fails { E }`; propagate with `?`/`??`; `try { ... } catch { ... }`.
 - Tests omit `fails` clauses and run via `blood test` (auto-syncs disk).
 
-### Upgrading to Blood `0.0.26`
+### Upgrading to Blood `0.0.28` (from `0.0.26` / `0.0.27`)
 
-- **Direct imports (#8925).** Declare each imported package as a direct `Dep` in `package.blood`, even if another dependency already pulls it in. Move the required capabilities to `Dep.caps` and remove any `Grant` for that target. Keep grants for transitive packages that still need them. Run `blood pkg lock` and review the diff.
-- **Scalar views (#9371).** `Map.get_view(key)` still returns an option. When a pattern, `??` or `?` unwraps a scalar view, the result is the scalar. For `i64`, `u64`, `f64` and `f32`, use `.Some(v) => v`. Drop `.to_owned()` there. A string view still borrows its storage.
-- **Fallible loops.** When the body propagates a failure with `?`, prefer `for item in move outcomes { process(move item)? }` over a callback passed to `@inline std.Vec.drain_with`. The loop owns each item and gives the failure a direct path out of the enclosing function.
+Follow this exact order when migrating a repo from `0.0.26` (or `0.0.27`) to `0.0.28`:
 
-Run `blood guide upgrading` before migrating. Use `blood show SYM --sig` to check a signature and `blood rewrite --help` for migration rules. See the [upgrade playbook](references/playbook.md) for examples from the 20 repositories.
+1. **Install `0.0.28`:** run `blood update` and verify `blood --version`.
+2. **Update manifests before `blood pkg update`:**
+   - **Root `Grant.source` (mandatory since `0.0.27`):** every root `Grant` in `package.blood` and `workspace.blood` now requires `source: .Blood` or `source: .Git { url, path? }`. Because `0.0.28` rejects `Grant` without `source:` while `0.0.26` rejects `Grant` with `source:`, add `source:` by hand first (or drop old `Grant`s and run `BLOOD_TOOLCHAIN=local blood pkg lock` to print replacements) before invoking `blood` on a repo pinned to `toolchain: "0.0.26"`.
+   - **`bsqlite` & `sql.sqlite` require `.Random`:** add `.Random` to their `Dep.caps` and any transitive `Grant` (`caps: [.Clock, .Fs, .Random, .Stdio]`).
+   - **AWS-LC replaces OpenSSL (`#12067`):** `crypto.openssl` and `tls.openssl` are removed. Replace them with `crypto.awslc` (`allow_ffi: true`) and `tls.awslc` (`allow_ffi: true, caps: [.Fs, .Random]`). Any package directly naming `tls.Tls` or providing a `tls.Tls` layer needs `Dep { name: "tls", source: .Blood, caps: [.Fs] }` (removing any old transitive `Grant` for `tls`).
+3. **Update lockfile and run cumulative rewrites:**
+   ```sh
+   BLOOD_TOOLCHAIN=local blood pkg update
+   BLOOD_TOOLCHAIN=local blood rewrite --to 0.0.28 --from 0.0.26
+   BLOOD_TOOLCHAIN=local blood rewrite --to 0.0.28 --from 0.0.26 --apply --allow-dirty
+   blood check && blood lint && blood test
+   ```
+   *(From `0.0.27`, omit `BLOOD_TOOLCHAIN=local` and pass `--from 0.0.27`. `blood rewrite --apply` updates `toolchain:` in `package.blood`/`workspace.blood` when clean; bump `.blood-version` and any external pin files manually.)*
 
-### Top 13 "Wrong -> Right" Blood `0.0.26` Traps (Fast Compiler-Error Fixes)
+Key `0.0.27` + `0.0.28` compiler, stdlib, and package changes:
+- **Explicit `tls.Tls` & `crypto.Crypto` + statically linked AWS-LC (`#12067`, `#12110`–`#12139`):** `http`, `tls.io`, `pg`, `sql.pg`, `redis`, `grpc`, `otel.grpc`, and `ui.terminal` require `needs { tls.Tls }`; `jwt`, `pg`, and `sql.pg` require `needs { crypto.Crypto }`. `http.ClientTls` and `tls.UnauditedStore` are removed. Provide `crypto.awslc.{Sys, Live}` and `tls.awslc.{Sys, Live}` (8 prebuilt targets via `Ffi.archives`, zero system OpenSSL; `crypto.awslc` supports Argon2; `tls.awslc` supports TLS 1.3 client + server, no `RsaPssPss*`), `tls.Unaudited`, or fail-closed `tls.Disabled` **once at `main`/`test`**, never inside helpers (`tls.Unaudited` scopes handles per `provide` block). Note: Blood's crypto/TLS packages and bindings remain unaudited pre-alpha — do not use in production.
+- **`bsqlite` & `sql.sqlite` (`#11005`, `#11390`, `#12474`):** SQL `random()`/`randomblob()` use per-connection seeded ChaCha20 (failing `bsqlite.Error.UnseededRandom` until seeded); `sql.sqlite.{Open, OpenBytes, Memory, MemoryWith}` require `std.sys.Random`. Adds in-memory `OpenBytes` and required `Sqlite.export_bytes()`; `0.0.28` adds streamed FTS5 token lookup and a bounded tombstone cache. `bsqlite.SqlState` is sealed; `bsqlite.Val.JsonText` indexes the row buffer (use `AggJsonText` for aggregate/temp slices).
+- **`std.os.UnixPeer.pid` (`#7499`):** now returns `.Some(pid)` via `LOCAL_PEERPID` on open macOS Unix-domain sockets (previously `.None`). Ignore false-positive `blood rewrite` `.Note` matches on unrelated `.pid()` methods (e.g. `std.sys.Process.pid()`).
+- **2-/4-shard incremental `--release` builds (`#12107`) & `Ffi.archives` (`#12066`):** small apps use 2- and 4-shard `Release` tiers to rebuild only the edited slice. `Ffi.archives: [Archive { target, url, sha256 }]` fetches pinned SHA-256-verified `.tar.gz`/`.zip` archives into `v1/pkgs/native/<sha256>/` on demand (allowed under `--read-only-store`; `--frozen`, `--offline`, and `BLOOD_OFFLINE=1` stay strictly offline; prefetch with `blood pkg fetch`).
+- **Ownership, FFI & effect tightening:** mutated literal/constant owning locals settle as owned (`let cur = s; cur = "${v}"` from borrowed `s` now requires `let cur = s.clone()`); owned `@interior_mut` rejects implicit acquires/copies; repeat-fill constructors (`Vec.filled`, `slice.new`, `Arena.filled`, `buf.filled`) require `T: std.Clone`; `std.Box` accepts linear types (`<T: ?Discard>`) + `into_inner`; `std.Unsafe` can sit beside sibling providers in one `provide { ... }` block (`#12323`); FFI typed C pointers (`Ptr`, `MutPtr`, `CFn`) require actual `std.ffi` origin (`#12333`); `fork` rejects inner stateful/cleanup-bearing `provide` layers; non-entry `provide` of raw `extern service` must be declared in enclosing `needs`.
+- **Store/ABI & silent behavior changes:** `CACHE_FORMAT` is `47` (re-run `blood load .` for local stores), BIR `WIRE_VERSION` is `33`, hot-reload `HOT_LEASE_UNWIND_ABI` is `2` (unchanged between `0.0.27` and `0.0.28`). `http.open_static_file`/`serve_file` return `404` for dot-prefixed segments by default (`dotfiles: .WellKnown` for `/.well-known`, `.Allow` for all); `std.cli.report` exits `1` on non-`BrokenPipe` stdout errors; `yaml.Doc.as_f64` returns `.None` on untagged plain ints; `terminal` decodes legacy LF (`0x0A`) as `Ctrl-J`; `otel` sends default `User-Agent` `OTel-OTLP-Exporter-blood/0.0.28`; `blood lint` checks `unwired_export` in `pkg/` by default and (with `{"lexicon": true}`) flags `Ctx`/`Ctrl`/`Err` suffixes in `banned_knob_name`.
+- **Still applies from `0.0.26`:** declare each directly imported package as a direct `Dep` (`#8925`, removing its `Grant`), drop `.to_owned()` on unwrapped scalar `Map.get_view()` hits (`#9371`), and prefer `for item in move outcomes { process(move item)? }` over `@inline std.Vec.drain_with` callbacks when propagating `?`. See the [`0.0.26` upgrade playbook](references/playbook.md) for historical examples.
 
-| Wrong (Common Guess) | Right (Blood `0.0.26`) | Why |
+Run `blood guide upgrading` before migrating, check signatures with `blood show SYM --sig`, and inspect `UPGRADE.md` / `api-diff.txt` in `~/.blood/toolchains/v0.0.28/share/migrations/`.
+
+### Top 17 "Wrong -> Right" Blood `0.0.28` Traps (Fast Compiler-Error Fixes)
+
+| Wrong (Common Guess) | Right (Blood `0.0.28`) | Why |
 |---|---|---|
 | `let mut x = 0` | `let x = 0` | `let` bindings are mutable by default |
 | `push(&mut v, item)` | `v.push(move item)` | Method call + explicit `move`; no `&mut` |
 | `if let Some(v) = x` / `std::fs` | `if x is .Some(v)` / `std.sys.Fs` | Dot paths & `is` pattern tests |
 | `xs.len` | `xs.len()` | Length is always a method call |
 | `provide { std.sys.Host }` in lib fn | Declare `needs { std.sys.Fs }`, provide in `main` | Libraries cannot provide host layers |
+| `Grant { via: ["http", "tls"], caps: [.Fs] }` | `Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }` | Root `Grant` requires `source:` (`.Blood` or `.Git`) since `0.0.27` |
+| `crypto.openssl` / `tls.openssl` / `http.ClientTls` | `crypto.awslc` / `tls.awslc` + `needs { tls.Tls }` (or `tls.Disabled`) | OpenSSL backends and `http.ClientTls` are removed; provide `tls.Tls` once at `main`/`test` |
+| `Dep { name: "bsqlite", caps: [.Clock, .Fs, .Stdio] }` | Include `.Random` in `Dep.caps` (and `Grant`) + `std.sys.Random` | `bsqlite` / `sql.sqlite` seed per-connection ChaCha20 randomness (`0.0.27`+) |
+| `let cur = borrowed_s; cur = "${v}"` | `let cur = borrowed_s.clone(); cur = "${v}"` | Mutated/interpolated owning locals now settle as owned (`0.0.27`+) |
 | `lstat` or `std.sys.Fs.stat` on symlinked binary | `std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(bin_path))?` | Plain `std.sys.Fs.stat` also behaves like `lstat` (does not follow symlinks) |
 | 900-line dispatcher + wide `needs` | Split into `<= 450`-line helpers + narrow `needs` | Prevents `41.7 GiB` cold-build OOM (`-> 2.90 GiB`) |
 | Write `> 64 KB` to child stdin at once | Send `<= 32 KB`, then drain stdout before next batch | Avoids `64 KB` pipe deadlock on macOS and Linux |
@@ -76,23 +102,24 @@ Rule #1 covers *how* to write Blood. This step covers *whether* to. Run it befor
 
 ---
 
-## Hard-Won Blood `0.0.26` Engineering Laws (435k+ Tracked Blood LOC with `bpython`; 204k+ Without `bpython`)
+## Hard-Won Blood `0.0.28` Engineering Laws (435k+ Tracked Blood LOC with `bpython`; 204k+ Without `bpython`)
 
 ### 1. Compiler OOM Guard (`<= 450` Lines & Minimal `needs`)
 - **Keep new or edited functions `<= 450` lines with minimal `needs`** (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files) and **trim unused `needs { ... }` effect rows**.
 - Giant `800+` line dispatchers/handlers with wide effect sets can cause cold `--release` builds to spike past **`40 GiB` RSS** (`41.7 GiB` observed in production).
-- Splitting monolithic dispatchers into focused sub-functions with narrow `needs` cut that cold release build to **`2.90 GiB` RSS and `< 30 s`**. Plan for **`< 4 GiB`**: the largest suite builds peak at about `3.75 GiB` (`bbrain`) and `3.68 GiB` (`btest`).
+- Splitting monolithic dispatchers into focused sub-functions with narrow `needs` cut that cold release build to **`2.90 GiB` RSS and `< 30 s`**. Plan for **`< 4 GiB`**: the largest suite builds peak at about `3.75 GiB` (`bbrain`) and `3.68 GiB` (`btest`). Blood `0.0.27`+ also adds **2- and 4-shard incremental `--release` builds** for small apps so edits rebuild only the affected slice.
 - Spot oversized/complex functions with `blood map --hotspots` and inspect signatures with `blood map --sig` (both run inside a Blood package).
 
 ### 2. Capability & `provide` Boundary Law
 - **Library packages must NEVER `provide { std.sys.Host }` or `PoolTasks` inside exported functions.**
-- Keep `provide { std.sys.Host }` strictly at the binary entrypoint (`main.blood`) and inside unit `test` blocks.
-- Declare minimal `caps` / `grants` in `package.blood` (`Dep { name, source, caps }` and root `Grant { via, caps }`) so every package's authority is explicit and auditable.
+- Keep `provide { std.sys.Host }` strictly at the binary entrypoint (`main.blood`) and inside unit `test` blocks. Provide `tls.Tls` and `crypto.Crypto` layers (`tls.awslc.{Sys, Live}`, `crypto.awslc.{Sys, Live}`, `tls.Unaudited`, or `tls.Disabled`) once at `main`/tests and thread `needs { tls.Tls }` / `needs { crypto.Crypto }` through helpers.
+- Declare minimal `caps` / `grants` in `package.blood` (`Dep { name, source, caps }` and root `Grant { via, source, caps }`) so every package's authority is explicit and auditable. `std.Unsafe` may sit beside sibling providers in the same `provide { ... }` block (`0.0.28`), while `fork` rejects inner stateful or cleanup-bearing `provide` layers (`0.0.27`+).
 
 ### 3. Systems, FFI & Cross-OS Gotchas (macOS `arm64` + Linux `x86_64`)
 - **Symlinked binaries:** Always use `std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(bin_path))?` when inspecting or resolving symlinked executables, multi-call dispatchers, or installed shims. Warning: plain `std.sys.Fs.stat` ALSO behaves like `lstat` (it does not follow symlinks).
+- **Unix-domain peer PID:** `std.os.UnixPeer.pid` returns `.Some(pid)` via `LOCAL_PEERPID` on open macOS Unix-domain sockets (`0.0.27`+) as well as Linux `SO_PEERCRED` (`.None` if the peer has already closed its end).
 - **64 KB pipe deadlock (`git cat-file --batch`):** Both macOS and Linux default pipes buffer `64 KB`. Writing large batches synchronously to a child's `stdin` before draining `stdout` deadlocks. Always send **`<= 32 KB`**, then drain `stdout` before writing the next batch.
-- **Target-scoped FFI link blocks:** Split Darwin (`macos: Link`) and Linux (`linux: Link`) libraries cleanly in `package.blood` (`Ffi { symbols, common: Link, macos: Link, linux: Link }`) — e.g. `ncurses`/`panel` + Homebrew `-I`/`-L`/`-Wl,-rpath` on macOS vs `ncursesw`/`panelw`/`tinfo` on Linux. Guard OS-specific C shims with `#ifdef __APPLE__`.
+- **Target-scoped FFI link blocks & prebuilt archives:** Split Darwin (`macos: Link`) and Linux (`linux: Link`) libraries cleanly in `package.blood` (`Ffi { symbols, common: Link, macos: Link, linux: Link, windows: Link, archives: [...] }`) — e.g. `ncurses`/`panel` + Homebrew `-I`/`-L`/`-Wl,-rpath` on macOS vs `ncursesw`/`panelw`/`tinfo` on Linux. Guard OS-specific C shims with `#ifdef __APPLE__`. Use `Ffi.archives` (`[Archive { target, url, sha256 }]`) for pinned, SHA-256-verified static archives cached in `v1/pkgs/native/<sha256>/` (prefetch with `blood pkg fetch` for offline builds). Typed C pointers (`Ptr`, `MutPtr`, `CFn`) in FFI signatures must come from `std.ffi`.
 - **Non-login remote shells:** Remote `ssh` / `bssh` invocations often inherit a bare `PATH`. Pass `--cwd <repo>` before `--` and wrap remote commands as `sh -c 'export PATH="$HOME/.local/bin:/opt/homebrew/bin:$PATH"; ...'` so `blood` and `bloodtools` resolve reliably.
 
 ### 4. Agent-First Tool Design
@@ -218,13 +245,15 @@ broute watch --live
   Run `bloodtools update --check --json` before `bloodtools update`. The updater always checks `SHA256SUMS` and also requires a match for any `--sha256 HEX` pin.
   The hub includes `bloodtools sync --pin bloodtools-pin.json --check --json`. Add `--host NAME` or `--all` to check remotes, then omit `--check` to apply the verified pin. See the [pin format](../../README.md#sync-a-pinned-release-across-hosts).
 
-### 6. Extra Blood `0.0.26` Habits, Optimization Patterns & Agent-First CLI Contract
-- **Linear resources (`linear struct`):** Always pass `move x` explicitly and consume/close on every branch (e.g. sockets, `PgConn`, file descriptors).
+### 6. Extra Blood `0.0.28` Habits, Optimization Patterns & Agent-First CLI Contract
+- **Linear resources (`linear struct`):** Always pass `move x` explicitly and consume/close on every branch (e.g. sockets, `PgConn`, `tls.Server`, file descriptors). `std.Box` supports linear types (`<T: ?Discard>`) with `std.Box.into_inner` (`0.0.27`+).
 - **Separate pure logic from host I/O:** Keep parsing, diffing, scoring, and HTML/JSON rendering free of `needs { std.sys.Fs, std.sys.Net }` so `blood test` runs in milliseconds.
 - **Zero force pushes:** On non-fast-forward remote updates, run `git pull --rebase origin main` and push cleanly.
-- **Blood `0.0.26` compiler/FFI lessons (20-repo upgrade):**
-  - Declare direct `Dep` edges whenever importing a transitive package (`#8925`), and remove redundant `Grant` rows for direct deps.
-  - Drop `.to_owned()` on scalar `Map.get_view()` hits (`#9371` peels `i64`/`u64`/`f32`/`f64` automatically).
+- **Blood `0.0.26` -> `0.0.28` compiler/FFI lessons:**
+  - Declare direct `Dep` edges whenever importing a transitive package (`#8925`), remove redundant `Grant` rows for direct deps, and add `source: .Blood` (or `.Git { url, path? }`) to every remaining root `Grant`.
+  - Add `.Random` to `bsqlite`/`sql.sqlite` `Dep.caps` and `Grant`s, and provide `std.sys.Random` for `Open`/`OpenBytes`/`Memory`/`MemoryWith`. Take advantage of `bsqlite`'s `0.0.28` streamed FTS5 lookup and `OpenBytes`/`export_bytes` for in-memory snapshots.
+  - Replace removed `crypto.openssl`/`tls.openssl` with `crypto.awslc`/`tls.awslc`, and wire `needs { tls.Tls }` / `needs { crypto.Crypto }` once at `main`/`test`.
+  - Drop `.to_owned()` on scalar `Map.get_view()` hits (`#9371` peels `i64`/`u64`/`f32`/`f64` automatically), and clone borrowed `str` locals before reassigning mutated/interpolated strings (`0.0.27`+).
   - Prefer direct `for x in move vec` over `@inline std.Vec.drain_with` when the body uses `?`.
   - On Linux hosts without a global `clang`, point `BLOOD_CC` at a local/temporary Clang 16+ toolchain; on ext4 filesystems, treat `FICLONE` `EOPNOTSUPP` (exit `5`) honestly instead of silently claiming CoW savings.
 - **Measured optimization patterns (`v0.6.0`):**
@@ -246,7 +275,9 @@ Every change to a Blood package must clear this full pipeline before commit/push
 1. **Typecheck:** `blood check`
 2. **Lint (zero findings):** `blood lint` (`0` warnings/errors)
 3. **Unit tests:** `blood test` (or `bcomp run -- blood test`; compresses by default even in non-TTY agent shells, `--raw`/`--verbatim` for raw output, `--boundary tool-result` still supported)
-4. **Adversarial torture suite:** run the repo's `<tool> torture-check --all` *(where available — `broute` and `bloodtools` use `blood test` + E2E checks)* (only `btest`'s torture suite checks function length mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files)
-5. **Real-repo / workload stress test:** verify latency, correctness, and zero leaked processes on real targets
-6. **Cold release build check:** time `blood build --release` and confirm peak RSS (`< 4 GiB`) and build wall time (`< 30 s`)
-7. **Public-repo zero-PII hygiene check:** confirm zero personal home directory paths, zero private IPs, zero private client names, zero tokens/keys, and never modify `logo/` or `LICENSE`.
+4. **Hazard scan (zero findings):** `bsynth scan --repo . --json` (`0` race/lock/TOCTOU/crash hazards)
+5. **Adversarial torture suite:** run the repo's `<tool> torture-check --all` *(where available — `broute` and `bloodtools` use `blood test` + E2E checks)* (only `btest`'s torture suite checks function length mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files)
+6. **Dual-platform verification (macOS `arm64` + Boat Linux `x86_64`):** verify build, `blood check && blood lint && blood test`, and torture suite on both Apple Silicon macOS and Linux `x86_64` via the **`blood-linux-028`** Boat snapshot (Blood `0.0.28` toolchain).
+7. **Real-repo / workload stress test:** verify latency, correctness, and zero leaked processes on real targets
+8. **Cold release build check:** time `blood build --release` and confirm peak RSS (`< 4 GiB`) and build wall time (`< 30 s`)
+9. **Public-repo zero-PII hygiene check:** confirm zero personal home directory paths, zero private IPs, zero private client/repo names, zero tokens/keys, and never modify `logo/` or `LICENSE`.
