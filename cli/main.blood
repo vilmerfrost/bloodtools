@@ -13,11 +13,14 @@ Usage:
                   [--base-url URL] [--bssh-bin PATH] [--json]
                                                           Verify SHA-256 pins and sync locally or over bssh
   bloodtools versions [--json] [--no-cache]              Inventory installed versions and SHA-256
-  bloodtools stats [--days N | --since WHEN] [--until WHEN] [--tool NAME] [--project NAME] [--model NAME]
-                   [--account NAME] [--provider NAME] [--errors-only] [--exclude-tmp] [--by-project] [--by-cmd]
-                   [--by-error] [--by-model] [--by-account] [--top N] [--json] [--file PATH]
-                                                          Summarize local calls
-  bloodtools stats --reset [--tool NAME | --before WHEN]  Clear the log or a part of it
+  bloodtools stats [--days N] [--since WHEN] [--until WHEN] [--tool NAME] [--project NAME]
+                   [--model NAME] [--account NAME] [--provider NAME] [--session ID] [--worktree SLUG]
+                   [--kind tool|shim|fallback] [--outcome ok|error|expected_red|refused|timeout|fallback]
+                   [--errors-only] [--exclude-tmp] [--by-project] [--by-cmd] [--by-error] [--by-model]
+                   [--by-account] [--by-provider] [--by-session] [--by-day] [--by-outcome]
+                   [--top N] [--json] [--file PATH]       Summarize local calls
+  bloodtools stats --reset [--tool NAME | --before WHEN] [--file PATH] [--json]
+                                                          Clear the log or a part of it
   bloodtools shims enable|disable|status [--dir DIR] [--bin-dir BIN_DIR] [--tools CSV] [--json]
                                                           Try Blood for git, pytest, rg, jq, grep and python3
   bloodtools shim explain [--json] -- COMMAND [ARGS...]   Show where a shim sends a call, without running it

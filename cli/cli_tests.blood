@@ -466,6 +466,17 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
     }
 }
 
+test "hub help lists stats time bounds, filters and groups" {
+    let start = USAGE.find("bloodtools stats ")?
+    let end = USAGE.find("bloodtools stats --reset")?
+    let synopsis = USAGE[start..end]
+    for option in ["--since WHEN", "--until WHEN", "--session ID", "--worktree SLUG",
+                   "--kind", "--outcome", "--by-provider", "--by-session", "--by-day", "--by-outcome"] {
+        assert synopsis.contains(option)
+        assert STATS_HELP.contains(option)
+    }
+}
+
 test "guide covers all commands without lookup and list explains the source libraries" {
     let text = render_guide(false)
     let card = std.json.decode<Guide>(render_guide(true))?

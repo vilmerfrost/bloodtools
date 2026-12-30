@@ -128,6 +128,8 @@ These Blood packages are source dependencies. They add no commands and require n
 ### Local usage statistics
 
 ```sh
+bloodtools --help                        # list all stats filters and groups
+bloodtools stats --help                  # see time formats and examples
 bloodtools stats                         # last seven days, grouped by tool
 bloodtools stats --days 0 --by-project   # all available history, plus project groups
 bloodtools stats --since 2h --by-cmd --top 10            # the commands that ran most in two hours
