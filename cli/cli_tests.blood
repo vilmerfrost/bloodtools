@@ -33,6 +33,22 @@ test "sha256_vectors_and_trailer_roundtrip" {
     assert(decode_trailer(bad.view_of()) == .None)
 }
 
+test "verify --file rejects a BLDTLS02 trailer with no entries" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("empty-manifest-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let file = tmp.join("empty.bin")?
+        let data = std.bytes.of_str("BLDTLS02")
+        data.push_u64_le(0)
+        assert data.len() == 16
+        std.sys.Fs.write(file, data)?
+        provide { std.sys.Stdio.Capture } {
+            assert run_verify_cmd(["verify", "--file", file], "") == 1
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("empty bundle manifest")
+        }
+    }
+}
+
 test "manifest_encode_decode_and_validation" {
     let sha_a = hex_encode(std.crypto.sha256(std.bytes.of_str("payload-a").view_of()))
     let sha_b = hex_encode(std.crypto.sha256(std.bytes.of_str("payload-b").view_of()))

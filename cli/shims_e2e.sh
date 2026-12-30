@@ -189,6 +189,13 @@ same git git branch --show-current
 (cd "$tmp/home" && same git git branch --show-current)
 same bgit git status --porcelain
 echo a > a; echo b > b; mkdir d; echo c > d/c; git add .; git commit -qm one
+# A read-only probe can retry even after writing to both streams. Only Git's bytes may escape.
+mv "$tmp/bin/bgit" "$tmp/bgit.kept"
+printf '#!/bin/sh\necho bgit >> "%s"\necho LEAKED_STDOUT\necho LEAKED_STDERR >&2\nexit 4\n' "$log" > "$tmp/bin/bgit"
+chmod +x "$tmp/bin/bgit"
+same git git rev-parse HEAD
+[ "$b" = 0 ] && [ "$(cat "$log")" = "$(printf 'bgit\ngit')" ] || die "rev-parse did not retry after partial output"
+mv "$tmp/bgit.kept" "$tmp/bin/bgit"
 same bgit git status
 git remote add origin "$tmp/up.git"; git push -q -u origin main
 same bgit git status
@@ -348,7 +355,7 @@ done
 printf 'needle\n' | PATH="$shims:$plain" grep -n needle > "$tmp/pipe"
 [ ! -s "$log" ] && [ "$(cat "$tmp/pipe")" = 1:needle ] || die 'grep pipe'; ok
 : > "$log"; code=0
-printf 'needle\n' | PATH="$shims:$plain" grep missing || code=$?
+printf 'needle\n' | PATH="$shims:$plain" grep missing > /dev/null || code=$?
 [ ! -s "$log" ] && [ "$code" = 1 ] || die 'grep pipe without a match'; ok
 # What was read before the surprise reaches the real program too.
 printf 'needle one\nneedle \0 two\n' | grep -c needle > "$tmp/a.out"; : > "$log"

@@ -25,9 +25,35 @@ test "git retries unanswered calls and only an explicit ignored add refusal" {
     assert !ignored_add(["add", "-f", "file"], ignored) && !ignored_add(["add", "--force", "file"], ignored)
     assert !ignored_add(["add", "file"], ignored.replace("file:", "behind the fence:"))
     for verb in ["init", "rev-parse", "add"] {
-        for code in [2u8, 4] { assert git_retry(verb, code, true) && !git_retry(verb, code, false) }
+        for code in [2u8, 4] {
+            assert git_retry(verb, code, true)
+            assert git_retry(verb, code, false) == (verb == "rev-parse")
+        }
         for code in [0u8, 1, 128] { assert !git_retry(verb, code, true) }
         assert git_retry(verb, 3, true) == (verb == "init")
+    }
+}
+
+test "shim explain uses constant labels when pytest and git commit replace the shim" {
+    provide { std.sys.Host, std.os.Libc } {
+        // find_real also checks /usr/bin, which can contain pytest even with an empty PATH.
+        provide { std.sys.MemFs, std.sys.Env.Test } {
+            let hub = "/bin/bloodtools"
+            std.sys.Fs.make_dir_all("/bin")?
+            for name in ["bloodtools", "btest", "bgit"] { std.sys.write_text("/bin/$name", "#!/bin/sh\nexit 1\n")? }
+            std.sys.Env.Test.set("PATH", "/empty")
+            std.sys.Env.Test.set("BLOODTOOLS_SHIM_GIT_COMMIT", "1")
+            for (line, label) in [("pytest", "btest/pytest"), ("pytest tests/test_a.py", "btest/pytest"),
+                ("git -C /some/dir commit -m hi", "bgit/commit")] {
+                provide { std.sys.Stdio.Capture } {
+                    let args: Vec<str> = ["shim", "explain", "--json", "--"]
+                    for word in line.split(" ") { args.push(word.clone()) }
+                    assert run_explain_cmd(args, hub) == 0
+                    let e = std.json.decode<Explained>(std.sys.Stdio.Capture.stdout_text()?)?
+                    assert e.route == "blood" && !e.may_retry && e.logged == label
+                }
+            }
+        }
     }
 }
 

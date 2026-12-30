@@ -189,7 +189,7 @@ The suite installs `bgit`, `btest`, `bcode`, `bjq` and `bpython` beside the hub.
 
 The shim saves piped JSON in a private temporary directory and waits for the query to finish before printing results. This lets jq reread the input after a failed attempt. Use `BLOODTOOLS_SHIM_JQ=0` for a continuous feed. The shim also holds btest output until it knows whether to retry with pytest.
 
-Git routes accept repeated `-C DIR`, `--no-pager` / `-P`, `--no-optional-locks` and a `-c` that cannot change the answer: `core.quotepath`, `core.fsmonitor=false`, `core.pager`, `gc.auto`, `credential.helper` and colours turned off. Use [bgit 2.6.0](https://github.com/vilmerfrost/bgit/tree/e165916aecd2bc7e023e61f48f5f597961b68db8) beside the hub or on PATH. The shim holds both streams until bgit answers. An unsupported request (exit 2 or 4 with empty stdout) goes to Git with its original arguments and one `git-fallback:<verb>` row. Any other `-c`, `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` goes straight to Git.
+Git routes accept repeated `-C DIR`, `--no-pager` / `-P`, `--no-optional-locks` and a `-c` that cannot change the answer: `core.quotepath`, `core.fsmonitor=false`, `core.pager`, `gc.auto`, `credential.helper` and colours turned off. Use [bgit 2.6.0](https://github.com/vilmerfrost/bgit/tree/e165916aecd2bc7e023e61f48f5f597961b68db8) beside the hub or on PATH. The shim holds both streams until bgit answers. On exit 2 or 4, `rev-parse` discards both streams and retries with Git, even after partial output. For `init` and `add`, those exits require empty stdout to retry. Git receives the original arguments and the shim records one `git-fallback:<verb>` row. Any other `-c`, `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` goes straight to Git.
 
 - `git init` takes `-b` / `--initial-branch`, `--bare`, `-q` / `--quiet` and a directory. Git handles templates, shared repositories, separate Git directories, object formats and conversion of a checkout's Git directory to bare (bgit exit 3). Without `-b` or a global `init.defaultBranch`, Git makes the new repository, because its first branch depends on how it was built. bgit creates no sample hooks.
 - `git rev-parse` resolves revisions and reports repository paths, including in linked worktrees. Use `--path-format=absolute`, repeated `--git-path PATH`, `--show-prefix`, `--show-cdup`, `--is-inside-git-dir`, `HEAD:file`, `@{u}` or `@{upstream}`. Git handles ranges, reflogs and `--`. Exit 128 and a quiet verification failure (1) are final answers.
@@ -407,7 +407,7 @@ bloodtools shim explain -- git status    # where a shim sends a call, and why
 bloodtools list                  # status table for the 20 companion commands (add --json for scripts)
 bloodtools doctor                # verify PATH, tool versions and offline smoke checks
 bloodtools stats --since 24h --by-cmd    # what ran, how long it took and what failed
-bloodtools verify                # verify SHA-256 of every embedded file in a packed bundle
+bloodtools verify                # reject empty manifests and check the SHA-256 of every embedded file
 bloodtools unpack --prefix DIR   # extract & verify all embedded files from a single-file bundle
 bloodtools pack compare a.bin a.tar.gz   # exit 1 on any difference in names, bytes, modes or required files
 bloodtools mcp-config bcode,bedit,bbrain

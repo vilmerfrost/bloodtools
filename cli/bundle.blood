@@ -163,6 +163,7 @@ priv fn decode_manifest(text: str, manifest_offset: u64, nested: bool) -> Bundle
         let entry = BundleEntry { name, offset, size, sha256_hex: sha, exec }
         if is_tool { entries.push(move entry) } else { payload.push(move entry) }
     }
+    if entries.is_empty() && payload.is_empty() { fail CliError.BundleInvalid { detail: "empty bundle manifest" } }
     if nested && next != manifest_offset { fail CliError.BundleInvalid { detail: "the entries do not end at the manifest" } }
     BundleManifest {
         manifest_offset,

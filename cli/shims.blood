@@ -145,8 +145,9 @@ priv struct NoRoute { why: str }
 
 /// A Blood tool that a shim starts.
 priv struct ProbeJob {
-    /// The tool, and the command that the shim logs for it. Empty when the tool logs its own calls.
+    /// Constant command label for explain. Only record it here if the tool does not log the call itself.
     tool: str, logged: str = "",
+    log_in_shim: bool = false,
     path: str, argv: Vec<str>, env: std.sys.EnvMap,
     /// The call reads standard input, so a second try needs it again.
     stdin: bool = false,
@@ -186,10 +187,10 @@ priv fn shim_answer(call: ShimCall, mut span: btelemetry.Span, mut replay: str) 
             ("bcode", "rg", 0u8)
         },
         .Git { job } => ("bgit", "git-${job.verb}", run_git(call, job)?),
-        .Probe { job } => (job.tool.clone(), job.logged.clone(), probe_shim(call, job)?),
+        .Probe { job } => (job.tool.clone(), if job.log_in_shim { job.logged.clone() } else { "" }, probe_shim(call, job)?),
         .Become { job } => {
             // After execve nothing of this process is left to record.
-            if !job.logged.is_empty() { span.tool = job.tool.clone(); span.cmd = job.logged.clone(); btelemetry.finish(span, 0) }
+            if job.log_in_shim { span.tool = job.tool.clone(); span.cmd = job.logged.clone(); btelemetry.finish(span, 0) }
             return become(job.path, job.argv, job.env)
         },
     }
@@ -356,7 +357,7 @@ priv fn prepare_pytest(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.En
     let clean = std.sys.EnvMap.set(move env, "PATH", path_without_shims(call.self_path)) catch { std.Malformed { .. } => fail NoRoute { why: "env" } }
     let argv: Vec<str> = ["pytest"]
     for a in call.args { argv.push(a.clone()) }
-    let job = ProbeJob { tool: "btest", path: btest, argv, env: move clean }
+    let job = ProbeJob { tool: "btest", logged: "pytest", path: btest, argv, env: move clean }
     if has_real { .Probe { job: move job } } else { .Become { job: move job } }
 }
 

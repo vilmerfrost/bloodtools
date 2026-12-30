@@ -134,7 +134,7 @@ priv fn prepare_bpython(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.E
     }
     let bpython = find_blood("bpython", call.self_path) ?? { fail NoRoute { why: "missing" } }
     if real.is_some() && !has_stdlib(std.path.parent(real_or(bpython)) ?? "/") { fail NoRoute { why: "missing" } }
-    .Become { job: ProbeJob { tool: "bpython", logged: "python3", path: bpython, argv: call.args.clone(), env: next_env(call) } }
+    .Become { job: ProbeJob { tool: "bpython", logged: "python3", log_in_shim: true, path: bpython, argv: call.args.clone(), env: next_env(call) } }
 }
 
 priv fn prepare_python(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { NoRoute } {
@@ -183,5 +183,5 @@ priv fn python_tests(call: ShimCall) -> Option<ProbeJob> needs { std.sys.Fs, std
     let env = std.sys.EnvMap.set(quiet_env(call), "PATH", path_without_shims(call.self_path)) ?? return .None
     if unbuffered { env = std.sys.EnvMap.set(move env, "PYTHONUNBUFFERED", "1") ?? return .None }
     if no_bytecode { env = std.sys.EnvMap.set(move env, "PYTHONDONTWRITEBYTECODE", "1") ?? return .None }
-    .Some(ProbeJob { tool: "btest", logged: "python3", path: runner, argv, env: move env })
+    .Some(ProbeJob { tool: "btest", logged: "python3", log_in_shim: true, path: runner, argv, env: move env })
 }

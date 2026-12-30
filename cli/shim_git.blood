@@ -180,9 +180,9 @@ priv fn ignored_add(words: Vec<str>, err: str) -> bool {
     words.len() == 3 && words[1] == "--"
 }
 
-/// rev-parse 1 and 128 are final.
+/// Only rev-parse can discard a partial answer and retry without repeating a write. Exits 1 and 128 are final.
 priv fn git_retry(verb: str, code: u8, empty: bool) -> bool {
-    (verb == "init" && code == 3) || (empty && (code == 2 || code == 4))
+    (verb == "init" && code == 3) || ((empty || verb == "rev-parse") && (code == 2 || code == 4))
 }
 
 @derive(Copy, Eq)
@@ -620,7 +620,7 @@ priv fn prepare_git(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, 
         if !is_on("BLOODTOOLS_SHIM_GIT_COMMIT") { fail NoRoute { why: "hooks" } }
         if !commit_fits(g.words) { fail NoRoute { why: "flags" } }
         let bgit = find_blood("bgit", call.self_path) ?? { fail NoRoute { why: "missing" } }
-        return .Become { job: ProbeJob { tool: "bgit", path: bgit, argv: args, env: next_env(call) } }
+        return .Become { job: ProbeJob { tool: "bgit", logged: "commit", path: bgit, argv: args, env: next_env(call) } }
     }
     let plan = words_plan(g) ?? { fail NoRoute { why: "flags" } }
     // On a terminal Git may start a pager and use colours.

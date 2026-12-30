@@ -90,7 +90,7 @@ priv fn explain_job(call: ShimCall, job: ShimJob, mut e: Explained) {
             e.tool = p.tool.clone()
             e.path = p.path.clone()
             e.argv = p.argv.clone()
-            e.logged = "${p.tool}/${if p.logged.is_empty() { call.args[0].clone() } else { p.logged.clone() }}"
+            e.logged = "${p.tool}/${if p.logged.is_empty() { call.tool.clone() } else { p.logged.clone() }}"
         },
     }
 }
