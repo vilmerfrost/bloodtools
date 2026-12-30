@@ -54,6 +54,7 @@ pub struct DoctorReport {
     pub total_tools: u64,
     pub elapsed_ms: u64 = 0,
     pub pin_warning: str = "",
+    runtime: Option<RuntimeFacts> = .None,
 }
 
 pub struct LinkResult {
@@ -235,6 +236,7 @@ priv fn doctor_pin_warning(explicit: str) -> str needs { std.sys.Fs } fails { Cl
 pub fn run_doctor(
     self_path: str,
     argv0_dir: str,
+    harness: bool = false,
 ) -> DoctorReport needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { CliError } {
     let started = std.sys.Clock.now()
     let manifest = read_bundle_manifest(self_path)?
@@ -301,12 +303,14 @@ pub fn run_doctor(
         })
     }
     doctor_probes(mut tool_checks, programs, root)?
+    let runtime: Option<RuntimeFacts> = if harness { probe_runtime(tool_checks, root) } else { .None }
     for check in tool_checks { if check.ok { healthy += 1 } }
     let deps: Vec<DoctorDepCheck> = []
     deps.push(probe_dep_binary("blood toolchain", "blood"))
     deps.push(probe_chrome())
     deps.push(probe_dep_binary("docker (btest)", "docker"))
     DoctorReport {
+        runtime,
         install_dir,
         path_dir,
         on_path,

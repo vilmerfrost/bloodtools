@@ -57,7 +57,7 @@ priv fn git_matches(condition: str, dir: str, gitdir: str) -> Option<bool> needs
 /// Which settings can change an answer. Formats for scripts ignore most of them.
 @derive(Copy)
 priv struct GitScope {
-    form: GitForm = .Long,
+    form: GitForm = .Long, tty: bool = false,
     /// The call settles the quoting of paths, renames or untracked files itself.
     quoting: bool = false, renames: bool = false, untracked: bool = false,
 }
@@ -66,6 +66,8 @@ priv struct GitScope {
 priv fn changes_git_output(scope: GitScope, section: str, line: str) -> bool {
     let at = line.find("=") ?? line.len()
     let key = line[..at].trim()
+    if scope.tty && (section.starts_with("color") || section == "pager") { return true }
+    if scope.form == .Stat && (section == "core" && (key == "whitespace" || key == "abbrev" || key == "attributesfile") || section == "log" || section == "format" || section == "diff" && key != "tool" && key != "guitool") { return true }
     let plain = scope.form == .Porcelain || scope.form == .Names
     match section {
         "color" => {

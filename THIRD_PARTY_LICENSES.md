@@ -5,7 +5,7 @@ A bloodtools release contains the work of others. This file goes with every rele
 
 | Part | Installed as | Author | License |
 |---|---|---|---|
-| bpython | `bin/bpython` | Jeff Garzik, <https://github.com/jgarzik/bpython>. bloodtools ships the fork <https://github.com/vilmerfrost/bpython>, which adds macOS arm64, the btest worker and Blood extensions | MIT |
+| bpython 0.1.1 | `$PREFIX/bin/bpython` | Jeff Garzik, <https://github.com/jgarzik/bpython>. bloodtools ships the fork <https://github.com/vilmerfrost/bpython>, which adds macOS arm64, the btest worker and Blood extensions | MIT |
 | The Python 3.12.12 standard library | `share/bloodtools/bpython/stdlib` | Python Software Foundation and contributors, <https://www.python.org> | PSF License Version 2 and the licenses below |
 
 This bpython is a Python runtime in Blood. It is not the interactive shell of the same name.

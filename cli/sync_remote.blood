@@ -78,8 +78,8 @@ priv fn supports_update(tag: str) -> bool {
 
 // Pin the installer independently of the release mirror and the artifact pin. The digest is that of
 // ../install.sh, and sync_e2e.sh fails when the two part.
-priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.6.8/install.sh"
-priv const SYNC_INSTALLER_SHA: str = "04a9050fb80af1536e88ea29a09b736f9101b654ace08e58ddb6726642f602e4"
+priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.6.9/install.sh"
+priv const SYNC_INSTALLER_SHA: str = "b561303525b310b7f04923701fee5ff2476174d875ff2cc76a3b45eac2febaec"
 
 priv fn remote_install(opts: SyncOptions, target: SyncTarget) -> str
     needs { std.sys.Process } fails { CliError, std.sys.IoError } {

@@ -59,17 +59,17 @@ test "shim explain uses constant labels when pytest and git commit replace the s
 
 test "git status and diff translation plans" {
     for line in ["status", "-C dir -C d status", "-C dir status", "status --porcelain", "status --porcelain=v1 -b", "status -sb -uall", "status --short --no-renames",
-        "diff --name-only", "diff --staged --name-only HEAD", "diff --name-only main..topic"] {
+        "diff --name-only", "diff --staged --name-only HEAD", "diff --name-only main..topic", "diff --name-only a...b", "diff --name-only -- a"] {
         assert git_plan(line.split(" ")).is_some()
     }
     for line in ["", "status -b", "status -uno", "status --ignored", "status --porcelain=v2", "status --renames", "status -s -- a", "status -s --porcelain", "status --ignore-submodules=dirty -s",
         "log", "log -n 2", "log --oneline", "log --format=%H", "log --graph", "log -S x", "diff", "diff --cached", "diff --stat --patch", "diff --name-only a b c",
-        "diff --name-only a...b", "diff --name-only -- a", "rev-parse HEAD", "commit -m x", "push", "pull", "fetch", "rebase", "merge", "checkout", "worktree", "stash", "config", "add"] {
+        "rev-parse HEAD", "commit -m x", "push", "pull", "fetch", "rebase", "merge", "checkout", "worktree", "stash", "config", "add"] {
         assert git_plan(line.split(" ")).is_none()
     }
     assert git_plan(["status", "-s", "-u"]) is .Some(p) && p.argv == ["status", "-s", "-uall"] && p.form == .Short && p.untracked
     assert git_plan(["status", "-z", "-b", "--ignore-submodules"]) is .Some(z) && z.argv == ["status", "--porcelain", "-b", "-z", "--ignore-submodules=all"] && z.form == .Porcelain
-    assert git_plan(["diff", "--name-only", "--cached", "HEAD~1"]) is .Some(d) && d.argv == ["changed-files", "--cached", "HEAD~1"]
+    assert git_plan(["diff", "--name-only", "--cached", "HEAD~1"]) is .Some(d) && d.argv == ["diff", "--name-only", "--cached", "HEAD~1"]
     assert commit_fits(["commit", "-m", "x", "--amend"]) && commit_fits(["commit", "--amend", "--no-edit"])
     for bad in ["commit", "commit -am x", "commit -m", "commit -m x file", "commit --amend", "commit -m x --signoff"] { assert !commit_fits(bad.split(" ")) }
 }
@@ -224,7 +224,7 @@ test "shell quoting of the PATH line" { assert path_line("/a b$$c\"") == "export
 test "git global options stop at the verb and keep the target directory" {
     assert git_native(["--no-optional-locks", "-C", "repo", "rev-parse", "HEAD"])
     assert git_native(["-C", "repo", "--no-optional-locks", "add", "--", "--no-optional-locks"])
-    assert git_plan(["-C", "repo", "--no-optional-locks", "diff", "--name-only"]) is .Some(p) && p.argv == ["-C", "repo", "changed-files"]
+    assert git_plan(["-C", "repo", "--no-optional-locks", "diff", "--name-only"]) is .Some(p) && p.argv == ["-C", "repo", "diff", "--name-only"]
     assert git_plan(["--no-optional-locks", "status", "-sb"]) is .Some(q) && q.argv == ["status", "-s", "-b"]
     assert git_plan(["status", "-zbs"]) is .Some(z) && z.argv == ["status", "-s", "-b", "-z"] && git_plan(["status", "-sv"]).is_none() && git_plan(["status", "-"]).is_none()
     for line in ["merge-base a b", "branch --show-current", "diff --cached --stat HEAD", "diff --stat a..b"] {

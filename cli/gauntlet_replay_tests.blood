@@ -1,0 +1,73 @@
+namespace bloodtools
+
+test "gauntlet task cards and advertised flags round-trip through the dispatcher" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
+        for (task, first) in [("test", "btest run --plan"), ("edit", "bcode pack"), ("blood", "blood guide"), ("pr", "blint review"), ("all", "bgit status")] {
+            provide { std.sys.Stdio.Capture } {
+                assert run_cli("bloodtools", ["guide", "--json", "--for-task", task.clone()], "") == 0
+                let card = std.json.decode<Guide>(std.sys.Stdio.Capture.stdout_text()?)?
+                let plain = render_guide(false, task)
+                assert card.task == task && card.tools[0].command.starts_with(first)
+                for tip in card.tools {
+                    assert plain.contains(tip.command) && !tip.instead_of.is_empty()
+                    let name = tip.command.split(" ")[0]
+                    assert name == "blood" || name == "bloodtools" || is_known_tool(name)
+                }
+                if task == "test" { assert !plain.contains("bsap ") && !plain.contains("bview ") }
+            }
+        }
+        let all = render_guide(false, "all")
+        for marker in ["code_pack", "bedit undo", "bbrain dupes", "--todos-dir", "--no-refresh", "bcomp expand F1@", "bcomp summarize",
+            "--pack docs", "--pack blood", "T1741", "bguard policy lint", "--max-modules", "--lf-only", "--baseline",
+            "btest status --json", "claim-check", "--from-git", "--parents", "--active-only", "--require", "--recipe", "--schema --compact",
+            "--session-owner", "--control-url", "pg explain", "--diagnose", "--capabilities", "Jeff Garzik", "shim explain -- git status"] {
+            assert all.contains(marker)
+        }
+        provide { std.sys.Stdio.Capture } {
+            for args in [["guide", "--for-task"], ["guide", "--bad"]] { assert run_cli("bloodtools", [args[0].clone(), args[1].clone()], "") == 2 }
+            assert run_cli("bloodtools", ["guide", "--for-task", "other"], "") == 2
+            assert run_cli("bloodtools", ["guide", "--for-task", "test", "--for-task", "pr"], "") == 2
+            assert run_cli("bloodtools", ["shim", "explain"], "") == 2
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("Try: bloodtools shim explain -- git status")
+        }
+        assert command_help("guide").contains("--for-task") && command_help("doctor").contains("--harness")
+        assert cli_contract_ok() && mcp_contract_ok()
+    }
+}
+
+test "gauntlet one frozen window, disjoint filters and bounded reconciliation" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("gauntlet-stats-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let path = tmp.join("events")?
+        let log = ""
+        for (ts, outcome) in [(10i64, "ok"), (86410, "timeout"), (86411, "expected_red")] {
+            let e = btelemetry.TelemetryEvent { ts, tool: "btest", cmd: "run", project: "demo", session: "s1", worktree: "topic",
+                provider: "local", outcome: outcome.clone(), us: 100, rss_kb: 100, out_bytes: 0, est_tokens: 0, exit: if ts == 10 { 0 } else { 1 } }
+            log.push("${std.json.encode(e)}\n")
+        }
+        std.sys.write_text(path, log)?
+        let opts = stats_options(["stats", "--since", "2h", "--until", "1h"], 8000)?
+        assert opts.since == .Some(800) && opts.until == .Some(4400)
+        let r = stats_json(path, "--since 10 --until 86410 --session s1 --worktree topic --kind tool --by-day --by-outcome --by-provider --by-session")?
+        assert r.total_calls == 2 && r.window_since_ts == .Some(10) && r.window_until_ts == 86410 && r.top_n == 0
+        assert r.by_day is .Some(days) && days.len() == 2 && days[1].day == "1970-01-02"
+        assert r.by_outcome is .Some(groups) && groups.len() == 2
+        assert r.by_provider is .Some(providers) && providers[0].calls == 2
+        assert r.by_session is .Some(sessions) && sessions[0].name == "s1"
+        assert stats_json(path, "--outcome timeout")?.total_calls == 1
+        assert stats_json(path, "--kind fallback")?.total_calls == 0
+        assert stats_json(path, "--worktree other")?.total_calls == 0
+        let limited = stats_json(path, "--top 1 --by-day")?
+        assert limited.total_calls == 3 && limited.reconciliation.contains("Bounded") && limited.by_day is .Some(one) && one.len() == 1
+        for flag in ["--kind", "--outcome"] { assert (try stats_options(["stats", flag.clone(), "other"], 8000)) is .Err(_) }
+    }
+}
+
+test "gauntlet short terminal rows and unsafe git shapes" {
+    assert short_colours(" M a\n?? b\n") == .Some(" \x1b[31mM\x1b[m a\n\x1b[31m??\x1b[m b\n")
+    for line in ["diff --stat --find-renames", "diff --check --ignore-space-change", "diff --name-status -- :/path",
+        "show --no-fence HEAD:file", "show --format=%x00 HEAD", "show --stat HEAD:file", "config key.name value"] {
+        assert git_plan(line.split(" ")).is_none()
+    }
+}

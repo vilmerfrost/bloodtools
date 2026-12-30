@@ -211,13 +211,14 @@ priv fn stats_query(opts: StatsOptions) -> btelemetry.StatsQuery {
     btelemetry.StatsQuery {
         days: opts.days, since_ts: opts.since, until_ts: opts.until, tool: opts.tool.clone(), project: opts.project.clone(),
         model: opts.model.clone(), account: opts.account.clone(), provider: opts.provider.clone(),
+        session: opts.session.clone(), worktree: opts.worktree.clone(), kind: opts.kind.clone(), outcome: opts.outcome.clone(),
         errors_only: opts.errors_only, exclude_tmp: opts.exclude_tmp, top_n: opts.top,
     }
 }
 
 /// The hit rate per shim under the same filters. A filter that hides one side of the ratio leaves no rates.
 priv fn read_shim_rates(opts: StatsOptions, now: i64) -> Vec<ShimRate> needs { std.sys.Fs } {
-    if opts.errors_only || !opts.tool.is_empty() && opts.tool != "bshim" { return [] }
+    if !opts.kind.is_empty() || !opts.outcome.is_empty() || opts.errors_only || !opts.tool.is_empty() && opts.tool != "bshim" { return [] }
     let seconds = opts.days.saturating_mul(86400)
     let since = if opts.days == 0 || seconds > std.i64.MAX.to_u64() { std.i64.MIN } else { now.saturating_sub(seconds.to_i64()) }
     if opts.since is .Some(from) { since = std.num.max(since, from) }
@@ -235,6 +236,7 @@ priv fn read_shim_rates(opts: StatsOptions, now: i64) -> Vec<ShimRate> needs { s
             if e.ts < since || e.ts > until || !opts.project.is_empty() && e.project != opts.project || opts.exclude_tmp && btelemetry.is_tmp_project(e.project) { continue }
             if !opts.model.is_empty() && e.model != opts.model || !opts.account.is_empty() && e.account != opts.account ||
                 !opts.provider.is_empty() && e.provider != opts.provider { continue }
+            if !opts.session.is_empty() && e.session != opts.session || !opts.worktree.is_empty() && e.worktree != opts.worktree { continue }
             tally_event(e, mut tallies)
         }
     }
@@ -242,6 +244,6 @@ priv fn read_shim_rates(opts: StatsOptions, now: i64) -> Vec<ShimRate> needs { s
 }
 
 priv fn stats_with_reasons(opts: StatsOptions, now: i64) -> (btelemetry.StatsSummary, Vec<ShimRate>) needs { std.sys.Fs } {
-    if opts.path.is_empty() { return (btelemetry.StatsSummary {}, []) }
+    if opts.path.is_empty() { return (btelemetry.query_stats("", stats_query(opts), now), []) }
     (btelemetry.query_stats(opts.path, stats_query(opts), now), read_shim_rates(opts, now))
 }

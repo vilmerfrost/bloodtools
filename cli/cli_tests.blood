@@ -372,7 +372,7 @@ test "versions JSON follows links and invalidates equal-length replacements imme
             let cold = fleet_versions(hub, tmp.path(), false)
             let warm = fleet_versions(hub, tmp.path(), false)
             let report = std.json.decode<FleetReport>(std.json.encode(warm))?
-            assert report.hub_version == "0.6.8" && report.hub_version == VERSION && report.tools[20].attribution == BPYTHON_CREDIT && !report.platform.is_empty()
+            assert report.hub_version == "0.6.9" && report.hub_version == VERSION && report.tools[20].attribution == BPYTHON_CREDIT && !report.platform.is_empty()
             assert report.install_dir == std.sys.Fs.resolve(tmp.path())?
             assert report.tools.len() == 21 && report.tools[0].name == "bloodtools"
             assert report.tools[4].path == std.sys.Fs.resolve(target)?
@@ -431,7 +431,7 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
         let bundle = tmp.join("bloodtools")?
         write_fake_tool(hub, "hub")?
         let names = ["bgit", "bcode", "bsap", "blint", "bguard", "bcloud", "bproxy", "bsandbox", "bedit", "bjq"]
-        let versions = ["2.6.0", "2.6.0", "2.6.0", "2.6.0", "3.3.0", "2.6.0", "1.1.0", "1.1.0", "1.1.0", "1.1.0"]
+        let versions = ["2.7.0", "2.7.0", "2.7.0", "2.7.0", "3.4.0", "2.7.0", "1.1.1", "1.1.1", "1.2.0", "1.2.0"]
         assert suite_tools().len() == 20 && is_known_tool("bpython")&& !is_known_tool("bsafe") && !is_known_tool("bcow") && !is_known_tool("btelemetry")
         for i in 0..names.len() {
             let name = names[i]
@@ -587,7 +587,7 @@ test "doctor checks actual results after a valid banner, isolates probes and rep
 
 test "invalid hub flags exit two before performing work" {
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
-        for cmd in ["list", "guide", "stats", "shims", "shim", "upgrade-check", "ship", "versions", "doctor", "version", "help", "pack", "unpack", "verify", "install-links", "sync", "update", "mcp-config"] {
+        for cmd in ["list", "guide", "stats", "shims", "shim", "upgrade-check", "ship", "versions", "doctor", "facts", "version", "help", "pack", "unpack", "verify", "install-links", "sync", "update", "mcp-config"] {
             assert run_cli("bloodtools", [cmd.clone(), "--bogus-unknown-flag-xyz"], "") == 2
             assert run_cli("bloodtools", [cmd.clone(), "--help"], "") == 0
         }

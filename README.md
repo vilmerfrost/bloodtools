@@ -5,26 +5,28 @@
 
 **Live Showcase & Real-Time Speed Races:** **[bloodtools.bloodpkgs.org](https://bloodtools.bloodpkgs.org/)** *(generated in pure Blood)* · **Docs & Tool Directory:** **[bloodtools.bloodpkgs.org/docs/](https://bloodtools.bloodpkgs.org/docs/)** · **When to Build in Blood:** [BLOOD_FIRST.md](BLOOD_FIRST.md) · **Field Guide:** [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) · **Agent Skill:** [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md)
 
-**bloodtools v0.6.8** installs **21 Blood CLIs**: the hub and 20 tools, for macOS arm64 and Linux x86_64. The suite spans 24 public repositories, with three shared libraries: `bsafe`, `bcow` and `btelemetry`. New in the suite is `bpython`, a Python 3.12 runtime in Blood by [Jeff Garzik](https://github.com/jgarzik/bpython) (MIT). See [Credits](#credits).
+**bloodtools v0.6.9** installs **21 Blood CLIs**: the hub and 20 tools, for macOS arm64 and Linux x86_64. The suite spans 24 public repositories, with three shared libraries: `bsafe`, `bcow` and `btelemetry`. It includes `bpython 0.1.1`, a Python 3.12 runtime in Blood by [Jeff Garzik](https://github.com/jgarzik/bpython) (MIT). See [Credits](#credits).
 
-### New in `v0.6.8`
+### New in `v0.6.9`
 
-Every tool has a new version and runs on Blood `0.0.28`. **Upgrade from `v0.6.7` or older with the installer**, once: `curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh`. Older hubs do not know the new release layout, so their `bloodtools update` refuses it and changes nothing.
+Use `bloodtools guide --for-task test|edit|blood|pr|all` with one task and optional `--json`. Start with the relevant card. Use `bloodtools facts --json` or `bloodtools doctor --harness` for the 21 version and health checks, pin alignment, active links, bpython capabilities, standard library imports and CLI/MCP contracts. Both accept `--pin FILE` and check `./config/bloodtools-pin.json` by default.
 
-- **`bpython` is in the release.** The archive and the bundle carry its standard library too. It lands in `share/bloodtools/bpython/stdlib` beside the `bin` folder, and nothing needs `--with-bpython` any more.
-- **[Shims](#drop-in-shims) answer more calls.** `grep` and `rg` read named files and pipes inside the shim, without a second program. `git` adds `config`, `remote`, `ls-files`, `for-each-ref`, `symbolic-ref`, `merge-base --is-ancestor`, `status -z` and harmless `-c` settings.
-- **`bloodtools shim explain -- git status`** says where a call goes and why, without running it.
-- **[`bloodtools stats`](#local-usage-statistics)** filters by time, model, account and provider, and lists commands and errors.
-- **`bloodtools pack compare`** proves that a bundle and an archive hold the same files, byte for byte.
-- **[Boat gates](#linux-gates-in-boat) for maintainers:** `upgrade-check --boat` tests all 24 repositories on Linux. `ship --boat` builds and rehearses the Linux release.
-- **`btest 1.6.0`** reruns the last failures (`--lf`, `--ff`), finds the test that breaks another one (`--bisect-order`), explains its choice (`affected --explain`) and starts a disposable PostgreSQL.
-- **`bgit 2.6.0`** prints `config`, `remote`, `ls-files`, `for-each-ref`, `symbolic-ref` and `blame` as Git does. **`bcode 2.6.0`** adds batch and symbol reads and dependency lookup.
-- **`bbrain 1.7.0`** writes investigation briefs and a local page. **`bview 1.6.0`** decides when a page that keeps polling is ready, and finds race conditions with `scenario`.
-- **`bedit 1.1.0`** edits whole symbols and renames across files. **`bjq 1.1.0`** outlines the schema of a file and compares two files by meaning.
-- **`bguard 3.3.0`** compares two policies and escalates Codex hooks. **`blint 2.6.0`** reads the Git index and runs checks in parallel. **`bsynth 1.6.0`** checks the working tree and keeps baselines.
-- **`bssh 1.6.0`** fences `sync` on both ends and reaches short-lived Boat sandboxes. **`bsap 2.6.0`** measures what a pool copy costs. **`bcloud 2.6.0`** summarizes plans and compares environments without showing values.
-- **`bcomp 1.6.0`** indexes CI failures. **`bdiff-live 1.6.0`** has live claims. **`bmerge 1.6.0`** reports the commits it recorded. **`broute 1.6.0`** reads T3 without waiting for it.
-- **`bproxy 1.1.0`** uses AWS-LC for TLS and replays strictly. **`bsandbox 1.1.0`** tests each kernel control against an open run.
+Keep new and edited functions at 450 lines or fewer. Only btest’s own top-level functions have a mechanical 500-line check. Use `bsafe.fixture.write_fixture_text`, `write_fixture_bytes` or `write_fixture_tree` for disposable test data. These helpers skip fsync. Keep durable writes for production data. Run `blint check --repo . --pack blood` from the package. Compiler advice counts as a finding even when `blood lint` exits 0.
+
+Use `bloodtools stats --since 24h --until 5m --by-provider --by-session --by-day --by-outcome` for one inclusive window. With btelemetry 0.3.0, unrestricted groups reconcile to totals. `--top N` limits displayed rows and keeps the newest UTC days. Check routing with `bloodtools shim explain -- git status`. Set `BLOODTOOLS_SHIM_RECEIPT=1` for one JSON line on stderr with the predicted engine, actual engine and a fixed reason.
+
+### Release inventory
+
+`bloodtools 0.6.9`, `bgit 2.7.0`, `bcode 2.7.0`, `bbrain 1.8.0`, `btest 1.7.0`, `bguard 3.4.0`, `bdiff-live 1.7.0`, `bsynth 1.7.0`, `bedit 1.2.0`, `blint 2.7.0`, `bcomp 1.7.0`, `bcloud 2.7.0`, `bsap 2.7.0`, `bjq 1.2.0`, `bview 1.7.0`, `broute 1.6.1`, `bssh 1.6.1`, `bmerge 1.6.1`, `bproxy 1.1.1`, `bsandbox 1.1.1`, `bpython 0.1.1`, `bsafe 0.3.0`, `btelemetry 0.3.0`, `bcow 0.2.0`. The bpython runtime is by [Jeff Garzik](https://github.com/jgarzik/bpython) (MIT).
+
+- **`btest 1.7.0`** reruns the last failures (`--lf`, `--ff`), finds the test that breaks another one (`--bisect-order`), explains its choice (`affected --explain`) and starts a disposable PostgreSQL.
+- **`bgit 2.7.0`** prints `config`, `remote`, `ls-files`, `for-each-ref`, `symbolic-ref` and `blame` as Git does. **`bcode 2.7.0`** adds batch and symbol reads and dependency lookup.
+- **`bbrain 1.8.0`** writes investigation briefs and a local page. **`bview 1.7.0`** decides when a page that keeps polling is ready, and finds race conditions with `scenario`.
+- **`bedit 1.2.0`** edits whole symbols and renames across files. **`bjq 1.2.0`** outlines the schema of a file and compares two files by meaning.
+- **`bguard 3.4.0`** compares two policies and escalates Codex hooks. **`blint 2.7.0`** reads the Git index and runs checks in parallel. **`bsynth 1.7.0`** checks the working tree and keeps baselines.
+- **`bssh 1.6.1`** fences `sync` on both ends and reaches short-lived Boat sandboxes. **`bsap 2.7.0`** measures what a pool copy costs. **`bcloud 2.7.0`** summarizes plans and compares environments without showing values.
+- **`bcomp 1.7.0`** indexes CI failures. **`bdiff-live 1.7.0`** has live claims. **`bmerge 1.6.1`** reports the commits it recorded. **`broute 1.6.1`** reads T3 without waiting for it.
+- **`bproxy 1.1.1`** uses AWS-LC for TLS and replays strictly. **`bsandbox 1.1.1`** tests each kernel control against an open run.
 
 Nothing in the usage log leaves the machine. Set `BLOODTOOLS_TELEMETRY=0` to record nothing.
 
@@ -36,15 +38,15 @@ Use `bloodtools guide` in any directory for 20 command examples. Add `--json` fo
 
 An installed tool that fails either check makes doctor exit 1. The report names the command and shows its exit code or signal and a short error when available. JSON keeps `tools[].ok` and adds `smoke` (`passed`, `failed` or `skipped`) and `optional`. `bpython` has to import `os` and `json` from its library.
 
-`bproxy 1.1.0` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.1.0` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
+`bproxy 1.1.1` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.1.1` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.
 
 Use `bloodtools mcp-config bproxy` or `bloodtools mcp-config bsandbox` to wrap `bcode mcp`. The default `all` includes the ten standalone servers only. Hub commands accept `--help`. Unknown and repeated flags exit 2 and name the flag. Use `--hosts a,b` for several sync destinations.
 
-`btest 1.6.0` supports LPT sharding with `--shard K/M`, a warm fork zygote for Python child processes, `--time-scale N` for tests that sleep, and opt-in `--split-tests`. `--compact` prints only the summary and `rerun:` preserves the original flags.
+`btest 1.7.0` supports LPT sharding with `--shard K/M`, a warm fork zygote for Python child processes, `--time-scale N` for tests that sleep, and opt-in `--split-tests`. `--compact` prints only the summary and `rerun:` preserves the original flags.
 
-Blood `0.0.28` powers all 21 CLIs and all three shared libraries on macOS arm64 and Linux x86_64. The tools carry 712 torture checks, and `btest` catches `50/50` planted mutations.
+Blood `0.0.28` powers all 21 CLIs and all three shared libraries on macOS arm64 and Linux x86_64. `btest` catches `50/50` planted mutations.
 
-**bguard v3.3.0** passes `113/113` tests and `82/82` torture checks. The **Zero-Friction Hard-Denylist** allows valid calls by default across all seven providers. You can use `# comments`, globs, `if`, `for`, `while`, inline environment variables and `$(...)` with Git, `gh`, `npm`, `pnpm` and POSIX tools. For example, `NODE_ENV=test npm run custom` and `gh pr merge 42 --squash` pass without a rule.
+**bguard v3.4.0** checks commands across seven providers. The **Zero-Friction Hard-Denylist** allows valid calls by default across all seven providers. You can use `# comments`, globs, `if`, `for`, `while`, inline environment variables and `$(...)` with Git, `gh`, `npm`, `pnpm` and POSIX tools. For example, `NODE_ENV=test npm run custom` and `gh pr merge 42 --squash` pass without a rule.
 
 **Before upgrading from v2**, review host permissions. Scripts, network requests and repository changes now pass by default. Keep user approval for merges in the host or route them to a trusted approval hook.
 
@@ -74,7 +76,7 @@ The guard inspects nested shell commands, paths and arguments without running th
 
 ### Hook dispatch
 
-Use `bguard dispatch --provider claude` for PreToolUse events. The firewall runs first. An allowed call returns `{}` unless a TOML `[[escalate]]` rule matches. Only the first match starts the trusted fallback. The [cold fast path](https://github.com/vilmerfrost/bguard/tree/80b6ad8d12b4ed6da58c07e167297d2a7550b69c) took a median of **1.591 ms on Mac** and **0.786 ms on Linux** across 50 runs per platform.
+Use `bguard dispatch --provider claude` for PreToolUse events. The firewall runs first. An allowed call returns `{}` unless a TOML `[[escalate]]` rule matches. Only the first match starts the trusted fallback. The [cold fast path](https://github.com/vilmerfrost/bguard/tree/1ae68a5714f1e87537c839fec1fff4883c93c4b5) took a median of **1.591 ms on Mac** and **0.786 ms on Linux** across 50 runs per platform.
 
 ```sh
 bguard dispatch --provider claude --policy-dir DIR --escalate-cmd PATH --escalate-arg ARG
@@ -89,39 +91,39 @@ The hub passes stdin directly to the tool. A piped event reaches the same comman
 - `bssh` puts **Paste** on the first mobile keybar. It uses the Clipboard API over HTTPS and a paste prompt over HTTP. On macOS, `bssh service install --os macos --background` sets the launchd session type to `Background` so remote users can answer sudo prompts in the terminal.
 - `bcomp` redacts tokens on non-verbatim stdout, even when output is too short to compress.
 - `git diff | blint review --diff -` reads a patch from stdin.
-- `btest --version` and `-V` print the installed version (`btest 1.6.0` in the `v0.6.8` bundle). Subcommand `--help` and `-h` exit 0 in `btest`, `blint` and `bguard`.
+- `btest --version` and `-V` print the installed version (`btest 1.7.0` in the `v0.6.9` bundle). Subcommand `--help` and `-h` exit 0 in `btest`, `blint` and `bguard`.
 
 - `bloodtools sync --pin FILE` verifies the SHA-256 pin, bootstraps missing hubs and upgrades `bssh` in place. Use `--check --json` to preview a rollout. Run `bloodtools update` for a local upgrade.
-- `bguard 3.3.0` runs `bguard hook --provider claude --policy-dir DIR` directly. Match tools and paths, check files and environment variables without spawning a process, and read `deny_code` on a denial.
-- `broute 1.6.0` collects usage with `broute quota --live` or `broute watch --live`. Picks read a schema 1 snapshot with reset times and shared account pools. The warm benchmark took 453 µs and returned 682 B of JSON, 86% smaller.
+- `bguard 3.4.0` runs `bguard hook --provider claude --policy-dir DIR` directly. Match tools and paths, check files and environment variables without spawning a process, and read `deny_code` on a denial.
+- `broute 1.6.1` collects usage with `broute quota --live` or `broute watch --live`. Picks read a schema 1 snapshot with reset times and shared account pools. The warm benchmark took 453 µs and returned 682 B of JSON, 86% smaller.
 - `btest` detects `.venv` or uses `--python PATH`. In `auto`, stock pytest confirms failing files when available. The simulator supports pgvector, roles, settings and row-level security (RLS). Native `psycopg` can also connect over TCP.
 
 Try `bguard hook --help`, `blint review --help` or `btest pytest --help` for command-specific usage.
 
-### Suite coverage · 712 torture checks
+### Suite coverage
 
-These ten CLIs hold 461 of the 712 torture checks. The links point to the source revisions of this release, and the counts come from there. Benchmarks come from the `v0.6.5` Mac binaries or each tool’s own README.
+The links point to the source revisions in this release. Benchmark figures come from earlier Mac runs or each tool’s own README.
 
-| CLI | What it does | Benchmark | Torture |
-|---|---|---|---|
-| [`bgit`](https://github.com/vilmerfrost/bgit/tree/e165916aecd2bc7e023e61f48f5f597961b68db8) | Read history, stage files with add, commit and merge trees natively. Missing targets exit 2. Use the same engine as a library, CLI or .bext extension. | 3.00 ms `init` · Git took 7.50 ms | 33/33 |
-| [`bcode`](https://github.com/vilmerfrost/bcode/tree/a5a325a61be596a5e7b24c8aeb6b8749279386fb) | Read, search, glob, outline and pack source files. The MCP server exposes code_pack and checks arguments strictly. | 9.7 ms tree of 5,000 files · 2,390 B tools/list | 45/45 |
-| [`bsap`](https://github.com/vilmerfrost/bsap/tree/f70fce8303da3eb8d9a9fccf1a957a473dd9c23b) | Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. | 32.8 ms for 5,000 files with `--trust-cache` | 22/22 |
-| [`blint`](https://github.com/vilmerfrost/blint/tree/af63faac108e5288d7c14d1064d2891ecfb39aee) | Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. | 3–8 ms review | 37/37 |
-| [`bguard`](https://github.com/vilmerfrost/bguard/tree/49db6e51ea2d2c3acb96ab771453a104b2e016b2) | Check PreToolUse events across seven providers. Allow everyday commands by default and block Group A plus explicit policy denies. | 2.24 ms cold dispatch on Mac | 82/82 |
-| [`bcloud`](https://github.com/vilmerfrost/bcloud/tree/7fc06b9bedd08106eb1195f1fc1bc264fc5d3458) | Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. | 554 probes · 0 bytes leaked | 13/13 |
-| [`bproxy`](https://github.com/vilmerfrost/bproxy/tree/b2214ccbdb54c9918300c45d4cfb5540fe93df10) | Record and replay agent calls, break loops and export quota. | HTTP/SSE and MCP stdio | 29/29 |
-| [`bsandbox`](https://github.com/vilmerfrost/bsandbox/tree/183d2f3eca9b7a1bcc498a342bc87e6f5bb756eb) | Apply kernel filesystem and network policies. | Seatbelt or Landlock and seccomp | 107/107 |
-| [`bedit`](https://github.com/vilmerfrost/bedit/tree/c1d30a69ba814d36c9742dc5862e0a5fa416c4da) | Create files, edit text, lines or symbols, and rename in many files at once. A failed batch changes nothing. | 2.1 ms one file · 0.28 ms over MCP | 46/46 |
-| [`bjq`](https://github.com/vilmerfrost/bjq/tree/20766463a052cc0258db37ec02fc91403eedef01) | Query and edit JSON, JSONL, TOML and YAML with the jq language. | 4.0 ms for 10,000 lines · jq took 17.2 ms | 47/47 |
+| CLI | What it does | Benchmark |
+|---|---|---|
+| [`bgit`](https://github.com/vilmerfrost/bgit/tree/9f24ceffc1f7a986ace630adebab76e4f45da8b9) | Read history, stage files with add, commit and merge trees natively. Missing targets exit 2. Use the same engine as a library, CLI or .bext extension. | 3.00 ms `init` · Git took 7.50 ms |
+| [`bcode`](https://github.com/vilmerfrost/bcode/tree/087f46226b6d8aa9c623fd35bc9bb4a628eab315) | Read, search, glob, outline and pack source files. The MCP server exposes code_pack and checks arguments strictly. | 9.7 ms tree of 5,000 files · 2,390 B tools/list |
+| [`bsap`](https://github.com/vilmerfrost/bsap/tree/3d6258e7f5f9508cf1a9e29ddd683694a8be1372) | Claim warm Git worktrees with APFS or Linux FICLONE copy-on-write clones. MIT fork of rtzll/sap. | 32.8 ms for 5,000 files with `--trust-cache` |
+| [`blint`](https://github.com/vilmerfrost/blint/tree/8d858b4f51a487466624347df254a96edd05fe0f) | Review changes before a PR. Lock policy to the base ref, lint multiple languages and export SARIF 2.1.0. | 3–8 ms review |
+| [`bguard`](https://github.com/vilmerfrost/bguard/tree/1ae68a5714f1e87537c839fec1fff4883c93c4b5) | Check PreToolUse events across seven providers. Allow everyday commands by default and block Group A plus explicit policy denies. | 2.24 ms cold dispatch on Mac |
+| [`bcloud`](https://github.com/vilmerfrost/bcloud/tree/4231232dcc3ead188ca7bd1f8054afcf3d9e4d6a) | Inspect PostgreSQL, Docker, Bicep and .env files from the CLI or MCP. PostgreSQL uses SCRAM and traces view columns to base tables for redaction. | 554 probes · 0 bytes leaked |
+| [`bproxy`](https://github.com/vilmerfrost/bproxy/tree/fcf0991f536193edc2bb48de994c54f231e5bd74) | Record and replay agent calls, break loops and export quota. | HTTP/SSE and MCP stdio |
+| [`bsandbox`](https://github.com/vilmerfrost/bsandbox/tree/dae29d49ff704cd7cd34984ddfd5a6e03f75277b) | Apply kernel filesystem and network policies. | Seatbelt or Landlock and seccomp |
+| [`bedit`](https://github.com/vilmerfrost/bedit/tree/d70d4f784ee468b0af7209a27e6601fd61aa9a36) | Create files, edit text, lines or symbols, and rename in many files at once. A failed batch changes nothing. | 2.1 ms one file · 0.28 ms over MCP |
+| [`bjq`](https://github.com/vilmerfrost/bjq/tree/346aee8e87c29cd4e131a95c25a41f70d781e36e) | Query and edit JSON, JSONL, TOML and YAML with the jq language. | 4.0 ms for 10,000 lines · jq took 17.2 ms |
 
 ### Shared Libraries
 
-These `v0.2.0` Blood packages are source dependencies. They add no commands and require no Python.
+These Blood packages are source dependencies. They add no commands and require no Python.
 
-- [`bsafe`](https://github.com/vilmerfrost/bsafe/tree/839f35092bdcdc82355c5e0a6dfef49075e0d879) provides a `.Fs`-only secret fence, a TOCTOU-pinned reader and a redactor. `CompiledFence` prepares extra rules once for code that walks folders.
+- [`bsafe`](https://github.com/vilmerfrost/bsafe/tree/c8af70e396b0876317fa2bc334c0d1095e1dc877) provides a `.Fs`-only secret fence, a TOCTOU-pinned reader and a redactor. `CompiledFence` prepares extra rules once for code that walks folders.
 - [`bcow`](https://github.com/vilmerfrost/bcow/tree/8f9941e24b2b6d015471f9a9fcbdf1a6aeda8602) uses a small C11 shim for APFS `clonefile` and Linux `FICLONE`.
-- [`btelemetry`](https://github.com/vilmerfrost/btelemetry/tree/ad4e056526c23d89d77528fbc64b3ecd3861dc85) records local CLI usage. Source builds need a C11 compiler for its peak RSS shim. The pinned dependency uses `.Clock`, `.Env`, `.Fs` and FFI.
+- [`btelemetry`](https://github.com/vilmerfrost/btelemetry/tree/7413c5be3e5b10a1e6b2d0ff9198384b9e3df95c) records local CLI usage. Source builds need a C11 compiler for its peak RSS shim. The pinned dependency uses `.Clock`, `.Env`, `.Fs` and FFI.
 
 ### Local usage statistics
 
@@ -136,19 +138,19 @@ bloodtools stats --reset --before 30d    # drop old rows, or --reset --tool NAME
 bloodtools stats --file ./calls.jsonl --reset
 ```
 
-`--since`, `--until` and `--before` take a span (`30m`, `6h`, `7d`, `2w`), Unix seconds or a UTC date. All filters apply together: `--tool`, `--project`, `--model`, `--account`, `--provider`, `--errors-only` and `--exclude-tmp`, which leaves out scratch folders. `--by-cmd`, `--by-error`, `--by-project`, `--by-model` and `--by-account` add groups, and `--top N` keeps the busiest rows of each.
+`--since`, `--until` and `--before` take a span (`30m`, `6h`, `7d`, `2w`), Unix seconds or a UTC date. All filters apply together: `--tool`, `--project`, `--model`, `--account`, `--provider`, `--session`, `--worktree`, `--kind tool|shim|fallback`, `--outcome ok|error|expected_red|refused|timeout|fallback`, `--errors-only` and `--exclude-tmp`, which leaves out scratch folders. `--by-cmd`, `--by-error`, `--by-project`, `--by-model`, `--by-account`, `--by-provider`, `--by-session`, `--by-day` and `--by-outcome` add groups. JSON includes `window_since_ts`, `window_until_ts`, `top_n` and `reconciliation`. Both bounds use the same clock reading. With `top_n` zero the groups are complete. Error tables only show failures.
 
-The hub records completed calls, including stats queries, except for doctor. Each local JSONL record holds the timestamp, tool, known command, project basename, elapsed time, peak RSS, stdout byte count, token estimate and exit code. A program that starts the tools can also set `BLOODTOOLS_TELEMETRY_MODEL`, `BLOODTOOLS_TELEMETRY_ACCOUNT` and `BLOODTOOLS_TELEMETRY_PROVIDER` to short lower-case labels. One record is at most 512 bytes. The writer omits arguments, full paths and output content. Counts cover each process's own stdout writes. A dispatched child inherits stdout and accounts for its own writes if instrumented.
+The hub records completed calls, including stats queries, except for doctor and facts. Each local JSONL record holds the timestamp, tool, known command, project basename, elapsed time, peak RSS, stdout byte count, token estimate and exit code. A program that starts the tools can also set `BLOODTOOLS_TELEMETRY_MODEL`, `BLOODTOOLS_TELEMETRY_ACCOUNT`, `BLOODTOOLS_TELEMETRY_PROVIDER`, `BLOODTOOLS_TELEMETRY_SESSION` and `BLOODTOOLS_TELEMETRY_WORKTREE` to short lower-case labels. One record is at most 512 bytes. The writer omits arguments, full paths and output content. Counts cover each process's own stdout writes. A dispatched child inherits stdout and accounts for its own writes if instrumented.
 
 Project basenames can identify sensitive work. Set `BLOODTOOLS_TELEMETRY=0` or `BLOODTOOLS_NO_TELEMETRY=1` to disable recording. Set `BLOODTOOLS_TELEMETRY_FILE` to a dedicated file in a trusted directory. Otherwise the log is `$XDG_CACHE_HOME/bloodtools/telemetry.jsonl` or `~/.cache/bloodtools/telemetry.jsonl`. The writer rotates at 10 MiB and retains one backup.
 
-`stats` reads the rotated and current logs once each. It handles legacy Python and shim labels in memory. When a shim passes calls on, `stats` compares Blood calls with fallbacks and lists up to three reasons per tool.
+`stats` reads the rotated and current logs and scans both for shim fallback reasons. It handles legacy Python and shim labels in memory. When a shim passes calls on, `stats` compares Blood calls with fallbacks and lists up to three reasons per tool.
 
 ```text
 Shims: git 12 Blood / 3 fallback (80%) · pytest 8 Blood / 1 fallback (89%) · rg 5 Blood / 2 fallback (71%) · jq 3 Blood / 1 fallback (75%)
 ```
 
-JSON then also holds `shims`, with `name`, `blood_tool`, `blood_calls`, `fallback_calls`, `hit_rate_pct` and `top_fallbacks` (each with `reason` and `calls`) for each tool. Without fallbacks in the log both outputs stay as they were. The Blood numbers count every logged `bgit`, `btest`, `bcode` and `bjq` call, so direct calls are in them too. When Blood ran inside a shim call and the shim then passed that call on, it counts only as a fallback. `stats` groups retry candidates by project and route, then checks the time and duration. Legacy entries lack a reason and use log order. A direct call to the same command in the same second can still match. The breakdown follows `--days` and `--project`, and `--tool` leaves it out unless the tool is `bshim`.
+JSON then also holds `shims`, with `name`, `blood_tool`, `blood_calls`, `fallback_calls`, `hit_rate_pct` and `top_fallbacks` (each with `reason` and `calls`) for each tool. Without fallbacks in the log both outputs stay as they were. The Blood numbers count every logged `bgit`, `btest`, `bcode` and `bjq` call, so direct calls are in them too. When Blood ran inside a shim call and the shim then passed that call on, it counts only as a fallback. `stats` groups retry candidates by project and route, then checks the time and duration. Legacy entries lack a reason and use log order. A direct call to the same command in the same second can still match. The breakdown follows `--days` and `--project`, and respects session and worktree filters. `--kind`, `--outcome`, `--errors-only` and tool filters other than `bshim` suppress this comparison.
 
 `--file PATH` selects a log for reading or reset. Filters intersect. JSON always includes `by_tool` and `by_project`. Each group shows calls, nonzero exits, p50 and p95 wall time in ms, median and maximum peak RSS in MiB, total stdout bytes and estimated tokens. Each call contributes one estimated token per four bytes, rounded up. Projects with the same basename share a group.
 
@@ -172,16 +174,16 @@ Each shim is a symlink to `bloodtools`. There are no wrapper scripts and `enable
 
 | You type | Goes to Blood | Goes to the real tool |
 |---|---|---|
-| `git` | With `bgit 2.6.0`: `init`, `rev-parse`, noninteractive `add`, `status`, `status --short` / `--porcelain` with `-b`, `-z`, `-u*`, `--no-renames` or `--ignore-submodules=all`, `merge-base` with `--all` or `--is-ancestor`, `branch --show-current`, simple `diff --stat`, `diff --name-only [--cached] [REV [REV]]`, and the reading forms of `config`, `remote`, `symbolic-ref`, `for-each-ref` and `ls-files` | Interactive staging, a `-c` that could change the answer, unsupported flags, `log`, `show`, patches and other commands |
+| `git` | With `bgit 2.7.0`: `init`, `rev-parse`, noninteractive `add`, `status`, `status --short` / `--porcelain` with `-b`, `-z`, `-u*`, `--no-renames` or `--ignore-submodules=all`, `merge-base` with `--all` or `--is-ancestor`, `branch --show-current`, `diff --stat`, `--numstat`, `--name-status`, `--name-only` or `--check` with ranges and literal paths, `show REV`, `show REV:PATH`, summaries and `show --no-patch --format=%s`, and the reading forms of `config`, `remote`, `symbolic-ref`, `for-each-ref` and `ls-files` | Interactive staging, a `-c` that could change the answer, unsupported flags, `log`, plain `diff`, annotated tag and merge presentations, unsafe colour or whitespace settings |
 | `pytest` | `btest pytest` with supported flags, including `-k 'login and not slow'`, `-x` and `--exitfirst`. A selection with no matches exits 5 | `--tb`, `--cov`, parametrized node IDs, settings that select tests or change verdicts (`addopts`, `testpaths`, `filterwarnings` and similar), and exits 2 or 78 from `btest` |
 | `grep` | Inside the shim, without a second program: named text files and piped input, literals and regular expressions, with `-n -i -E -F -G -q -v -c -l -L -h -H -w -x -o -s`, `-m N`, `-e PATTERN`, `-A`, `-B`, `-C` and `--`. No match is exit 1, also without grep | `-r` and `-R`, back-references, `-P`, binary data, files over 16 MiB, hard links, names that look like secrets, and mixes that GNU and BSD grep read differently |
 | `rg` | The same for one named file or piped input | Directories, several files (`rg` prints them in no fixed order), `-o` with alternatives, types, `--json`, `--replace` and other flags |
 | `python3` | Optional `-u` and `-B` before noninteractive `-m pytest` with the pytest guards or `-m unittest` with modules or `tests/test_*.py`, `-v`, `-f` or `--failfast`. Test output uses the btest reporter. Without a real `python3` on PATH, the bundled `bpython` runs everything | Scripts, inline code, other modules, discovery, custom `PYTHONPATH`, conftest hooks for pytest and ambiguous `-k` selectors. Only digits and underscores share unittest and btest matching rules. |
-| `jq` | `bjq 1.1.0` for JSON, JSONL and raw input, `-rcsneSMjRa`, `--raw-output0`, `--tab`, `--indent 1..7`, `--arg`, `--argjson`, `--rawfile`, `--slurpfile`, `--args`, `--jsonargs`, `--` and `-f FILE` | `--indent 0` (jq keeps line breaks), terminal output, color requests, streaming mode, modules, YAML or TOML filenames, editing or schema commands, unsupported options and rejected queries |
+| `jq` | `bjq 1.2.0` for JSON, JSONL and raw input, `-rcsneSMjRa`, `--raw-output0`, `--tab`, `--indent 1..7`, `--arg`, `--argjson`, `--rawfile`, `--slurpfile`, `--args`, `--jsonargs`, `--` and `-f FILE` | `--indent 0` (jq keeps line breaks), terminal output, color requests, streaming mode, modules, YAML or TOML filenames, editing or schema commands, unsupported options and rejected queries |
 
 The suite installs `bgit`, `btest`, `bcode`, `bjq` and `bpython` beside the hub. Keep real git, pytest, rg, jq, grep and python3 on PATH too. Use `--tools git,grep,rg` to link only some names.
 
-**How much Blood answers.** `cli/shims_parity.sh` runs 12,718 calls with awkward flags, patterns, files and settings through both sides. Every answer has the same bytes and the same exit status. Blood gave 79% of the `grep` answers, 66% for `rg` and 61% for `git`. This matrix looks for trouble, so expect other shares in daily work. `bloodtools stats` shows yours.
+**How much Blood answers.** `cli/shims_parity.sh` compares both streams and the exit status across over 13,000 calls. The matrix includes repeated revision and path combinations. Use `bloodtools stats` to measure the share for your own workload.
 
 **Secrets.** Before the shim reads a file for `grep` or `rg`, the fence of `bsafe` checks the name and its target. A fenced file goes to the real tool unread.
 
@@ -189,13 +191,13 @@ The suite installs `bgit`, `btest`, `bcode`, `bjq` and `bpython` beside the hub.
 
 The shim saves piped JSON in a private temporary directory and waits for the query to finish before printing results. This lets jq reread the input after a failed attempt. Use `BLOODTOOLS_SHIM_JQ=0` for a continuous feed. The shim also holds btest output until it knows whether to retry with pytest.
 
-Git routes accept repeated `-C DIR`, `--no-pager` / `-P`, `--no-optional-locks` and a `-c` that cannot change the answer: `core.quotepath`, `core.fsmonitor=false`, `core.pager`, `gc.auto`, `credential.helper` and colours turned off. Use [bgit 2.6.0](https://github.com/vilmerfrost/bgit/tree/e165916aecd2bc7e023e61f48f5f597961b68db8) beside the hub or on PATH. The shim holds both streams until bgit answers. On exit 2 or 4, `rev-parse` discards both streams and retries with Git, even after partial output. For `init` and `add`, those exits require empty stdout to retry. Git receives the original arguments and the shim records one `git-fallback:<verb>` row. Any other `-c`, `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` goes straight to Git.
+Git routes accept repeated `-C DIR`, `--no-pager` / `-P`, `--no-optional-locks` and a `-c` that cannot change the answer: `core.quotepath`, `core.fsmonitor=false`, `core.pager`, `gc.auto`, `credential.helper` and colours turned off. Use [bgit 2.7.0](https://github.com/vilmerfrost/bgit/tree/9f24ceffc1f7a986ace630adebab76e4f45da8b9) beside the hub or on PATH. The shim holds both streams until bgit answers. On exit 2 or 4, `rev-parse` discards both streams and retries with Git, even after partial output. For `init` and `add`, those exits require empty stdout to retry. Git receives the original arguments and the shim records one `git-fallback:<verb>` row. Any other `-c`, `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` goes straight to Git.
 
 - `git init` takes `-b` / `--initial-branch`, `--bare`, `-q` / `--quiet` and a directory. Git handles templates, shared repositories, separate Git directories, object formats and conversion of a checkout's Git directory to bare (bgit exit 3). Without `-b` or a global `init.defaultBranch`, Git makes the new repository, because its first branch depends on how it was built. bgit creates no sample hooks.
 - `git rev-parse` resolves revisions and reports repository paths, including in linked worktrees. Use `--path-format=absolute`, repeated `--git-path PATH`, `--show-prefix`, `--show-cdup`, `--is-inside-git-dir`, `HEAD:file`, `@{u}` or `@{upstream}`. Git handles ranges, reflogs and `--`. Exit 128 and a quiet verification failure (1) are final answers.
 - `git add` supports files, folders, `--`, `-A`, `-u` and `-f`. Git reports an explicitly ignored single file with exit 1. Fence refusals and mixed or forced add refusals stay final. For broad selections bgit lists withheld files. Git handles interactive options, alternate indexes and unsupported filters.
 
-Everything but the long `git status` works from subdirectories. The shim accepts automatic color and leaves forced color to Git. A setting counts only for the commands that read it, so `status.*` does not stop `diff --name-only`. Settings that affect output, possible renames, conflicts and submodules can force a fallback. The shim follows `[include]` and matching `gitdir:` or `gitdir/i:` includes through four levels. Missing includes, unknown conditions and deeper chains go to Git. `diff --stat` handles empty diffs and a single short modified path with at most 24 additions or deletions in one direction. Git handles other graphs and chooses the abbreviation length for `log --oneline`.
+Everything but the long `git status` works from subdirectories. The shim accepts automatic color and leaves forced color to Git. A setting counts only for the commands that read it, so `status.*` does not stop `diff --name-only`. Settings that affect output, possible renames, conflicts and submodules can force a fallback. The shim follows `[include]` and matching `gitdir:` or `gitdir/i:` includes through four levels. Missing includes, unknown conditions and deeper chains go to Git. `diff --stat` uses bgit’s 80-column graph. Git handles ambiguous renames, custom whitespace, forced colour and short terminal status with branch counts or NUL delimiters. Use `--format=%H`, `%h`, `%s`, `%an`, `%ae` or `%B` with `show --no-patch`.
 
 jq filters can use interpolation, comments, formatting, regex flags `m` and `l`, reductions and error handling. Use `-` among input files to read stdin. The shim saves piped data for retries, including `-n` with `input` or `inputs`. Under `-e`, explicit `halt_error` codes take precedence. Embedded NUL in `--raw-output0` exits 5.
 
@@ -231,16 +233,16 @@ bloodtools ship --boat --repos-dir .. --out ./dist       # build, pack, compare 
 
 ### Hub and existing commands
 
-- **`btest` (`45/45` torture + `50/50` mutate):** `--cache-shared` WAL (`5s` backoff + uncached fallback), `--changed-from <ref>` affected-test selection, `--progress-jsonl` live streaming, and `cache merge` across shards.
-- **`bmerge` (`13/13` torture):** `--overlap-strategy split` with transitive `--depends`, `--branch-meta` commit trailers, `verify-remote` CAS pre-flight, and `rollback --sync-worktree` with linked worktree check.
-- **`bcomp` (`21/21` torture):** Native domain compressors (`vitest`/`jest`, `tsc`/`vue-tsc`, `gh` CI job headers, `docker`/`psql`, `blood`), `--session <id>` delta (`-98.7%`), `pack --slices`, and NDJSON/NUL bypass.
-- **`bdiff-live` (`17/17` torture):** `export-active --json`, `--merge-remote` multi-host conflict detection, `MIGRATION_COLLISION`, and extended `MANIFEST_CONTENTION`.
-- **`bbrain` (`51/51` torture):** Automatic index on the first query, one index for linked worktrees, `status`, `< 50 ms` git-watermark refresh (`--full` to force rebuild), capped top-level `"warnings"` (+ `warnings_omitted`), `--workspace-config`, and `REMOVED` detection.
-- **`broute 1.6.0`:** `453 µs` pure-quality skill routing (0% cost penalty), multi-account failover, T3 SQLite + outcomes snapshot, per-account pooling, `claude-fable-*` exclusion, `quota --remote`, and burn-rate ETA.
-- **`bsynth` (`19/19` torture):** `STALE_ASYNC_RESPONSE` for web code, automatic `--base`, whole-file default `pr-check`, opt-in `--changed-lines-only`, and audited non-CRITICAL `# bsynth-ok: <reason>` suppressions.
-- **`bssh 1.6.0` (`39/39` torture):** `0.49 ms` PTY resume, `known_hosts` TOFU, `offload --back` (`O_NOFOLLOW`), `cp`, `mirror`, `upgrade @all`, non-TTY `stdin` EOF, `--policy <toml>` (`exit 77`), outbound phone relay / Face ID Passkey, and zero-bloat Red & Black Web/PWA UI.
-- **`bview` (`46/46` torture):** Parallel sessions, strict JSON fields, self-healing `suggested_refs` + `auth_redirected`, zero-image clean `--baseline --diff-only` + `<= 60 KB` cropped WebP diff, and slim `5.9 KB` MCP `tools/list`.
-- **`bloodtools` CLI (`v0.6.8`)** inventories all 21 CLIs in one process. Warm runs target `< 5 ms`.
+- **`btest` (`46/46` torture + `50/50` mutate):** `--cache-shared` WAL (`5s` backoff + uncached fallback), `--changed-from <ref>` affected-test selection, `--progress-jsonl` live streaming, and `cache merge` across shards.
+- **`bmerge`:** `--overlap-strategy split` with transitive `--depends`, `--branch-meta` commit trailers, `verify-remote` CAS pre-flight, and `rollback --sync-worktree` with linked worktree check.
+- **`bcomp`:** Native domain compressors (`vitest`/`jest`, `tsc`/`vue-tsc`, `gh` CI job headers, `docker`/`psql`, `blood`), `--session <id>` delta (`-98.7%`), `pack --slices`, and NDJSON/NUL bypass.
+- **`bdiff-live`:** `export-active --json`, `--merge-remote` multi-host conflict detection, `MIGRATION_COLLISION`, and extended `MANIFEST_CONTENTION`.
+- **`bbrain`:** Automatic index on the first query, one index for linked worktrees, `status`, `< 50 ms` git-watermark refresh (`--full` to force rebuild), capped top-level `"warnings"` (+ `warnings_omitted`), `--workspace-config`, and `REMOVED` detection.
+- **`broute 1.6.1`:** `453 µs` pure-quality skill routing (0% cost penalty), multi-account failover, T3 SQLite + outcomes snapshot, per-account pooling, `claude-fable-*` exclusion, `quota --remote`, and burn-rate ETA.
+- **`bsynth`:** `STALE_ASYNC_RESPONSE` for web code, automatic `--base`, whole-file default `pr-check`, opt-in `--changed-lines-only`, and audited non-CRITICAL `# bsynth-ok: <reason>` suppressions.
+- **`bssh 1.6.1`:** `0.49 ms` PTY resume, `known_hosts` TOFU, `offload --back` (`O_NOFOLLOW`), `cp`, `mirror`, `upgrade @all`, non-TTY `stdin` EOF, `--policy <toml>` (`exit 77`), outbound phone relay / Face ID Passkey, and zero-bloat Red & Black Web/PWA UI.
+- **`bview`:** Parallel sessions, strict JSON fields, self-healing `suggested_refs` + `auth_redirected`, zero-image clean `--baseline --diff-only` + `<= 60 KB` cropped WebP diff, and slim `5.9 KB` MCP `tools/list`.
+- **`bloodtools` CLI (`v0.6.9`)** inventories all 21 CLIs in one process. Warm runs target `< 5 ms`.
 
 Run `bloodtools versions --json` for one inventory of the running hub and its 20 companion tools (omit `--json` for text). Warm runs reuse hashes and versions from `$XDG_CACHE_HOME/bloodtools/versions-cache.json` (default `~/.cache/bloodtools/versions-cache.json`) validated by resolved path, file identity, size and nanosecond timestamps. Pass `--no-cache` to rehash every binary.
 
@@ -258,8 +260,8 @@ Ten tools expose stdio MCP servers (`bview`, `bbrain`, `bsynth`, `bcomp`, `bdiff
 | **`bsynth`** | [vilmerfrost/bsynth](https://github.com/vilmerfrost/bsynth) | Single-timeline tests missing crash/lock/TOCTOU races | **`1.05M–2.41M` chaos timelines/sec** (`2–4 MB` RAM) · scans **VS Code (`3.15M` LOC) in `566 ms` (`33.2 MB` RAM)**, **CPython (`408k` LOC) in `202 ms` (`16.8 MB`)**, & **Linux (`72k` files) in `487 ms` (`12 MB`)** across **8 ecosystems** · whole-file default `pr-check` + opt-in `--changed-lines-only` + audited non-CRITICAL `# bsynth-ok: <reason>` · **`0.04 ms` (`40 µs`)** MCP `check_file` · `--sarif` 2.1.0 · E2E `nightwatch` · **`19/19` torture PASS** |
 | **`bdiff-live`** | [vilmerfrost/bdiff-live](https://github.com/vilmerfrost/bdiff-live) | Late merge-train surprises across parallel worktrees | **`0.12 ms`** (`119 µs`) cached `claim-check` (`~20 ms` live `--repo`) · `export-active --json` + `--merge-remote` multi-host sync · `MIGRATION_COLLISION` & extended `MANIFEST_CONTENTION` · scans **`155` active worktrees (`272k` files, `7.6M` auto-merges) in `4.56 s`** (`0` hangs) · survived **`24,567` concurrent live reads** (`57–96 µs`) · `29 µs` MCP · **`17/17` torture PASS** · `0` secret leaks |
 | **`bmerge`** | [vilmerfrost/bmerge](https://github.com/vilmerfrost/bmerge) | Serial one-by-one merge queues | Folds **8 clean branches in `47 ms` -> `1` gate run** · `--overlap-strategy split` (transitive `--depends`) · `--branch-meta` trailers · `verify-remote` CAS · **`2.41x`** parallel bisect (`--jobs 4`) · atomic **`315 ms`** CAS `apply` & **`40 ms`** `rollback --sync-worktree` (+ linked worktree check) · **`13/13` torture PASS** |
-| **`broute`** | [vilmerfrost/broute](https://github.com/vilmerfrost/broute) | Guesswork model routing, 429 walls & spinning agents | **`broute 1.6.0`:** **`453 µs`** pure-quality skill routing (**0% cost penalty**) · multi-account failover + per-account pooling · T3 SQLite + outcomes snapshot · `claude-fable-*` exclusion · `quota --remote` + burn-rate ETA · **`644 MB/s`** fleet miner (`13.1 MB` RAM) · incremental `pread` spin watcher & MCP |
-| **`bssh`** | [vilmerfrost/bssh](https://github.com/vilmerfrost/bssh) | Cold `ssh`, slow `rsync`, fragile tunnels & heavy brokers | **`bssh 1.6.0`:** **`39 µs`** Ed25519 + ChaCha20-Poly1305 tunnel (`3.91 MB` idle RAM) · **`0.49 ms`** PTY resume · `known_hosts` TOFU · `offload --back` (`O_NOFOLLOW`), `cp`, `mirror`, `upgrade @all` · non-TTY `stdin` EOF · `--policy <toml>` (`exit 77`) · outbound phone relay / Face ID Passkey · zero-bloat Red & Black Web/PWA UI · **`99.92%`** remote log compression · hard `--timeout` (`exit 124`) · **`39/39` torture PASS** |
+| **`broute`** | [vilmerfrost/broute](https://github.com/vilmerfrost/broute) | Guesswork model routing, 429 walls & spinning agents | **`broute 1.6.1`:** **`453 µs`** pure-quality skill routing (**0% cost penalty**) · multi-account failover + per-account pooling · T3 SQLite + outcomes snapshot · `claude-fable-*` exclusion · `quota --remote` + burn-rate ETA · **`644 MB/s`** fleet miner (`13.1 MB` RAM) · incremental `pread` spin watcher & MCP |
+| **`bssh`** | [vilmerfrost/bssh](https://github.com/vilmerfrost/bssh) | Cold `ssh`, slow `rsync`, fragile tunnels & heavy brokers | **`bssh 1.6.1`:** **`39 µs`** Ed25519 + ChaCha20-Poly1305 tunnel (`3.91 MB` idle RAM) · **`0.49 ms`** PTY resume · `known_hosts` TOFU · `offload --back` (`O_NOFOLLOW`), `cp`, `mirror`, `upgrade @all` · non-TTY `stdin` EOF · `--policy <toml>` (`exit 77`) · outbound phone relay / Face ID Passkey · zero-bloat Red & Black Web/PWA UI · **`99.92%`** remote log compression · hard `--timeout` (`exit 124`) · **`39/39` torture PASS** |
 | **`bview`** | [vilmerfrost/bview](https://github.com/vilmerfrost/bview) | Heavy Playwright/Node runtimes, 40k-token DOM dumps & focus-stealing browser windows | **`4.5 MB`** binary · **`2.91 MB`** idle daemon RSS · invisible 10-agent Chrome pool · self-healing `suggested_refs` + `auth_redirected` · zero-image clean `--baseline --diff-only` + **`<= 60 KB`** cropped WebP diff · slim **`5.9 KB`** MCP `tools/list` · **`-98.8%`–`-99.5%`** compact map/check receipts · **`34,492 req/s`** safe 50-VU load tester · blind 1Password login + `2 ms` `auth-clone` · **`46/46` torture PASS** |
 | **`bpython`** | [vilmerfrost/bpython](https://github.com/vilmerfrost/bpython), a fork of [jgarzik/bpython](https://github.com/jgarzik/bpython) by Jeff Garzik (MIT) | A Python installation on machines that have none, and cold test workers | Free-threaded pure-Blood Python 3.12 · **`22,670`** passing CPython `Lib/test/` cases (`311/313` suites 100% OK) · persistent `--btest-worker` · one 11 MB binary with its library in `share/`, linked to nothing from Homebrew · no `ctypes` and no CPython C extensions |
 
@@ -326,7 +328,7 @@ curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source
 
 ```sh
 # Use the trusted digest for this platform and archive
-sh install.sh --version v0.6.8 --sha256 "$ARCHIVE_SHA256"
+sh install.sh --version v0.6.9 --sha256 "$ARCHIVE_SHA256"
 ```
 
 `--prefix` names the binary directory. The library of `bpython` goes to `share/bloodtools/bpython/stdlib` beside that directory, so `/usr/local/bin` gets `/usr/local/share/bloodtools`. The installer reports success only after `bpython` runs `import json`, and it never replaces a folder there that is not a Python standard library. `--with-bpython` still works and changes nothing.
@@ -367,7 +369,7 @@ Replace each placeholder with the trusted 64-digit SHA-256 for that release asse
 
 ```json
 {
-  "version": "v0.6.8",
+  "version": "v0.6.9",
   "darwin_arm64_tar_sha256": "<archive digest>",
   "darwin_arm64_bin_sha256": "<bundle digest>",
   "linux_x86_64_tar_sha256": "<archive digest>",
@@ -380,7 +382,7 @@ By default, sync checks only the local hub, its 20 companions and the library of
 
 Add remotes with `--host NAME` or `--hosts build-a,build-b`. Use `--all` for the pin's host list, falling back to `bssh hosts --json` when the list is empty or absent. Use `--remote-only` to skip local installation and `--bssh-bin PATH` to select the client. Check the host list before applying a pin.
 
-Sync validates the selected digests before installation. It runs the native updater locally and on remotes with a hub at least as new as 0.6.8. Older or missing hubs use the separately pinned `v0.6.8` installer. To pin a release before `v0.6.8`, sync from a hub of that release, because this hub checks for 21 tools and the library. For offline bootstrap, put that exact `install.sh` at the mirror root. Remote installs check the version and run `bloodtools doctor`. A changed bssh triggers a PID-preserving daemon upgrade with the target's binary. A stopped daemon produces a warning.
+Sync validates the selected digests before installation. It runs the native updater locally and on remotes with a hub at least as new as 0.6.8. Older or missing hubs use the separately pinned `v0.6.9` installer. To pin a release before `v0.6.8`, sync from a hub of that release, because this hub checks for 21 tools and the library. For offline bootstrap, put that exact `install.sh` at the mirror root. Remote installs check the version and run `bloodtools doctor`. A changed bssh triggers a PID-preserving daemon upgrade with the target's binary. A stopped daemon produces a warning.
 
 `--check` only compares installations, even with `--force`. JSON includes `pin_version`, `check_only`, `all_ok` and each host's platform, status, version, elapsed milliseconds and error. Exit 0 means every host is `up_to_date` or `updated`. Exit 1 means drift in check mode or a host error. Exit 2 means invalid arguments or pin data.
 
@@ -392,7 +394,7 @@ Build the hub in `cli/` and each companion from its package root, including `bgi
 
 The archive holds the executables at its root and `share/bloodtools/` with `bpython/stdlib` (without the test suite of CPython) and `THIRD_PARTY_LICENSES.md`. The bundle holds the same files.
 
-The release revisions of the other tools are [`btest b2b3a5d0`](https://github.com/vilmerfrost/btest/tree/b2b3a5d02228cea5e70cfa71d6a7b16de27ce3d1) (`1.6.0`), [`bbrain 9914665b`](https://github.com/vilmerfrost/bbrain/tree/9914665b120d9a3bbe93551d709ffe993099da88) (`1.7.0`), [`bmerge 1148d831`](https://github.com/vilmerfrost/bmerge/tree/1148d83119b56449315b042d3dd4984eee14323f), [`bcomp 6e7a7a73`](https://github.com/vilmerfrost/bcomp/tree/6e7a7a73f45707e198dce13b21e68568b85f2fb4), [`bdiff-live 776885a6`](https://github.com/vilmerfrost/bdiff-live/tree/776885a683d04c1006c8d527251e5b14b4b5a649), [`broute 07bba42a`](https://github.com/vilmerfrost/broute/tree/07bba42a672b291dba6e0f33c15b17503b558f6d), [`bsynth 42277685`](https://github.com/vilmerfrost/bsynth/tree/42277685a310de84d028c58d48411ee301b4cbd1), [`bssh 2cdc51d3`](https://github.com/vilmerfrost/bssh/tree/2cdc51d3c8a4797bfd30bdab61aa7277e27d27c5), [`bview 85d41d2b`](https://github.com/vilmerfrost/bview/tree/85d41d2b3bc21a87e35d18ebbe591fcca0dbd4e9) (all `1.6.0`) and [`bpython f3274d2e`](https://github.com/vilmerfrost/bpython/tree/f3274d2e7dfb019258f4d949d0f865c21ed213d7) (`0.1.0`).
+Pinned sources for the other tools include [btest 1.7.0](https://github.com/vilmerfrost/btest/tree/60c47dd8e561518be59e5d6eea6cb3a8153ec913), [bbrain 1.8.0](https://github.com/vilmerfrost/bbrain/tree/da91e6c04901b83f4e473804114d46ac3897fc2f), [bmerge 1.6.1](https://github.com/vilmerfrost/bmerge/tree/5d03c1ae21014ab54bec887555c2798164135029), [bcomp 1.7.0](https://github.com/vilmerfrost/bcomp/tree/da1d686189516d431efea16b72d8e5064d148a20), [bdiff-live 1.7.0](https://github.com/vilmerfrost/bdiff-live/tree/665ddae59e81c4ce7288aaefeb9a2ee6193481f7), [broute 1.6.1](https://github.com/vilmerfrost/broute/tree/8943e407203f4abdcdeb54bede74747d545b0abd), [bsynth 1.7.0](https://github.com/vilmerfrost/bsynth/tree/5bcc5f41a61674ac340fb86de0af8e00e1c52661), [bssh 1.6.1](https://github.com/vilmerfrost/bssh/tree/35de9e6c1ccd48bc1112b526908ef8b75dfa504a), [bview 1.7.0](https://github.com/vilmerfrost/bview/tree/f7ce02c018f14a8dd5e45c8151ca040eaddf7e88), [bpython 0.1.1](https://github.com/vilmerfrost/bpython/tree/07a32cb860c4d3a418961cd03ae2a8bf45138b0f). See the [Jeff Garzik MIT notice](THIRD_PARTY_LICENSES.md) for bpython.
 
 ### Unified `bloodtools` CLI (`cli/`)
 

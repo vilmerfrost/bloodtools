@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the hub first. Needs git, rg, jq, grep, python3 with pytest, and the suite on PATH: bgit 2.6.0, bcode, btest 1.6.0,
-# bjq 1.1.0 and bpython 0.1.0 with its library.
+# Build the hub first. Needs git, rg, jq, grep, python3 with pytest, and the suite on PATH: bgit 2.7.0, bcode, btest 1.7.0,
+# bjq 1.2.0 and bpython 0.1.1 with its library.
 # Compares every shim call with the real tool, in a temporary directory. Nothing outside it changes.
 set -eu
 cd "$(dirname "$0")"
@@ -28,7 +28,7 @@ printf '#!/bin/sh\necho pytest >> "%s"\necho "pytest got $*"\ncase "$*" in *boom
 chmod +x "$tmp/real/pytest"
 hub="$tmp/bin/bloodtools"
 shims="$tmp/shims"
-unset PYTHONPATH PYTHONHOME PYTHONSTARTUP VIRTUAL_ENV CONDA_PREFIX BLOODTOOLS_SHIM_BPYTHON BLOODTOOLS_SHIM_PYTHON BLOODTOOLS_SHIM_GREP BLOODTOOLS_SHIM_GREP_DIRS GREP_OPTIONS BJQ_OFF BLOODTOOLS_SHIM_JQ BLOODTOOLS_NO_TELEMETRY PYTEST_ADDOPTS BLOODTOOLS_SHIMS_OFF BGIT_OFF BLOODTOOLS_SHIM_GIT BTEST_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_SHIM_GIT_COMMIT BLOODTOOLS_SHIM_RG_DIRS RIPGREP_CONFIG_PATH \
+unset BLOODTOOLS_SHIM_RECEIPT PYTHONPATH PYTHONHOME PYTHONSTARTUP VIRTUAL_ENV CONDA_PREFIX BLOODTOOLS_SHIM_BPYTHON BLOODTOOLS_SHIM_PYTHON BLOODTOOLS_SHIM_GREP BLOODTOOLS_SHIM_GREP_DIRS GREP_OPTIONS BJQ_OFF BLOODTOOLS_SHIM_JQ BLOODTOOLS_NO_TELEMETRY PYTEST_ADDOPTS BLOODTOOLS_SHIMS_OFF BGIT_OFF BLOODTOOLS_SHIM_GIT BTEST_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_SHIM_GIT_COMMIT BLOODTOOLS_SHIM_RG_DIRS RIPGREP_CONFIG_PATH \
   BLOODTOOLS_TELEMETRY_MODEL BLOODTOOLS_TELEMETRY_ACCOUNT BLOODTOOLS_TELEMETRY_PROVIDER || true
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 export HOME="$tmp/home" BLOODTOOLS_TELEMETRY=0 LC_ALL=C TMPDIR="$tmp"
@@ -61,6 +61,7 @@ same() {
 [ "$(readlink "$shims/git")" = "$hub" ] || die "git is not a link to the hub"; ok
 "$hub" shims enable --dir "$shims" --json | grep -q '"kept":\["git","pytest","rg","jq","grep","python3"\]'; ok
 PATH="$shims:$plain" "$hub" shims status --dir "$shims" --json > "$tmp/state"
+jq -e '.active_links==6 and .installed_links==6' "$tmp/state" >/dev/null || die "active link summary"
 PATH="$shims:$plain" "$hub" shims enable --dir "$shims" | grep -q 'already first on PATH'; ok
 BGIT_OFF=1 "$hub" shims status --dir "$shims" --json | jq -e '.shims[0].off_by=="BGIT_OFF"' >/dev/null; ok
 grep -q '"on_path":true,"ahead_of_usr_bin":true' "$tmp/state"; ok
@@ -185,7 +186,7 @@ git init -q "$repo"; cd "$repo"
 git symbolic-ref HEAD refs/heads/main
 git config user.name T; git config user.email t@example.com
 same git git status
-same git git branch --show-current
+same bgit git branch --show-current
 (cd "$tmp/home" && same git git branch --show-current)
 same bgit git status --porcelain
 echo a > a; echo b > b; mkdir d; echo c > d/c; git add .; git commit -qm one
@@ -195,7 +196,21 @@ printf '#!/bin/sh\necho bgit >> "%s"\necho LEAKED_STDOUT\necho LEAKED_STDERR >&2
 chmod +x "$tmp/bin/bgit"
 same git git rev-parse HEAD
 [ "$b" = 0 ] && [ "$(cat "$log")" = "$(printf 'bgit\ngit')" ] || die "rev-parse did not retry after partial output"
+# Receipts contain only constant labels, even if a probe wrote both streams.
+for verb in 'diff --stat' 'show HEAD' 'config --get user.name'; do
+  # shellcheck disable=SC2086
+  same git git $verb
+done
+BLOODTOOLS_SHIM_RECEIPT=1 PATH="$shims:$plain" git rev-parse HEAD > "$tmp/answer" 2> "$tmp/receipt"
+git rev-parse HEAD > "$tmp/expected"
+cmp "$tmp/answer" "$tmp/expected"
+jq -es 'length==1 and .[0]=={shim:"git",predicted:"bgit",actual:"stock",reason:"retry"}' "$tmp/receipt" >/dev/null || die "probe receipt"
 mv "$tmp/bgit.kept" "$tmp/bin/bgit"
+BLOODTOOLS_SHIM_RECEIPT=1 PATH="$shims:$plain" git branch --show-current > "$tmp/answer" 2> "$tmp/receipt"
+jq -es 'length==1 and .[0]=={shim:"git",predicted:"bgit",actual:"bgit",reason:"exact"}' "$tmp/receipt" >/dev/null || die "native receipt"
+BLOODTOOLS_SHIM_RECEIPT=1 PATH="$shims:$plain" git log --grep=PRIVATE > "$tmp/answer" 2> "$tmp/receipt"
+jq -es 'length==1 and .[0]=={shim:"git",predicted:"stock",actual:"stock",reason:"flags"}' "$tmp/receipt" >/dev/null || die "stock receipt"
+ok
 same bgit git status
 git remote add origin "$tmp/up.git"; git push -q -u origin main
 same bgit git status
@@ -212,7 +227,7 @@ same bgit git rev-parse '@{upstream}'
 same git git rev-parse HEAD~1..HEAD
 [ "$(cat "$log")" = git ] || die "range probed bgit"
 same bgit git -C "$repo" branch --show-current
-git tag main; same git git branch --show-current; git tag -d main > /dev/null
+git tag main; same bgit git branch --show-current; git tag -d main > /dev/null
 same bgit git merge-base HEAD HEAD~1
 same bgit git --no-optional-locks -C "$repo" merge-base main origin/main
 same bgit git merge-base --is-ancestor HEAD~1 HEAD
@@ -227,6 +242,27 @@ git checkout -q --detach
 same bgit git branch --show-current
 git checkout -q main
 echo 4 >> a; same bgit git status
+# Run real terminals through the same links. The stock command owns the
+# branch and NUL variants, which may have different colour semantics.
+if command -v script >/dev/null; then
+  terminal_status() {
+    case $(uname -s) in
+      Darwin) TERM=xterm script -q /dev/null git status "$@" </dev/null ;;
+      Linux) TERM=xterm script -qec "git status $*" /dev/null </dev/null ;;
+    esac
+  }
+  for flags in '--short' '-s -b' '-s -z'; do
+    # shellcheck disable=SC2086
+    terminal_status $flags > "$tmp/stock-tty"
+    : > "$log"
+    # shellcheck disable=SC2086
+    (PATH="$shims:$plain" terminal_status $flags) > "$tmp/shim-tty"
+    cmp "$tmp/stock-tty" "$tmp/shim-tty" || die "terminal $flags"
+    want=git; [ "$flags" != --short ] || want=bgit
+    [ "$(route)" = "$want" ] || die "terminal route $flags"
+    ok
+  done
+fi
 printf '[includeIf "gitdir/i:/other/path/"]\npath = missing\n' > "$HOME/.gitconfig"
 same bgit git status
 same bgit git diff --name-only
@@ -239,7 +275,7 @@ same bgit git -C d diff --name-only
 same bgit git -C d diff --stat
 same bgit git -C d branch --show-current
 same bgit git -C d merge-base main origin/main
-same git git -C d status -s
+same bgit git -C d status -s
 same git git -C d status
 same bgit git --no-optional-locks status
 same bgit git --no-optional-locks status -sb
@@ -247,6 +283,16 @@ same bgit git --no-optional-locks -C "$repo" rev-parse HEAD
 same bgit git -C "$repo" --no-optional-locks diff --stat
 same bgit git diff --stat HEAD~1..HEAD
 same bgit git diff --stat HEAD~1 HEAD
+same bgit git diff --numstat HEAD~1...HEAD -- a
+same bgit git diff --name-status HEAD~1..HEAD
+same bgit git diff --check
+same bgit git show HEAD:a
+same bgit git show HEAD
+same bgit git show --stat HEAD
+same bgit git show --no-patch --format=%s HEAD
+git tag -a annotated -m annotated
+same git git show annotated
+git tag -d annotated >/dev/null
 same bgit git diff --stat --cached
 same git git diff --stat --cached HEAD~1..HEAD
 same git git log --oneline -1
@@ -268,9 +314,12 @@ for f in "status" "status --porcelain" "status --porcelain=v1 -b" "status -s" "s
   same bgit git $f
 done
 rm b; same bgit git status
+same bgit git diff --stat
+same bgit git diff --name-status
+same bgit git diff --name-only HEAD~1...HEAD
 same bgit git diff --name-only
 for f in "status --ignored" "status --porcelain=v2" "status --renames" "status -- a" "log -n 2" "log --oneline -n 2" "log --format=%H" \
-  "log --stat" "log --graph --oneline" "log -p -1" "diff" "diff --cached" "diff --stat" "diff --name-status" "diff --name-only -z" "diff --name-only HEAD~1...HEAD" \
+  "log --stat" "log --graph --oneline" "log -p -1" "diff" "diff --cached" "diff --name-only -z" \
   "diff --name-only no-such-rev" "rev-parse HEAD~1..HEAD" "rev-parse --unknown-option" "rev-parse --" "worktree list" "stash list" "config demo.written yes" "-c user.name=X config user.name" "remote show" "symbolic-ref demo refs/heads/main" "no-such-command" "--version" "push --help-me"; do
   # shellcheck disable=SC2086
   same git git $f

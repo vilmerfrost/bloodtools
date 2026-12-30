@@ -1,0 +1,110 @@
+namespace bloodtools
+
+// Probe before doctor removes its isolated directory, including bundled interpreters.
+@derive(std.Json)
+pub struct RuntimeFacts {
+    bpython_version: str, python_version: str, stdlib_ok: bool,
+    supports_ctypes: bool, supports_c_extensions: bool, worker_protocol_version: u64,
+    free_threaded: bool,
+}
+
+priv fn probe_runtime(checks: Vec<DoctorToolCheck>, root: str) -> Option<RuntimeFacts>
+    needs { std.sys.Process }
+{
+    for t in checks {
+        if t.name != "bpython" || t.path.is_empty() { continue }
+        let cmd = doctor_command(t.path, ["--capabilities", "--json"], root, 2_000_000_000)
+        let results = std.sys.run_capture_batch([cmd], 1) ?? return .None
+        let (passed, output) = doctor_result(results[0])
+        if passed { return .Some(std.json.decode<RuntimeFacts>(output) ?? return .None) }
+    }
+    .None
+}
+
+@derive(std.Json)
+priv struct HarnessTool {
+    name: str, version: str, expected: str, ok: bool, detail: str,
+    @std.Json(omit_empty) attribution: str = "",
+}
+
+@derive(std.Json)
+priv struct HarnessReport {
+    hub_version: str, ok: bool, tools: Vec<HarnessTool>, healthy_tools: u64,
+    pin_status: str, pin_warning: str, shims: ShimsState,
+    bpython_capabilities: Option<RuntimeFacts>, stdlib_ok: bool,
+    cli_contract: bool, mcp_contract: bool,
+}
+
+@derive(std.Json)
+priv struct ServerContract { command: str, args: Vec<str> }
+@derive(std.Json)
+priv struct ServerList { mcpServers: Map<str, ServerContract> }
+
+// Validate actual serialized launch arguments without opening any server or network connection.
+priv fn mcp_contract_ok() -> bool needs { std.sys.Env } {
+    let json = render_mcp_config("all") ?? return false
+    let servers = std.json.decode<ServerList>(json) ?? return false
+    let count = 0u64
+    for t in suite_tools() {
+        if !t.has_mcp { continue }
+        let entry = servers.mcpServers.get(t.name) ?? return false
+        if entry.command != t.name || entry.args.is_empty() || entry.args[0] != "mcp" { return false }
+        count += 1
+    }
+    count > 0 && count == servers.mcpServers.len()
+}
+
+priv fn cli_contract_ok() -> bool {
+    let seen = Set.new<str>()
+    for name in fleet_names() {
+        if !seen.insert(name.clone()) || expected_version(name).is_empty() { return false }
+    }
+    for cmd in ["guide", "facts", "doctor", "versions"] {
+        if !command_help(cmd).contains("bloodtools $cmd") { return false }
+    }
+    seen.len() == 21
+}
+
+priv fn report_harness(rep: DoctorReport, self_path: str, pin: str, json: bool) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Stdio }
+{
+    let present = !pin.is_empty() || !is_missing("./config/bloodtools-pin.json")
+    let status = if !present { "absent" } else if rep.pin_warning.is_empty() { "aligned" } else { "mismatch" }
+    let dir = if (try shims_options(["shims", "status"])) is .Ok(opts) { opts.dir.clone() } else { "" }
+    let state = shims_state(dir, self_path)
+    let cli = cli_contract_ok()
+    let mcp = mcp_contract_ok()
+    let report = HarnessReport {
+        hub_version: VERSION, ok: cli && mcp && status != "mismatch", healthy_tools: 1,
+        tools: [HarnessTool { name: "bloodtools", version: VERSION, expected: VERSION, ok: true, detail: "running" }],
+        pin_status: status, pin_warning: rep.pin_warning.clone(), shims: state,
+        bpython_capabilities: rep.runtime.clone(), stdlib_ok: false, cli_contract: cli, mcp_contract: mcp,
+    }
+    for t in rep.tools {
+        let version = ""
+        let prefix = banner_prefix(t.name)
+        if t.detail.starts_with(prefix) { version = version_token(std.bytes.of_str(t.detail), prefix.len()) }
+        if t.name == "bpython" && rep.runtime is .Some(caps) {
+            version = caps.bpython_version.clone()
+            report.stdlib_ok = caps.stdlib_ok && t.ok
+        }
+        let expected = expected_version(t.name)
+        let ok = t.ok && version == expected && (t.name != "bpython" || report.stdlib_ok)
+        if ok { report.healthy_tools += 1 } else { report.ok = false }
+        report.tools.push(HarnessTool { name: t.name.clone(), version, expected, ok, detail: t.detail.clone(),
+            attribution: if t.name == "bpython" { BPYTHON_CREDIT } else { "" } })
+    }
+    if json { write_stdout("${std.json.encode(report)}\n") }
+    else {
+        write_stdout("bloodtools $VERSION  ${report.healthy_tools}/21 healthy  pin ${report.pin_status}\n")
+        if !rep.pin_warning.is_empty() { write_stdout("${rep.pin_warning}\n") }
+        for t in report.tools {
+            let result = if t.ok { "ok" } else { "expected ${t.expected}, ${t.detail}" }
+            write_stdout("${pad_right(t.name, 12)} ${pad_right(t.version, 9)} $result\n")
+        }
+        write_stdout("CLI contract $cli  MCP contract $mcp  stdlib ${report.stdlib_ok}\nbpython ($BPYTHON_CREDIT)\n")
+        if report.bpython_capabilities is .Some(caps) { write_stdout("${std.json.encode(caps)}\n") }
+        write_stdout(shims_state_text(report.shims))
+    }
+    if report.ok { 0 } else { 1 }
+}

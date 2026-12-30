@@ -1,6 +1,6 @@
 namespace bloodtools
 
-pub const VERSION: str = "0.6.8"
+pub const VERSION: str = "0.6.9"
 /// Entries may lie in folders and carry a mode. Hubs up to 0.6.7 wrote and read only `BUNDLE_MAGIC_V1`:
 /// a flat list of executables.
 pub const BUNDLE_MAGIC: str = "BLDTLS02"
@@ -189,4 +189,35 @@ pub fn sha12_prefix(hex: str) -> str {
         return hex.clone()
     }
     hex[0u64..12u64].clone()
+}
+
+// Expected release versions, separate from the observed binary banners.
+priv fn expected_version(name: str) -> str {
+    match name {
+        "bloodtools" => VERSION,
+        "bgit" => "2.7.0",
+        "bcode" => "2.7.0",
+        "bbrain" => "1.8.0",
+        "btest" => "1.7.0",
+        "bguard" => "3.4.0",
+        "bdiff-live" => "1.7.0",
+        "bsynth" => "1.7.0",
+        "bedit" => "1.2.0",
+        "blint" => "2.7.0",
+        "bcomp" => "1.7.0",
+        "bcloud" => "2.7.0",
+        "bsap" => "2.7.0",
+        "bjq" => "1.2.0",
+        "bview" => "1.7.0",
+        "broute" => "1.6.1",
+        "bssh" => "1.6.1",
+        "bmerge" => "1.6.1",
+        "bproxy" => "1.1.1",
+        "bsandbox" => "1.1.1",
+        "bpython" => "0.1.1",
+        "bsafe" => "0.3.0",
+        "btelemetry" => "0.3.0",
+        "bcow" => "0.2.0",
+        _ => "",
+    }
 }

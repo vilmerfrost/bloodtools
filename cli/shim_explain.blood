@@ -160,7 +160,7 @@ priv fn run_explain_cmd(args: Vec<str>, self_path: str) -> u8
         return 0
     }
     if problem.is_empty() {
-        if at >= args.len() { problem = "missing -- COMMAND" }
+        if at >= args.len() { problem = "missing -- COMMAND\nTry: bloodtools shim explain -- git status" }
         else if !is_shim_name(parse_argv0_basename(args[at])) { problem = "no shim for '${args[at]}'. Use git, pytest, rg, jq, grep or python3" }
     }
     if !problem.is_empty() {

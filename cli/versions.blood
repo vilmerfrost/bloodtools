@@ -71,7 +71,12 @@ priv fn embedded_version(data: [u8], name: str) -> str {
         let stage = std.text.from_utf8_lossy(data[begin..end])
         return "Stage ${stage}"
     }
-    // The interpreter also embeds dependency versions. Only trust its own build banner.
+    // The capabilities report distinguishes the bpython release from its Python ABI.
+    if name == "bpython" && std.bytes.find(data, 0, data.len(), "bpython_version") < data.len() {
+        let release = expected_version(name)
+        if std.bytes.find(data, 0, data.len(), std.bytes.of_str("\0${release}\0")) < data.len() { return release }
+    }
+    // Legacy runtimes only embed their Python banner.
     if name == "bpython" {
         for label in ["Python ", " (main,"] {
             let marker = std.bytes.of_str(label)
@@ -126,7 +131,7 @@ priv fn load_versions(path: str) -> Vec<CachedTool> needs { std.sys.Fs } {
 }
 
 priv fn version_key(name: str, path: str, st: std.sys.Stat) -> str {
-    "v6:${name}:${st.dev}:${st.inode}:${st.len}:${st.modified.ns}:${st.changed.ns}:${path}"
+    "v8:${name}:${st.dev}:${st.inode}:${st.len}:${st.modified.ns}:${st.changed.ns}:${path}"
 }
 
 // bjq prints its banner as jq does: "bjq-1.0.0".
@@ -134,7 +139,7 @@ priv fn banner_prefix(name: str) -> str { if name == "bjq" { "bjq-" } else { "${
 
 // Add each release of these tools here, newest first.
 priv fn known_versions(name: str) -> Vec<str> {
-    match name {
+    let previous: Vec<str> = match name {
         "btest" => ["1.6.0", "1.5.8", "1.5.7", "1.5.6", "1.5.5", "1.5.4", "1.5.2", "1.5.0"],
         "broute" => ["1.6.0", "1.5.3", "1.5.2", "1.5.1", "1.5.0"],
         "bbrain" => ["1.7.0", "1.6.5", "1.6.4", "1.6.3", "1.6.2", "1.6.1", "1.6.0", "1.5.0"],
@@ -144,6 +149,9 @@ priv fn known_versions(name: str) -> Vec<str> {
         "bjq" => ["1.1.0", "1.0.1", "1.0.0"],
         _ => [],
     }
+    let versions: Vec<str> = [expected_version(name)]
+    versions.append_move(move previous)
+    move versions
 }
 
 // Recognize usage-only blint and legacy bguard builds. Prefer the binary

@@ -1,10 +1,11 @@
 #!/bin/sh
-# Run after building ./bloodtools in cli/, and before every tag. The release trees are file:// folders, so nothing goes online.
+# Run after building ./bloodtools (or set BLOODTOOLS_BIN) in cli/, and before every tag. The release trees are file:// folders, so nothing goes online.
 # Part one syncs stand-ins of the tools to this computer and to mock hosts. Part two packs the real suite with
 # scripts/package.sh, compares both archives, installs them in three ways and starts all 21 commands.
 # Part two needs the other 20 commands in one folder on PATH, and bpython with its library.
 set -eu
 cd "$(dirname "$0")"
+hub=${BLOODTOOLS_BIN:-./bloodtools}
 all=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$all"' EXIT
 export COPYFILE_DISABLE=1
@@ -47,7 +48,7 @@ mocks() {
   tmp="$all/mocks"
   mkdir "$tmp"
   export SYNC_TEST_ROOT="$tmp"
-  ./bloodtools sync --help > "$tmp/help"
+  "$hub" sync --help > "$tmp/help"
   check grep -q "bloodtools sync --pin FILE" "$tmp/help"
   release="$tmp/download/v1.2.3"
   asset=bloodtools-v1.2.3-$platform.tar.gz
@@ -63,8 +64,8 @@ mocks() {
     cp "$tmp/original/$name" "$installed/$name"
     if [ "$name" != bloodtools ]; then ln -s bloodtools "$tmp/current/$name"; fi
   done
-  cp ./bloodtools "$tmp/current/bloodtools"
-  cp ./bloodtools "$installed/bloodtools"
+  cp "$hub" "$tmp/current/bloodtools"
+  cp "$hub" "$installed/bloodtools"
   mock_share "$tmp/src/share/bloodtools"
   # Like the real one, this bpython starts anywhere, but imports only with its library in ../share.
   cat > "$tmp/src/bpython" <<'RUNTIME'
@@ -113,7 +114,7 @@ HUB
   check grep -q '"status":"up_to_date"' "$tmp/result"
   check grep -q '"check_only":true' "$tmp/result"
   local_sync() {
-    ./bloodtools sync --dir "$installed" --pin "$pin" --base-url "file://$tmp" --json "$@"
+    "$hub" sync --dir "$installed" --pin "$pin" --base-url "file://$tmp" --json "$@"
   }
   make_pin "$sha"
   expect 1 local_sync --check
@@ -121,7 +122,7 @@ HUB
   make_pin "$(printf '%064d' 0)"
   expect 1 local_sync
   check grep -q '"status":"error"' "$tmp/result"
-  check cmp ./bloodtools "$installed/bloodtools"
+  check cmp "$hub" "$installed/bloodtools"
   for name in $names; do
     if [ "$name" != bloodtools ]; then check cmp "$tmp/original/$name" "$installed/$name"; fi
   done
@@ -167,12 +168,12 @@ MOCK
   chmod +x "$tmp/bssh"
   mkdir -p "$tmp/modern/.local/bin" "$tmp/old/.local/bin" "$tmp/fresh"
   rm -f "$tmp/events"
-  cp ./bloodtools "$tmp/modern/.local/bin/bloodtools"
+  cp "$hub" "$tmp/modern/.local/bin/bloodtools"
   # This one cannot install a release with a library, so the pinned installer has to.
   printf '#!/bin/sh\necho bloodtools 0.6.7\n' > "$tmp/old/.local/bin/bloodtools"
   chmod +x "$tmp/old/.local/bin/bloodtools"
   remote_sync() {
-    ./bloodtools sync --remote-only --pin "$pin" --base-url "file://$tmp" --bssh-bin "$tmp/bssh" --json "$@"
+    "$hub" sync --remote-only --pin "$pin" --base-url "file://$tmp" --bssh-bin "$tmp/bssh" --json "$@"
   }
   expect 1 remote_sync --all --check
   check test ! -e "$tmp/events"
@@ -200,14 +201,14 @@ MOCK
 
   # A bundle carries a standalone daemon. The upgrade must get that member,
   # never the host's multicall executable or the controller's local binary.
-  ./bloodtools pack --bin-dir "$tmp/src" --share-dir "$tmp/src/share/bloodtools" --self "$tmp/src/bloodtools" --out "$release/$bundle" > /dev/null
-  expect 0 ./bloodtools pack compare "$release/$bundle" "$release/$asset" --json
+  "$hub" pack --bin-dir "$tmp/src" --share-dir "$tmp/src/share/bloodtools" --self "$tmp/src/bloodtools" --out "$release/$bundle" > /dev/null
+  expect 0 "$hub" pack compare "$release/$bundle" "$release/$asset" --json
   check grep -q '"ok":true.*"executables":21,"payload_files":5,"drift":\[\]' "$tmp/result"
   # drift WORDS: the archive of the changed copy differs from the bundle, and the report says how.
   drift() {
     # shellcheck disable=SC2086
     tar -czf "$tmp/changed.tar.gz" -C "$tmp/changed" $names share
-    expect 1 ./bloodtools pack compare "$release/$bundle" "$tmp/changed.tar.gz"
+    expect 1 "$hub" pack compare "$release/$bundle" "$tmp/changed.tar.gz"
     check grep -q "DRIFT.*$1" "$tmp/result"
     rm -rf "$tmp/changed"; cp -Rp "$tmp/src" "$tmp/changed"
   }
@@ -244,20 +245,22 @@ suite() {
   for name in $names; do
     if [ "$name" != bloodtools ]; then cp "$tools/$name" "$tmp/stage/$name"; fi
   done
-  cp ./bloodtools "$tmp/stage/bloodtools"
-  version=$(./bloodtools --version | awk '{print $2}')
+  cp "$hub" "$tmp/stage/bloodtools"
+  version=$("$hub" --version | awk '{print $2}')
   release="$tmp/releases/download/v$version"
   sh ../scripts/package.sh "$tmp/stage" "$tools/../share/bloodtools/bpython" "$release"
   base="$release/bloodtools-v$version-$platform"
-  expect 0 ./bloodtools pack compare "$base.bin" "$base.tar.gz" --json
+  expect 0 "$hub" pack compare "$base.bin" "$base.tar.gz" --json
   check grep -q '"ok":true.*"executables":21,' "$tmp/result"
 
   # The three installs do not touch each other.
   for kind in tar bin; do
     if [ "$kind" = tar ]; then file="$base.tar.gz"; layout=--tarball; else file="$base.bin"; layout=--single-file; fi
-    printf '{"version":"v%s","%s_%s_sha256":"%s"}\n' "$version" "$key" "$kind" "$(digest "$file")" > "$tmp/$kind.json"
+    pin_tmp=$(mktemp "$tmp/$kind.pin.XXXXXX")
+    printf '{"version":"v%s","%s_%s_sha256":"%s"}\n' "$version" "$key" "$kind" "$(digest "$file")" > "$pin_tmp"
+    mv "$pin_tmp" "$tmp/$kind.json"
     mkdir -p "$tmp/$kind/bin"
-    ./bloodtools sync --dir "$tmp/$kind/bin" --pin "$tmp/$kind.json" --base-url "file://$tmp/releases" "$layout" --json > "$tmp/$kind.log" 2>&1 &
+    "$hub" sync --dir "$tmp/$kind/bin" --pin "$tmp/$kind.json" --base-url "file://$tmp/releases" "$layout" --json > "$tmp/$kind.log" 2>&1 &
     if [ "$kind" = tar ]; then first=$!; else second=$!; fi
   done
   sh ../install.sh --base-url "file://$tmp/releases" --sha256 "$(digest "$base.tar.gz")" --prefix "$tmp/script/bin" > "$tmp/script.log" 2>&1 &
@@ -280,7 +283,14 @@ suite() {
     check cmp "$where" "$tmp/$kind/share/bloodtools/bpython/stdlib/os.py"
     expect 0 env PATH="$bin:/usr/bin:/bin" "$bin/bloodtools" doctor --json
     check grep -q '"bpython"' "$tmp/result"
-    echo "PASS $kind install: 21 commands, bpython imports and doctor"
+    for command in facts 'doctor --harness'; do
+      # shellcheck disable=SC2086
+      expect 0 env PATH="$bin:/usr/bin:/bin" "$bin/bloodtools" $command --json --pin "$tmp/tar.json"
+      for field in '"healthy_tools":21' '"pin_status":"aligned"' '"stdlib_ok":true' '"cli_contract":true' '"mcp_contract":true'; do
+        check grep -q "$field" "$tmp/result"
+      done
+    done
+    echo "PASS $kind install: 21 commands, bpython imports, doctor, harness and facts"
   done
   for kind in tar bin; do
     expect 0 "$tmp/$kind/bin/bloodtools" sync --dir "$tmp/$kind/bin" --pin "$tmp/$kind.json" --check --json --base-url "file://$tmp/none"

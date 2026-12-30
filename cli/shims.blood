@@ -17,6 +17,7 @@ priv const SHIMS_HELP: str = r#"Use this to make git, pytest, rg, jq, grep and p
   bloodtools shims status [--dir DIR] [--json]
 
 enable links the names in DIR to bloodtools and prints the PATH line. It edits no shell file.
+BLOODTOOLS_SHIM_RECEIPT=1 writes one JSON route decision to stderr, without arguments or paths.
 disable removes only those links. status shows which binary each name reaches and which switch disabled it.
 bloodtools stats shows how many calls Blood answered and the top three fallback reasons per tool.
   --dir DIR          shim directory (default ~/.local/share/bloodtools/shims)
@@ -26,7 +27,7 @@ bloodtools stats shows how many calls Blood answered and the top three fallback 
 Blood answers only what it can answer exactly like the real tool. The rest runs the real tool.
 bloodtools shim explain -- COMMAND names the route and the reason for one call and runs nothing.
 
-  git    bgit 2.6.0: init, add, rev-parse, status, merge-base, diff --name-only, simple diff --stat and
+  git    bgit 2.7.0: stacked -C, init, add, rev-parse, status, merge-base, diff summaries and --check, show and
           branch --show-current, and read-only config, remote, symbolic-ref, for-each-ref and ls-files.
           Also with -P, --no-pager, --no-optional-locks, repeated -C DIR and a -c that cannot change
           the answer, such as -c core.quotepath=false. Fence refusals of add stay final, even with -f.
@@ -39,7 +40,7 @@ bloodtools shim explain -- COMMAND names the route and the reason for one call a
   python3 btest: noninteractive -m pytest or -m unittest, including leading -u and -B.
           Everything else runs the original interpreter in PATH order. The bundled bpython takes its
           place when there is none, or on request (below).
-  jq      bjq 1.1.0: -rcsneSMjRa, --raw-output0, --indent 1..7, --tab, --arg, --argjson, -f,
+  jq      bjq 1.2.0: -rcsneSMjRa, --raw-output0, --indent 1..7, --tab, --arg, --argjson, -f,
           --rawfile, --slurpfile, --args, --jsonargs and --. Use - for piped input.
           Terminal output and unsupported options go to jq.
 
@@ -176,11 +177,16 @@ priv fn prepare_shim(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env,
 }
 
 /// `replay` names a file with input that this process took from a pipe. The real tool must see it first.
-priv fn shim_answer(call: ShimCall, mut span: btelemetry.Span, mut replay: str) -> u8
+priv fn shim_answer(call: ShimCall, mut predicted: str, mut span: btelemetry.Span, mut replay: str) -> u8
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, ShimSys, btelemetry.TelemetrySys }
     fails { NoRoute }
 {
-    let (tool, logged, code) = match prepare_shim(call)? {
+    let prepared = prepare_shim(call)?
+    predicted = match prepared {
+        .Search { .. } => "bloodtools", .Folder { .. } => "bcode", .Git { .. } => "bgit",
+        .Probe { job } | .Become { job } => job.tool.clone(),
+    }
+    let (tool, logged, code) = match prepared {
         .Search { job } => ("bcode", call.tool.clone(), run_search(job, mut replay)?),
         .Folder { bcode, plan } => {
             write_stdout(rg_dir(bcode, plan) ?? { fail NoRoute { why: "retry" } })
@@ -191,9 +197,11 @@ priv fn shim_answer(call: ShimCall, mut span: btelemetry.Span, mut replay: str) 
         .Become { job } => {
             // After execve nothing of this process is left to record.
             if job.log_in_shim { span.tool = job.tool.clone(); span.cmd = job.logged.clone(); btelemetry.finish(span, 0) }
+            route_receipt(call, predicted, predicted, "exact")
             return become(job.path, job.argv, job.env)
         },
     }
+    route_receipt(call, predicted, predicted, "exact")
     // The Blood tool kept silent about this call, so that a rejected answer is not in the log.
     if !logged.is_empty() { span.tool = tool; span.cmd = logged; btelemetry.finish(span, code) }
     code
@@ -374,6 +382,16 @@ priv fn shim_off_by(name: str) -> str needs { std.sys.Env } {
     if std.sys.Env.var(flag) == .Some("0") { flag } else { "" }
 }
 
+// Only closed labels from prepare_shim and ROUTE_REASONS may reach this stream.
+@derive(std.Json)
+priv struct RouteReceipt { shim: str, predicted: str, actual: str, reason: str }
+
+priv fn route_receipt(call: ShimCall, predicted: str, actual: str, reason: str) needs { std.sys.Env, std.sys.Stdio } {
+    if !is_on("BLOODTOOLS_SHIM_RECEIPT") { return }
+    let label = if reason_text(reason).is_empty() { "other" } else { reason.clone() }
+    std.sys.Stdio.eprintln(std.json.encode(RouteReceipt { shim: call.tool.clone(), predicted: predicted.clone(), actual: actual.clone(), reason: label }))
+}
+
 pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path: str) -> u8
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, ShimSys, btelemetry.TelemetrySys }
 {
@@ -387,11 +405,13 @@ pub fn run_shim(tool: str, args: Vec<str>, raw: Vec<std.bytes.Bytes>, self_path:
     let call = ShimCall { tool: tool.clone(), args: args.clone(), raw: raw.clone(), self_path: self_path.clone(), depth,
         tty: std.sys.Stdio.is_tty(1), stdin_tty: std.sys.Stdio.is_tty(0), stderr_tty: std.sys.Stdio.is_tty(2) }
     let replay = ""
+    let predicted = "stock"
     let why = early_reason(call)
     if why.is_empty() {
         let begun = span.clone()
-        match (try shim_answer(call, mut begun, mut replay)) { .Ok(code) => return code, .Err(no) => why = no.why.clone() }
+        match (try shim_answer(call, mut predicted, mut begun, mut replay)) { .Ok(code) => return code, .Err(no) => why = no.why.clone() }
     }
+    route_receipt(call, predicted, "stock", why)
     span.cmd = fallback_reason(tool, args, why)
     passthrough(call, span, replay)
 }
@@ -493,7 +513,7 @@ priv fn disable_shims(dir: str, self_path: str) -> ShimsDisabled needs { std.sys
 priv struct ShimState { name: str, installed: bool, first_on_path: bool, switched_off: bool, @std.Json(omit_empty) off_by: str, blood_tool: str, blood_path: str, real_path: str }
 
 @derive(std.Json)
-priv struct ShimsState { dir: str, on_path: bool, ahead_of_usr_bin: bool, switched_off: bool, shims: Vec<ShimState> }
+priv struct ShimsState { active_links: u64 = 0, installed_links: u64 = 0, dir: str, on_path: bool, ahead_of_usr_bin: bool, switched_off: bool, shims: Vec<ShimState> }
 
 priv fn shims_state(dir: str, self_path: str) -> ShimsState needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let dirs = [d.clone() for d in std.path.split_paths(std.sys.Env.var("PATH") ?? "") if !d.is_empty()]
@@ -513,6 +533,8 @@ priv fn shims_state(dir: str, self_path: str) -> ShimsState needs { std.sys.Fs, 
         let blood = blood_tool(name)
 
         let off_by = shim_off_by(name)
+        if installed { state.installed_links += 1 }
+        if installed && first && off_by.is_empty() && !state.switched_off { state.active_links += 1 }
         state.shims.push(ShimState {
             name: name.clone(), installed, first_on_path: installed && first, switched_off: !off_by.is_empty(), off_by,
             blood_tool: blood.clone(), blood_path: find_blood(blood, self_path) ?? "", real_path: find_real(name, self_path, 0) ?? "",
@@ -523,7 +545,7 @@ priv fn shims_state(dir: str, self_path: str) -> ShimsState needs { std.sys.Fs, 
 
 priv fn shims_state_text(s: ShimsState) -> str {
     let where = if !s.on_path { "not on PATH" } else if s.ahead_of_usr_bin { "on PATH, ahead of /usr/bin" } else { "on PATH, but /usr/bin comes first" }
-    let text = "${s.dir}: $where\n"
+    let text = "${s.dir}: $where\n${s.active_links} active links, ${s.installed_links} installed, ${s.shims.len()} supported\n"
     for t in s.shims {
         let how = if t.switched_off { "switched off by ${t.off_by}" } else if !t.installed { "not installed" } else if t.first_on_path { "active" } else { "installed, but not first on PATH" }
         let blood = if t.blood_path.is_empty() { "missing" } else { t.blood_path.clone() }

@@ -2,7 +2,7 @@
 # Compares grep, rg and git behind the shims with the real tools over a matrix of flags, patterns and files.
 # shims_e2e.sh calls it. Alone: BLOODTOOLS_BIN=./bloodtools ./shims_parity.sh [grep|rg|git [SHARD/COUNT]]
 # Without arguments the parts run side by side. PARITY_LOG=FILE lists the calls that Blood left.
-# Needs bgit 2.6.0 for git, and rg for rg. Everything happens in a temporary directory.
+# Needs bgit 2.7.0 for git, and rg for rg. Everything happens in a temporary directory.
 set -eu
 cd "$(dirname "$0")"
 here=$(pwd -P)
@@ -24,13 +24,22 @@ if [ "$#" = 0 ]; then
     for pid in $pids; do wait "$pid" || code=1; done
   done
   cat "$tmp"/*-*
+  if [ "$code" = 0 ]; then
+    awk '/^PASS git / { calls += $4; answered += $9 }
+         /^PASS / { total += $4 }
+         END {
+           if (!calls || total < 13000) exit 1
+           printf "Parity: %d calls equal. Git: %d/%d answered by Blood (%.2f%%)\n", total, answered, calls, 100*answered/calls
+           if (100*answered < 85*calls) exit 1
+         }' "$tmp"/*-* || code=1
+  fi
   exit "$code"
 fi
 mkdir "$tmp/bin" "$tmp/home" "$tmp/t"
 cp "$hub" "$tmp/bin/bloodtools"
 if command -v bgit > /dev/null; then ln -s "$(command -v bgit)" "$tmp/bin/bgit"; fi
 "$tmp/bin/bloodtools" shims enable --dir "$tmp/shims" > /dev/null
-unset GREP_OPTIONS GREP_COLORS RIPGREP_CONFIG_PATH BLOODTOOLS_SHIMS_OFF BGIT_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_NO_TELEMETRY XDG_CONFIG_HOME \
+unset BLOODTOOLS_SHIM_RECEIPT GREP_OPTIONS GREP_COLORS RIPGREP_CONFIG_PATH BLOODTOOLS_SHIMS_OFF BGIT_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_NO_TELEMETRY XDG_CONFIG_HOME \
   BLOODTOOLS_SHIM_GIT BLOODTOOLS_SHIM_GREP BLOODTOOLS_SHIM_GREP_DIRS BLOODTOOLS_SHIM_RG_DIRS || true
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 stock=$PATH
@@ -178,6 +187,7 @@ if [ "$only" = rg ] && command -v rg > /dev/null; then
 fi
 
 if [ "$only" = git ] && command -v bgit > /dev/null; then
+  [ "$(bgit --version)" = "bgit 2.7.0" ] || fail "stage bgit 2.7.0 on PATH"
   mkdir "$tmp/git"; cd "$tmp/git"
   printf '[user]\n\tname = Example\n\temail = example@example.invalid\n[init]\n\tdefaultBranch = main\n[advice]\n\tstatusHints = true\n' > "$HOME/.gitconfig"
   git init -q up; cd up; echo a > a; echo b > 'with space'; printf 'c\n' > "$(printf 'sm\303\266r')"; mkdir sub; echo d > sub/d; echo t > '-odd'
@@ -230,5 +240,146 @@ if [ "$only" = git ] && command -v bgit > /dev/null; then
     git config --global --unset "${setting%% *}"
   done
   git -C "$tmp/git/work" worktree list > /dev/null
-  answered git 55
+  # Histories with distinct file types exercise presentation, quoting, counters,
+  # path filtering, revision selection and configuration precedence together.
+  cd "$tmp/git"
+  git init -q history
+  cd history
+  mkdir src
+  printf 'one\ntwo\nthree\n' > src/text
+  printf 'one\n' > 'space here'
+  printf 'base\n' > café
+  git add .
+  git commit -qm base
+  git tag base
+  printf 'four\nfive\n' >> src/text
+  git commit -qam append
+  printf 'changed\n' > 'space here'
+  git commit -qam replace
+  echo 'extra' > src/new
+  git add src/new
+  git commit -qm 'add a file' -m 'body'
+  echo 'edited' >> src/new
+  echo 'unstaged' >> src/text
+  git add src/new
+  git branch snapshot HEAD~1
+  for place in . src; do
+    for rev in HEAD HEAD~1 HEAD~2 base snapshot; do
+      for mode in --name-only --name-status --stat --numstat --check; do
+        for to in HEAD snapshot base; do
+          for dots in .. ...; do
+            for path in . text src 'space here' café; do
+              both git -C . -C "$place" diff "$mode" "$rev$dots$to" -- "$path"
+            done
+            both git -C . -C "$place" diff "$mode" "$rev$dots$to"
+          done
+        done
+        both git -C . -C "$place" diff "$mode" --cached "$rev"
+        both git -C . -C "$place" diff "$mode" "$rev"
+      done
+      for key in --short --short=4 --short=12 --short=40 --verify --abbrev-ref --symbolic-full-name; do
+        both git -C . -C "$place" rev-parse "$key" "$rev"
+      done
+      for path in src/text 'space here' café; do both git -C . -C "$place" show "$rev:$path"; done
+    done
+  done
+  # Resolve mixed metadata and revisions in one process. A failing suffix must
+  # preserve earlier output and diagnostics in order, even under stacked -C.
+  for place in history history/src work work/sub linked linked/sub detached up; do
+    for first in --show-toplevel --show-prefix --git-dir --git-common-dir --is-bare-repository --is-inside-work-tree --show-cdup --absolute-git-dir; do
+      for second in --git-dir --git-common-dir --show-prefix --is-inside-git-dir --is-inside-work-tree --show-toplevel --is-bare-repository --show-cdup; do
+        for rev in HEAD HEAD~0 HEAD~1 HEAD~2 main; do
+          both git -C "$tmp/git" -C "$place" rev-parse "$first" "$second" "$rev"
+          both git -C "$tmp/git" -C "$place" rev-parse "$first" "$rev" "$second" HEAD
+        done
+      done
+    done
+  done
+  # Untracked, staged, mixed and clean trees with spaces and non-ASCII names.
+  for state in mixed staged clean untracked; do
+    case $state in
+      staged) git add -u ;;
+      clean) git commit -qm staged ;;
+      untracked) mkdir src/later; echo hello > 'src/later/café space' ;;
+    esac
+    for place in . src; do
+      for format in -s --short --porcelain --porcelain=v1; do
+        for branch in '' -b; do
+          for nul in '' -z; do
+            for untracked in -uno -unormal -uall; do
+              for extra in '' --no-renames --ignore-submodules=all; do
+                # shellcheck disable=SC2086
+                both git -C . -C "$place" status "$format" $branch $nul "$untracked" $extra
+              done
+            done
+          done
+        done
+      done
+    done
+  done
+  # The same keys can be supplied by a repository, an environment entry, or a quoted override.
+  for value in yes no true false 0 1 4k 8m; do
+    git config --add sample.value "$value"
+    for source in repo count params; do
+      case $source in
+        count) export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=sample.value GIT_CONFIG_VALUE_0="$value" ;;
+        params) export GIT_CONFIG_PARAMETERS="'sample.value'='$value'" ;;
+      esac
+      for key in sample.value sample.missing core.bare core.filemode; do
+        for type in '' '--bool' '--int'; do
+          for mode in '--get' '--get-all' '--default 1 --get'; do
+            # shellcheck disable=SC2086
+            both git -C . -C src config $mode $type "$key"
+            # shellcheck disable=SC2086
+            both git config -z $type $mode "$key"
+          done
+        done
+      done
+      both git config --list
+      both git config --null --list
+      unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_PARAMETERS
+    done
+  done
+  cd "$tmp/git"
+  # Every revision form runs from multiple checkout layouts with stacked -C.
+  cd "$tmp/git"
+  for place in work work/sub up linked linked/sub detached; do
+    for rev in HEAD HEAD~0 HEAD~1 main; do
+      for mode in --name-only --name-status --stat --numstat --check; do
+        for range in "$rev" "$rev..HEAD" "$rev...HEAD"; do
+          both git -C "$place" -C . diff "$mode" "$range"
+          both git -C "$place" -C . diff "$mode" "$range" -- a
+        done
+      done
+      for mode in --stat --numstat --name-status --name-only; do both git -C "$place" -C . show "$mode" "$rev"; done
+      for fmt in %H %h %s %an %ae %B; do both git -C "$place" -C . show --no-patch "--format=$fmt" "$rev"; done
+      both git -C "$place" -C . show "$rev"
+      both git -C "$place" -C . show "$rev:a"
+      both git -C "$place" -C . rev-parse --short=10 "$rev"
+      both git -C "$place" -C . rev-parse --verify "$rev"
+      both git -C "$place" -C . rev-parse --show-prefix --git-common-dir --git-dir --show-toplevel "$rev"
+    done
+    both git -C "$place" show v2
+    both git -C "$place" show --no-patch --format=%s v2
+    both git -C "$place" branch --show-current
+    both git -C "$place" -C . status --short
+  done
+  cd work
+  git config url.https://fetch.invalid/.insteadOf "$tmp/git/"
+  git config url.https://push.invalid/.pushInsteadOf "$tmp/git/"
+  both git remote -v
+  both git remote get-url origin
+  both git remote get-url --push origin
+  export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=demo.multi GIT_CONFIG_VALUE_0=3
+  export GIT_CONFIG_PARAMETERS="'demo.multi'='4'"
+  both git config --get-all demo.multi
+  both git config --list
+  both git config --int demo.multi
+  both git config --default false --bool --get demo.missing
+  unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_PARAMETERS
+  printf 'trailing  \n' >> a
+  both git diff --check
+  both git -c core.whitespace=-trailing-space diff --check
+  both git -c diff.renames=copies diff --stat --cached
+  answered git 80
 fi
