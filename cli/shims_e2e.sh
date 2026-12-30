@@ -29,7 +29,7 @@ chmod +x "$tmp/real/pytest"
 hub="$tmp/bin/bloodtools"
 shims="$tmp/shims"
 unset BLOODTOOLS_SHIM_RECEIPT PYTHONPATH PYTHONHOME PYTHONSTARTUP VIRTUAL_ENV CONDA_PREFIX BLOODTOOLS_SHIM_BPYTHON BLOODTOOLS_SHIM_PYTHON BLOODTOOLS_SHIM_GREP BLOODTOOLS_SHIM_GREP_DIRS GREP_OPTIONS BJQ_OFF BLOODTOOLS_SHIM_JQ BLOODTOOLS_NO_TELEMETRY PYTEST_ADDOPTS BLOODTOOLS_SHIMS_OFF BGIT_OFF BLOODTOOLS_SHIM_GIT BTEST_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_SHIM_GIT_COMMIT BLOODTOOLS_SHIM_RG_DIRS RIPGREP_CONFIG_PATH \
-  BLOODTOOLS_TELEMETRY_MODEL BLOODTOOLS_TELEMETRY_ACCOUNT BLOODTOOLS_TELEMETRY_PROVIDER || true
+  BLOODTOOLS_TELEMETRY_MODEL BLOODTOOLS_TELEMETRY_ACCOUNT BLOODTOOLS_TELEMETRY_PROVIDER BLOODTOOLS_TELEMETRY_SESSION BLOODTOOLS_TELEMETRY_WORKTREE || true
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 export HOME="$tmp/home" BLOODTOOLS_TELEMETRY=0 LC_ALL=C TMPDIR="$tmp"
 unset XDG_CONFIG_HOME || true
@@ -759,10 +759,13 @@ cd "$repo"; same bgit git status --porcelain; cd "$tmp/src"; same "$shim" rg nee
 [ "$(grep -c '"tool":"bcode","cmd":"grep",.*"exit":1}$' "$events")" = 1 ] && [ "$(grep -c '"tool":"bcode"' "$events")" = 2 ] && ! grep -q PRIVATE "$events" || die "the rows of grep and rg: $(cat "$events")"; ok
 rm -f "$events"
 # Who ran the call, when the caller says so in the environment.
-export BLOODTOOLS_TELEMETRY_MODEL=demo-1 BLOODTOOLS_TELEMETRY_ACCOUNT=work BLOODTOOLS_TELEMETRY_PROVIDER=example
+export BLOODTOOLS_TELEMETRY_MODEL=demo-1 BLOODTOOLS_TELEMETRY_ACCOUNT=work BLOODTOOLS_TELEMETRY_PROVIDER=example BLOODTOOLS_TELEMETRY_SESSION=example-1 BLOODTOOLS_TELEMETRY_WORKTREE=topic
 cd "$repo"; same git git log -n 1; same bgit git rev-parse HEAD; cd "$tmp/src"; same "$shim" grep needle sub/f.txt
-[ "$(grep -c '"exit":0,"model":"demo-1","account":"work","provider":"example"}$' "$events")" = 3 ] || die "attribution: $(cat "$events")"; ok
-unset BLOODTOOLS_TELEMETRY_MODEL BLOODTOOLS_TELEMETRY_ACCOUNT BLOODTOOLS_TELEMETRY_PROVIDER
+[ "$(grep -c '"exit":0,"model":"demo-1","account":"work","provider":"example","session":"example-1","worktree":"topic"}$' "$events")" = 3 ] || die "attribution: $(cat "$events")"; ok
+BLOODTOOLS_TELEMETRY=0 "$hub" stats --file "$events" --days 0 --session example-1 --worktree topic --kind fallback --outcome fallback --by-provider --by-day --by-outcome --json |
+  jq -e '.total_calls==1 and .by_provider[0].name=="example" and .by_day[0].calls==1 and .by_outcome[0].outcome=="fallback"' >/dev/null || die "fallback cohort"
+ok
+unset BLOODTOOLS_TELEMETRY_MODEL BLOODTOOLS_TELEMETRY_ACCOUNT BLOODTOOLS_TELEMETRY_PROVIDER BLOODTOOLS_TELEMETRY_SESSION BLOODTOOLS_TELEMETRY_WORKTREE
 rm -f "$events"
 cd "$repo"
 for v in BLOODTOOLS_TELEMETRY=0 BLOODTOOLS_NO_TELEMETRY=1; do

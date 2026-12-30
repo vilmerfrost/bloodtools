@@ -73,7 +73,7 @@ priv fn finish_fallback(span: btelemetry.Span, code: u8)
         ts: std.sys.Clock.wall().ns / 1000000000, tool: "bshim", cmd: span.cmd.clone(), project,
         us: std.sys.Clock.now().saturating_sub(std.num.max(span.start_ns, 0).to_u64()) / 1000,
         rss_kb: btelemetry.peak_rss_kb(), out_bytes: 0, est_tokens: 0, exit: code,
-        model: who.model, account: who.account, provider: who.provider,
+        model: who.model, account: who.account, provider: who.provider, session: who.session, worktree: who.worktree,
     }
     // Constant reasons and checked labels always fit. Should that change, the project goes first.
     let line = std.json.encode(event)

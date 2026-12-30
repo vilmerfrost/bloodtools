@@ -20,7 +20,7 @@ test "gauntlet task cards and advertised flags round-trip through the dispatcher
         for marker in ["code_pack", "bedit undo", "bbrain dupes", "--todos-dir", "--no-refresh", "bcomp expand F1@", "bcomp summarize",
             "--pack docs", "--pack blood", "T1741", "bguard policy lint", "--max-modules", "--lf-only", "--baseline",
             "btest status --json", "claim-check", "--from-git", "--parents", "--active-only", "--require", "--recipe", "--schema --compact",
-            "--session-owner", "--control-url", "pg explain", "--diagnose", "--capabilities", "Jeff Garzik", "shim explain -- git status"] {
+            "--session-owner", "--control-url", "pg explain --dsn auto", "--diagnose", "--capabilities", "Jeff Garzik", "shim explain -- git status"] {
             assert all.contains(marker)
         }
         provide { std.sys.Stdio.Capture } {

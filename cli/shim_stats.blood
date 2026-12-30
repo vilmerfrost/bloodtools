@@ -78,7 +78,7 @@ priv fn may_retry(name: str, code: u8) -> bool {
 }
 
 /// Two agents in one checkout must not take back each other's calls.
-priv fn event_source(e: btelemetry.TelemetryEvent) -> str { "${e.project} ${e.model} ${e.account} ${e.provider}" }
+priv fn event_source(e: btelemetry.TelemetryEvent) -> str { "${e.project} ${e.model} ${e.account} ${e.provider} ${e.session} ${e.worktree}" }
 
 // Use one-based links per route and source. A burst of unrelated fallbacks in the
 // same second must not scan every earlier probe. Legacy rows still use log order.

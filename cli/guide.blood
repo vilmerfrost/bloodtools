@@ -55,7 +55,7 @@ priv fn render_guide(json: bool, task: str = "") -> str {
             card.tools.push(Tip { command: "bcomp summarize --gate check:0:check.log --gate test:1:test.log", instead_of: "combine gate logs and exit codes" })
             card.tools.push(Tip { command: "bpython --diagnose app.py --json", instead_of: "check syntax with Jeff Garzik’s bpython (jgarzik/bpython, MIT)" })
             card.tools.push(Tip { command: "bpython --capabilities --json", instead_of: "check runtime support before running" })
-            card.tools.push(Tip { command: "bcloud pg explain --url-env DISPOSABLE_DSN --sql 'SELECT 1' --sql 'SELECT 2' --json", instead_of: "plan a batch with a disposable database DSN" })
+            card.tools.push(Tip { command: "bcloud pg explain --dsn auto --sql 'SELECT 1' --sql 'SELECT 2' --json", instead_of: "inside btest --postgres auto, use its disposable DSN" })
         }
         if task == "edit" || task == "all" {
             card.tools.push(Tip { command: "bcode pack --repo . --task 'retry handling' --budget 1200 --json", instead_of: "collect context with code_pack over MCP" })

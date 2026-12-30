@@ -150,7 +150,7 @@ Project basenames can identify sensitive work. Set `BLOODTOOLS_TELEMETRY=0` or `
 Shims: git 12 Blood / 3 fallback (80%) · pytest 8 Blood / 1 fallback (89%) · rg 5 Blood / 2 fallback (71%) · jq 3 Blood / 1 fallback (75%)
 ```
 
-JSON then also holds `shims`, with `name`, `blood_tool`, `blood_calls`, `fallback_calls`, `hit_rate_pct` and `top_fallbacks` (each with `reason` and `calls`) for each tool. Without fallbacks in the log both outputs stay as they were. The Blood numbers count every logged `bgit`, `btest`, `bcode` and `bjq` call, so direct calls are in them too. When Blood ran inside a shim call and the shim then passed that call on, it counts only as a fallback. `stats` groups retry candidates by project and route, then checks the time and duration. Legacy entries lack a reason and use log order. A direct call to the same command in the same second can still match. The breakdown follows `--days` and `--project`, and respects session and worktree filters. `--kind`, `--outcome`, `--errors-only` and tool filters other than `bshim` suppress this comparison.
+JSON then also holds `shims`, with `name`, `blood_tool`, `blood_calls`, `fallback_calls`, `hit_rate_pct` and `top_fallbacks` (each with `reason` and `calls`) for each tool. Without fallbacks in the log both outputs stay as they were. The Blood numbers count every logged `bgit`, `btest`, `bcode` and `bjq` call, so direct calls are in them too. When Blood ran inside a shim call and the shim then passed that call on, it counts only as a fallback. `stats` groups retry candidates by project, route, model, account, provider, session and worktree, then checks the time and duration. Legacy entries lack a reason and use log order. A direct call to the same command in the same second can still match. The breakdown follows `--days` and `--project`, and respects session and worktree filters. `--kind`, `--outcome`, `--errors-only` and tool filters other than `bshim` suppress this comparison.
 
 `--file PATH` selects a log for reading or reset. Filters intersect. JSON always includes `by_tool` and `by_project`. Each group shows calls, nonzero exits, p50 and p95 wall time in ms, median and maximum peak RSS in MiB, total stdout bytes and estimated tokens. Each call contributes one estimated token per four bytes, rounded up. Projects with the same basename share a group.
 
@@ -183,7 +183,7 @@ Each shim is a symlink to `bloodtools`. There are no wrapper scripts and `enable
 
 The suite installs `bgit`, `btest`, `bcode`, `bjq` and `bpython` beside the hub. Keep real git, pytest, rg, jq, grep and python3 on PATH too. Use `--tools git,grep,rg` to link only some names.
 
-**How much Blood answers.** `cli/shims_parity.sh` compares both streams and the exit status across over 13,000 calls. The matrix includes repeated revision and path combinations. Use `bloodtools stats` to measure the share for your own workload.
+**How much Blood answers.** `cli/shims_parity.sh` compares both streams and the exit status across over 13,000 calls. The matrix includes repeated revision and path combinations. On macOS arm64, 23,884 calls matched. Blood answered 13,586 of 15,947 Git calls (85.19%). Use `bloodtools stats` to measure the share for your own workload.
 
 **Secrets.** Before the shim reads a file for `grep` or `rg`, the fence of `bsafe` checks the name and its target. A fenced file goes to the real tool unread.
 
