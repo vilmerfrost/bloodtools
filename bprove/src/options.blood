@@ -44,7 +44,7 @@ with your open edits. It proves a fix when CMD fails on the base and passes on t
   --keep-base-on-fail  leave the base checkout there when the proof fails, and say where
 
 A test that only the head has is no proof unless carried with --carry-tests: CMD would fail on the base because
-the file is missing. bprove warns then.
+the file is missing, so bprove returns UNPROVEN_MISSING_ON_BASE (exit 1).
 CMD sees BPROVE_SIDE=base or head, for a port or a database of its own. No shell runs: use -- sh -c '...' for one.
 Exit 0 proven, 1 not proven, 2 a wrong flag, ref or command, 124 timeout.
 "#

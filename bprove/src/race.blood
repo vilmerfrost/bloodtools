@@ -105,8 +105,106 @@ fn run_once(l: Lane, race: Race, stop: std.sync.Atomic<bool>) -> Lap needs { std
 const EXCERPT_LINES: u64 = 24
 const EXCERPT_WIDTH: u64 = 240
 
-/// The end of a log without secrets, colours and personal paths. `dir` is written as `<base>`.
-fn excerpt(log: str, dir: str) -> str needs { std.sys.Fs } {
+struct PathRule { root: str, mark: str }
+
+struct PathSanitizer { rules: Vec<PathRule> = [] }
+
+fn trim_slash(path: str) -> str {
+    let p = path.clone()
+    while p.len() > 1 && p.ends_with("/") { p = p[..p.len() - 1].clone() }
+    p
+}
+
+fn push_unique_rule(mut rules: Vec<PathRule>, root: str, mark: str) {
+    let clean = trim_slash(root)
+    if clean.is_empty() || clean == "/" { return }
+    for r in rules { if r.root == clean { return } }
+    rules.push(PathRule { root: clean, mark: mark.clone() })
+}
+
+fn add_path_variants(mut rules: Vec<PathRule>, raw: str, mark: str) needs { std.sys.Fs } {
+    let clean = trim_slash(raw)
+    if clean.is_empty() || clean == "/" { return }
+    let candidates: Vec<str> = [clean.clone()]
+    if (try std.sys.Fs.resolve(clean)) is .Ok(resolved) {
+        let r = trim_slash(resolved)
+        if !r.is_empty() && r != "/" && r != clean { candidates.push(r) }
+    }
+    let extra: Vec<str> = []
+    for p in candidates {
+        if p.starts_with("/private/tmp/") || p.starts_with("/private/var/") {
+            extra.push(p[8..].clone())
+        }
+    }
+    for p in candidates { push_unique_rule(mut rules, p, mark) }
+    for p in extra { push_unique_rule(mut rules, p, mark) }
+}
+
+struct SanitizeRoots { base_root: str, head_root: str, repo_arg: str, folder: str, home: str }
+
+/// Shared path sanitizer for both `base` and `head` excerpts and diagnostics.
+/// Replaces base checkout paths with `<base>`, head checkout paths with `<repo>`, and `$HOME` with `~`,
+/// then delegates to `shown` for secret redaction and generic home-path scrubbing.
+priv fn path_sanitizer(roots: SanitizeRoots) -> PathSanitizer needs { std.sys.Fs } {
+    let rules: Vec<PathRule> = []
+    add_path_variants(mut rules, roots.base_root, "<base>")
+    add_path_variants(mut rules, roots.head_root, "<repo>")
+    if roots.repo_arg.starts_with("/") {
+        let norm = trim_slash(std.path.normalize(roots.repo_arg))
+        if roots.folder.is_empty() {
+            add_path_variants(mut rules, norm, "<repo>")
+        } else if norm.ends_with("/${roots.folder}") {
+            add_path_variants(mut rules, norm[..norm.len() - roots.folder.len() - 1].clone(), "<repo>")
+        }
+    }
+    if roots.home.starts_with("/") && roots.home != "/" {
+        add_path_variants(mut rules, roots.home, "~")
+    }
+    // Longest roots first so `<base>` and `<repo>` win over `~` and `/private/tmp/...` wins over `/tmp/...`.
+    rules.sort_by { a, b => b.root.len().cmp(a.root.len()) }
+    PathSanitizer { rules }
+}
+
+fn is_path_word_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' || b == '-' || b == '.' }
+
+/// Replaces `root` with `mark` on path boundaries so `/tmp/repo` does not rewrite `/tmp/repo2` or `/other/tmp/repo`.
+fn replace_path_root(text: str, root: str, mark: str) -> str {
+    if root.is_empty() || !text.contains(root) { return text.clone() }
+    let bytes: [u8] = text
+    let rlen = root.len()
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let from: u64 = 0
+    let search: u64 = 0
+    while search < bytes.len() {
+        let .Ok(at) = try text.find_from(root, search) else { break }
+        let before_ok = at == 0 || !is_path_word_byte(bytes[at - 1])
+        let end = at + rlen
+        let after_ok = end == bytes.len()
+            || !is_path_word_byte(bytes[end])
+            || (bytes[end] == '.' && (end + 1 == bytes.len() || !is_path_word_byte(bytes[end + 1])))
+        if before_ok && after_ok {
+            out.push_bytes(bytes[from..at])
+            out.push_str(mark)
+            from = end
+            search = end
+        } else {
+            search = at + 1
+            while search < bytes.len() && !std.text.is_char_boundary(text, search) { search += 1 }
+        }
+    }
+    if from == 0 { return text.clone() }
+    out.push_bytes(bytes[from..])
+    std.text.from_utf8_lossy(out)
+}
+
+fn PathSanitizer.sanitize(san: PathSanitizer, text: str) -> str {
+    let out = text.clone()
+    for r in san.rules { out = replace_path_root(out, r.root, r.mark) }
+    shown(out)
+}
+
+/// The end of a log without secrets, colours, checkout paths or personal paths.
+fn excerpt(log: str, san: PathSanitizer) -> str needs { std.sys.Fs } {
     let raw = try {
         let fd = std.sys.Fs.open(log, .Read)?
         defer std.sys.Fs.close_quiet(move fd)
@@ -116,7 +214,7 @@ fn excerpt(log: str, dir: str) -> str needs { std.sys.Fs } {
         let _ = std.sys.Fs.read_at(fd, from, 65536, mut tail)?
         std.text.from_utf8_lossy(tail.view_of())
     } catch { std.sys.IoError { .. } => return "" }
-    let safe = shown(plain(raw).replace(dir, "<base>"))
+    let safe = san.sanitize(plain(raw))
     let lines: Vec<str> = [l.trim_end() for l in safe.lines() if !l.trim().is_empty()]
     let first = lines.len() - std.num.min(lines.len(), EXCERPT_LINES)
     let kept: Vec<str> = [clipped(l) for l in lines[first..]]

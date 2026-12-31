@@ -4,9 +4,9 @@ namespace bprove
 // its receipt, its cleanup and its time. Every check has a repository and a pool of its own, so they run side by side; the
 // time is measured alone.
 
-const CHECKS: [str; 17] = [
+const CHECKS: [str; 18] = [
     "true_fix", "false_test", "broken_fix", "open_edits", "still_green", "flaky_fix", "timeout_reaps_group", "crash_is_swept", "signal_cleans_up",
-    "handle_envelope", "usage_errors", "exact_base", "kept_base", "doubtful_reds", "private_pool", "locked_folders", "telemetry_event",
+    "handle_envelope", "usage_errors", "exact_base", "kept_base", "doubtful_reds", "head_excerpt_sanitized", "private_pool", "locked_folders", "telemetry_event",
 ]
 
 const LATENCY: str = "pool_and_overhead"
@@ -109,6 +109,7 @@ fn check(name: str, room: Room) -> str needs { std.sys.Clock, std.sys.Fs, std.sy
         "exact_base" => exact_base(room)?,
         "kept_base" => kept_base(room)?,
         "doubtful_reds" => doubtful_reds(room)?,
+        "head_excerpt_sanitized" => head_excerpt_sanitized(room)?,
         "private_pool" => private_pool(room)?,
         "locked_folders" => locked_folders(room)?,
         "telemetry_event" => telemetry_event(room)?,
@@ -345,9 +346,18 @@ fn doubtful_reds(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.Sy
     put(room.repo, ".gitignore", "node_modules/\n")?
     let _ = commit_all(room.repo, "ignore")?
     put(room.repo, "tests/new.sh", "exit 0\n")?
-    let r = proof(room, ["--base", "HEAD"], ["sh", "tests/new.sh"], 0, "PROVEN_RED_TO_GREEN")?
-    must(r.warnings.any({ w => w.contains("does not have tests/new.sh") }), "no warning about a test that the base does not have")?
-    must(r.warnings.any({ w => w.contains("127") || w.contains("tests/new.sh") }), "no reason for the doubt")?
+    // A new test file missing on --base must fail closed instead of returning PROVEN_RED_TO_GREEN.
+    let r = proof(room, ["--base", "HEAD"], ["sh", "tests/new.sh"], 1, "UNPROVEN_MISSING_ON_BASE")?
+    must(r.warnings.any({ w => w.contains("does not have tests/new.sh") && w.contains("--carry-tests tests/new.sh") }), "no actionable --carry-tests hint for missing base test")?
+    // Carrying the always-green new test without a prod fix reveals BASE_ALREADY_GREEN.
+    let r = proof(room, ["--base", "HEAD", "--carry-tests", "tests/new.sh"], ["sh", "tests/new.sh"], 1, "BASE_ALREADY_GREEN")?
+    must(r.base_exit == 0 && r.head_exit == 0, "carried no-op test did not pass on both sides")?
+    // Carrying a real regression test alongside a real prod fix proves PROVEN_RED_TO_GREEN.
+    put(room.repo, "app.sh", "echo 42\n")?
+    put(room.repo, "tests/new_fix.sh", TEST)?
+    let r = proof(room, ["--base", "HEAD", "--carry-tests", "tests/new_fix.sh"], ["sh", "tests/new_fix.sh"], 0, "PROVEN_RED_TO_GREEN")?
+    must(r.base_exit == 1 && r.head_exit == 0 && r.warnings.is_empty(), "carried real fix did not prove cleanly")?
+    put(room.repo, "app.sh", "echo 41\n")?
     put(room.repo, "node_modules/a/index.js", "x\n")?
     let r = proof(room, ["--base", "HEAD"], ["sh", "-c", "test -d node_modules"], 0, "PROVEN_RED_TO_GREEN")?
     must(r.warnings.any({ w => w.contains("node_modules") }), "no warning about packages that the base does not have")?
@@ -355,7 +365,25 @@ fn doubtful_reds(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.Sy
     must(r.base_exit == 127 && r.warnings.any({ w => w.contains("127") }), "no warning about a program that the base does not find")?
     let r = proof(room, ["--base", "HEAD"], ["sh", "${room.repo}/test.sh"], 1, "HEAD_FAILED")?
     must(r.warnings.any({ w => w.contains("full path") }), "no warning about a command that names the head")?
-    "a missing test, missing packages, a missing program and a full path are named"
+    "a missing test fails closed with --carry-tests hint; missing packages, missing program and full path are named"
+}
+
+fn head_excerpt_sanitized(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    let home = ""
+    for kv in room.bin.vars {
+        if kv.starts_with("HOME=") { home = kv[5..].clone(); break }
+    }
+    let canonical_repo = std.sys.Fs.resolve(room.repo) ?? room.repo.clone()
+    let r = proof(room, ["--base", "HEAD"], ["sh", "-c", "pwd >&2; exit 1"], 1, "HEAD_FAILED")?
+    must(r.base_excerpt == "<base>" && r.head_excerpt == "<repo>", "excerpts were base=${r.base_excerpt} head=${r.head_excerpt}")?
+    let ran = call(room, ["--repo", room.repo.clone(), "--base", "HEAD", "--", "sh", "-c", "pwd >&2; echo \"$$HOME/probe\" >&2; exit 1"], [])?
+    must(ran.code == 1 && ran.out.contains("<base>") && ran.out.contains("<repo>"), "human output lost sanitized markers")?
+    for text in [std.json.encode(r), ran.out] {
+        must(!text.contains(room.repo) && !text.contains(canonical_repo) && !text.contains(room.dir) && !text.contains("bprove-pool"), "checkout path leaked in output")?
+        if !home.is_empty() && home != "/" { must(!text.contains(home), "HOME path leaked in output")? }
+    }
+    "both base (<base>) and head (<repo>) excerpts and text output scrub checkout and HOME paths"
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

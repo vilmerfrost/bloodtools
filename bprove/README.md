@@ -22,14 +22,16 @@ end of the output on the base:
 
 ## What a proof does not say
 
-Any end of the command on the base that is not 0 counts as red. bprove cannot know why it was red. These reasons have nothing to
-do with the fix, and bprove prints a warning when it sees one:
+Any end of the command on the base that is not 0 counts as red. bprove cannot know every reason it was red:
 
-- The test file is new, so the base does not have it. Commit the test first, or put it into `-- sh -c '...'`.
-- `node_modules`, `.venv`, `venv` or `vendor` is ignored by Git, so the base does not have it.
-- The base ended with 126 or 127: a program was missing there.
-- The command names a file of the head by its full path.
-- The base has Git LFS pointers or empty submodules.
+- If a command-referenced test file exists only in the head and not on the base (and was not passed via `--carry-tests`),
+  bprove refuses `PROVEN_RED_TO_GREEN`, returns `UNPROVEN_MISSING_ON_BASE` (exit `1`), names the missing file, and advises
+  `--carry-tests <path>`.
+- `node_modules`, `.venv`, `venv` or `vendor` is ignored by Git, so the base does not have it (pass `--link-dir DIR` to
+  symlink it into the base checkout; otherwise bprove warns).
+- The base ended with 126 or 127: a program was missing there (bprove warns).
+- The command names a file of the head by its full path (bprove warns).
+- The base has Git LFS pointers or empty submodules (bprove warns).
 
 Read the end of the base output before you trust a proof. Both sides run at once, so a command that needs a fixed port or
 database has to choose another one for each side: it sees `BPROVE_SIDE=base` or `BPROVE_SIDE=head`.
@@ -43,6 +45,7 @@ database has to choose another one for each side: it sees `BPROVE_SIDE=base` or 
 | `BASE_ALREADY_GREEN` | 1 | Green on the base too: the command does not show the fix. |
 | `BASE_FAILED` | 1 | Red on the base, with `--expect-base-pass`. |
 | `HEAD_FAILED` | 1 | Red on the head. |
+| `UNPROVEN_MISSING_ON_BASE` | 1 | Red on the base, green on the head, but a command-referenced file is missing on `--base` (pass `--carry-tests`). |
 | `TIMEOUT` | 124 | A run did not end in time. This counts before all others. |
 | none | 2 | A wrong flag, no command behind `--`, a `--base` that names no commit, an unfinished merge, a folder that the base does not have, or a command that does not start. |
 
@@ -58,6 +61,8 @@ Ctrl-C ends with 130, SIGTERM with 143 and SIGHUP with 129, after the cleanup.
 | `--repeat N` | 1 to 50 runs on each side. Every one has to agree, and a side stops at the first that does not. |
 | `--no-cow-pool` | Build the base from Git, and keep no copy for the next proof. |
 | `--expect-base-pass` | Both sides have to pass. |
+| `--carry-tests PATH` | Copy new or edited test files/dirs from head into the base (repeatable or comma-separated). |
+| `--link-dir DIR` | Symlink a heavy ignored dependency directory (e.g. `node_modules`, `.venv`) into the base (repeatable). |
 | `--json` | One JSON receipt. |
 | `--handle` | One sealed `bsafe` envelope of kind `prove`. It wins over `--json`. |
 | `--keep-base-on-fail` | Leave the base there when the proof fails, and say where. You remove it. |
@@ -91,8 +96,9 @@ with `setsid`, is out of reach. The base goes before bprove ends, also after a f
 `head_tree_hash` is the `reviewed_tree_hash` of `bprep` for the same checkout. Files that the `bsafe` fence protects, and files
 over 64 MiB, stand in it with their size and time.
 
-The excerpts are the last 24 lines of a red side. Secrets that `bsafe` knows and home folders are taken out of them and of the
-command. The name of a handle comes from both commits, the tree of the head and the verdict.
+The excerpts are the last 24 lines of a red side. Base checkout paths are replaced with `<base>`, head checkout paths with
+`<repo>`, `$HOME` with `~`, and secrets or other personal home paths that `bsafe` knows are scrubbed from excerpts, warnings,
+and the recorded command. The name of a handle comes from both commits, the tree of the head and the verdict.
 
 bprove writes one `btelemetry` event per run, without paths and without the command. `BLOODTOOLS_TELEMETRY=0` turns that off.
 

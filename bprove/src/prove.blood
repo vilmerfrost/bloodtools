@@ -82,13 +82,13 @@ fn prepare_overlays(top: str, folder: str, o: Options) -> Overlays needs { std.s
     out
 }
 
-fn copy_carried_file(src: str, dest: str, mode: u16) needs { std.sys.Fs } fails { Refusal } {
+fn copy_carried_file(src: str, dest: str, rel: str, mode: u16) needs { std.sys.Fs } fails { Refusal } {
     let parent = std.path.parent(dest) ?? ""
     if !parent.is_empty() {
         std.sys.Fs.make_dir_all(parent) catch { e => fail io_refusal("--carry-tests", e) }
     }
     if (try std.sys.Fs.lstat(dest)) is .Ok(existing) {
-        if existing.kind is .Dir { fail Refusal { why: "--carry-tests cannot overwrite base directory ${shown(dest)}" } }
+        if existing.kind is .Dir { fail Refusal { why: "--carry-tests cannot overwrite base directory ${shown(rel)}" } }
         std.sys.Fs.remove(dest) catch { e => fail io_refusal("--carry-tests", e) }
     }
     let data = std.sys.Fs.read(src) catch { e => fail io_refusal("--carry-tests", e) }
@@ -105,7 +105,7 @@ fn carry_tree(top: str, checkout: str, rel: str, depth: u64) needs { std.sys.Fs 
     if !resolved.starts_with("$top/") { fail Refusal { why: "--carry-tests path ${shown(rel)} escapes the repository root" } }
     let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src)) catch { e => fail io_refusal("--carry-tests", e) }
     if st.kind is .File {
-        copy_carried_file(src, "$checkout/$rel", st.mode)?
+        copy_carried_file(src, "$checkout/$rel", rel, st.mode)?
         return
     }
     if !(st.kind is .Dir) { return }
@@ -147,7 +147,7 @@ fn unlink_overlays(checkout: str, ov: Overlays) needs { std.sys.Fs } {
     }
 }
 
-struct Done { base: Ended, head: Ended, built: Built, setup_ns: u64, base_excerpt: str, head_excerpt: str }
+struct Done { base: Ended, head: Ended, built: Built, setup_ns: u64, base_excerpt: str, head_excerpt: str, san: PathSanitizer }
 
 /// Runs a proof. `started` is the monotonic time at which the program began, so that the overhead counts all of its work.
 pub fn prove(o: Options, started: u64) -> Receipt
@@ -162,16 +162,18 @@ pub fn prove(o: Options, started: u64) -> Receipt
     if s.head.unmerged.len() > 0 { fail Refusal { why: "the checkout has an unfinished merge (${shown(s.head.unmerged[0])}); finish it first" } }
     if !folder.is_empty() && !s.base.folders.contains(folder) { fail Refusal { why: "the base has no folder ${shown(folder)}" } }
     let vars = std.sys.Env.vars()
+    let home = std.sys.Env.var_non_empty("HOME") ?? ""
     let root = pool_folder()?
     let _ = sweep(root)
     let desk = open_desk(root)?
     let dir = desk.dir.clone()
-    let done = try { on_desk(o, place, s, folder, ov, vars, root, dir, started)? } catch {
+    let done = try { on_desk(o, place, s, folder, ov, vars, home, root, dir, started)? } catch {
         Refusal { why } => { unlink_overlays("$dir/base", ov); let _ = close_desk(move desk, false); fail Refusal { why } },
     }
-    let verdict = decide(o.expect_base_pass, done.base, done.head)
+    let missing = missing_on_base(o, place, s, folder, ov)
+    let verdict = decide(o.expect_base_pass, done.base, done.head, !missing.is_empty())
     let keep = o.keep_base && verdict.exit() != 0
-    let warnings = doubts(o, place, s, folder, ov, done)
+    let warnings = doubts(o, place, s, folder, ov, done, missing)
     if !keep { unlink_overlays("$dir/base", ov) }
     // Both only wait for the disk: removing the files of the base, and asking whether the checkout is still the same.
     let last = std.tasks.par_map([true, false], { look => last_step(look, place, settings, if keep { "" } else { dir }) })
@@ -179,19 +181,20 @@ pub fn prove(o: Options, started: u64) -> Receipt
     let .Some(after) = last[0].clone() else { fail Refusal { why: "the checkout could not be read again after the run" } }
     let stable = after.hash == s.head.hash
     if !stable { warnings.push("the checkout changed while the command ran, so the proof is for the state before it: ${changed(s.head, after)}") }
+    let clean_warnings: Vec<str> = [done.san.sanitize(w) for w in warnings]
     if o.pool && !done.built.warm { tidy_pool(root, now_ms()) }
     let total = std.sys.Clock.now() - started
     let longest = std.num.max(done.base.ns, done.head.ns)
     Receipt {
         tool: "bprove", version: VERSION, ok: verdict.exit() == 0, verdict: verdict.label(), exit_code: verdict.exit(),
-        command: shown(std.text.join(o.command, " ")), folder: shown(folder),
+        command: done.san.sanitize(std.text.join(o.command, " ")), folder: shown(folder),
         repo_hash: repo_hash(place.common), base_ref: shown(o.base), base_sha: s.base.sha.clone(), base_tree: s.base.tree.clone(),
         head_sha: s.head.sha.clone(), head_tree_hash: s.head.hash.clone(), head_tree_stable: stable,
         base_exit: done.base.code, base_runs: done.base.runs, head_exit: done.head.code, head_runs: done.head.runs, repeat: o.repeat,
         timed_out: if done.base.timed_out && done.head.timed_out { "both" } else if done.base.timed_out { "base" } else if done.head.timed_out { "head" } else { "" },
         setup_ms: ms_of(done.setup_ns), base_ms: ms_of(done.base.ns), head_ms: ms_of(done.head.ns), total_ms: ms_of(total), overhead_ms: ms_of(total - std.num.min(longest, total)),
         cache_state: if done.built.warm { "warm" } else { "cold" }, cow_method: done.built.method.clone(), base_files: s.base.files.len(),
-        base_excerpt: done.base_excerpt, head_excerpt: done.head_excerpt, kept_base: if keep { bsafe.handle.strip_home_paths("$dir/base") } else { "" }, warnings,
+        base_excerpt: done.base_excerpt, head_excerpt: done.head_excerpt, kept_base: if keep { bsafe.handle.strip_home_paths("$dir/base") } else { "" }, warnings: clean_warnings,
     }
 }
 
@@ -204,26 +207,25 @@ fn last_step(look: bool, place: bgit.repo.Place, settings: str, dir: str) -> Opt
 
 fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns / 1_000_000, 0).to_u64() }
 
-fn on_desk(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, vars: [(str, str)], root: str, dir: str, started: u64) -> Done
+fn on_desk(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, vars: [(str, str)], home: str, root: str, dir: str, started: u64) -> Done
     needs { std.os.Libc, bcow.CowSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { Refusal }
 {
     let checkout = "$dir/base"
     let built = build_base(place, s.base, root, checkout, o.pool, now_ms())?
     apply_overlays(place.top, checkout, ov)?
+    let san = path_sanitizer(SanitizeRoots { base_root: checkout.clone(), head_root: place.top.clone(), repo_arg: o.repo.clone(), folder: folder.clone(), home: home.clone() })
     let lanes = [lane(.Base, below(checkout, folder), "$dir/base.log", vars), lane(.Head, below(place.top, folder), "$dir/head.log", vars)]
     let race = Race { command: o.command.clone(), timeout_ns: o.timeout_ns, repeat: o.repeat, expect_base_pass: o.expect_base_pass }
     let stop = std.sync.Atomic.new(false)
     let setup_ns = std.sys.Clock.now() - started
     let laps = std.tasks.par_map(lanes, { l => run_lane(l, race, stop) })
-    for l in laps { if !l.trouble.is_empty() { fail Refusal { why: l.trouble.clone() } } }
+    for l in laps { if !l.trouble.is_empty() { fail Refusal { why: san.sanitize(l.trouble) } } }
     let (base, head) = (laps[0].ended, laps[1].ended)
     // Without a program on the head there is no test at all.
-    if head.runs == 1 && head.ns == 0 && (head.code == 127 || head.code == 126) { fail Refusal { why: "the command does not start: ${shown(o.command[0])} is ${if head.code == 127 { "not there" } else { "no program" }}" } }
-    Done {
-        base, head, built, setup_ns,
-        base_excerpt: if base.code == 0 { "" } else { excerpt("$dir/base.log", checkout) },
-        head_excerpt: if head.code == 0 { "" } else { excerpt("$dir/head.log", checkout) },
-    }
+    if head.runs == 1 && head.ns == 0 && (head.code == 127 || head.code == 126) { fail Refusal { why: "the command does not start: ${san.sanitize(o.command[0])} is ${if head.code == 127 { "not there" } else { "no program" }}" } }
+    let base_excerpt = if base.code == 0 { "" } else { excerpt("$dir/base.log", san) }
+    let head_excerpt = if head.code == 0 { "" } else { excerpt("$dir/head.log", san) }
+    Done { base, head, built, setup_ns, base_excerpt, head_excerpt, san }
 }
 
 /// Up to three paths that differ between two states of the checkout.
@@ -242,24 +244,69 @@ fn overlaid(rel: str, ov: Overlays) -> bool {
     false
 }
 
-/// Reasons why the base may be red, or green, without the fix having to do with it. They do not change the verdict.
-fn doubts(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, d: Done) -> Vec<str> needs { std.sys.Fs } {
-    let out = d.built.warnings.clone()
-    if s.head.sha == s.base.sha && s.head.dirty.is_empty() { out.push("base and head are the same tree") }
-    if d.base.code == 127 || d.base.code == 126 { out.push("the base ended with ${d.base.code}: a program was missing or could not run there, so the test itself may never have run") }
+struct MissingOnBase { rel: str, carry: str }
+
+fn strip_test_suffix(raw: str) -> str {
+    // `tests/test_a.py::test_b` names `tests/test_a.py`.
+    if (try raw.find("::")) is .Ok(pos) { return raw[..pos].clone() }
+    // `tests/test_a.ts:42` names `tests/test_a.ts` when the suffix is digits.
+    let bytes: [u8] = raw
+    let i = bytes.len()
+    while i > 0 && std.text.is_ascii_digit(bytes[i - 1]) { i -= 1 }
+    if i < bytes.len() && i > 1 && bytes[i - 1] == ':' { return raw[..i - 1].clone() }
+    raw.clone()
+}
+
+fn base_known_paths(s: Survey) -> Set<str> {
     let known: Set<str> = Set.new()
     for f in s.base.files { known.insert(f.path.clone()) }
     for f in s.base.folders { known.insert(f.clone()) }
-    for a in o.command {
-        if a.contains(place.top) { out.push("the command names the head checkout by its full path, so the base run used it too"); continue }
+    known
+}
+
+/// Command-referenced relative paths that exist in the head checkout, are missing on `--base`,
+/// and were not overlaid via `--carry-tests` or `--link-dir`.
+fn missing_on_base(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays) -> Vec<MissingOnBase> needs { std.sys.Fs } {
+    let known = base_known_paths(s)
+    let seen: Set<str> = Set.new()
+    let out: Vec<MissingOnBase> = []
+    let base_dir = if folder.is_empty() { "." } else { folder.clone() }
+    for idx in 0..o.command.len() {
+        let a = o.command[idx]
         if a.is_empty() || a.starts_with("-") || a.starts_with("/") { continue }
-        // `tests/test_a.py::test_b` names a file too.
-        let file = std.path.normalize(below(folder, "")).clone()
-        let rel = std.path.normalize(std.path.join(if folder.is_empty() { "." } else { file }, a[..a.find("::") ?? a.len()].clone()))
-        if rel.starts_with("..") || known.contains(rel) || overlaid(rel, ov) || !(std.sys.Fs.exists("${place.top}/$rel") ?? false) { continue }
-        if d.base.code != 0 { out.push("the base does not have ${shown(rel)}, so it may be red for that reason alone") }
+        // Bare program names without `/` resolve via PATH, not the repo checkout.
+        if idx == 0 && !a.contains("/") { continue }
+        let raw_rel = std.path.normalize(std.path.join(base_dir, a))
+        let (rel, carry) = if !raw_rel.is_empty() && raw_rel != "." && !raw_rel.starts_with("..") && (std.sys.Fs.exists("${place.top}/$raw_rel") ?? false) {
+            (raw_rel, std.path.normalize(a))
+        } else {
+            let stripped = strip_test_suffix(a)
+            if stripped == a { continue }
+            let sub_rel = std.path.normalize(std.path.join(base_dir, stripped))
+            if sub_rel.is_empty() || sub_rel == "." || sub_rel.starts_with("..") || !(std.sys.Fs.exists("${place.top}/$sub_rel") ?? false) { continue }
+            (sub_rel, std.path.normalize(stripped))
+        }
+        if known.contains(rel) || overlaid(rel, ov) { continue }
+        if seen.insert(rel.clone()) { out.push(MissingOnBase { rel, carry }) }
+    }
+    out
+}
+
+/// Reasons why the base may be red, or green, without the fix having to do with it.
+/// Missing command-referenced files on `--base` also prevent `PROVEN_RED_TO_GREEN`.
+fn doubts(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, d: Done, missing: [MissingOnBase]) -> Vec<str> needs { std.sys.Fs } {
+    let out = d.built.warnings.clone()
+    if s.head.sha == s.base.sha && s.head.dirty.is_empty() { out.push("base and head are the same tree") }
+    if d.base.code == 127 || d.base.code == 126 { out.push("the base ended with ${d.base.code}: a program was missing or could not run there, so the test itself may never have run") }
+    let known = base_known_paths(s)
+    for a in o.command {
+        let names_head = a.contains(place.top) || d.san.rules.any({ r => r.mark == "<repo>" && a.contains(r.root) })
+        if names_head { out.push("the command names the head checkout by its full path, so the base run used it too"); continue }
     }
     if d.base.code != 0 {
+        for m in missing {
+            out.push("the base does not have ${shown(m.rel)}; pass --carry-tests ${shown(m.carry)} to run it on the base")
+        }
         for name in ["node_modules", ".venv", "venv", "vendor"] {
             for at in [name.clone(), if folder.is_empty() { name.clone() } else { "$folder/$name" }] {
                 if known.contains(at) || overlaid(at, ov) || !(std.sys.Fs.exists("${place.top}/$at") ?? false) { continue }

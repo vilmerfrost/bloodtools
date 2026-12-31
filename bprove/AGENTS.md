@@ -29,8 +29,7 @@ top of bloodtools. Everything here is Blood 0.0.28, tests too.
 - The pool drops links. `write_links` makes them after each checkout.
 - The Git folder of the base must hold its own objects. bgit refuses alternates outside of a repository.
 - Raise `LAYOUT` in `src/checkout.blood` when the base is built in another way.
-- A new reason for a false red gets a warning in `doubts`, a check in `doubtful_reds` and a line in the README. It does not
-  change the verdict.
+- Missing command-referenced files on `--base` fail closed with `UNPROVEN_MISSING_ON_BASE` (exit 1) and advise `--carry-tests`. Other reasons for a doubtful red get a warning in `doubts`, a check in `doubtful_reds` and a line in the README.
 - Change `src/tree_hash.blood` in both packages at once. Both tests hold it to the same value, which `shasum` made.
 - Keep functions at 450 lines or less, and put test secrets together at run time.
 - Update [README.md](README.md) in the same commit when a flag, a field, a verdict or a limit changes.

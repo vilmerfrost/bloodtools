@@ -13,13 +13,17 @@ test "verdicts: every pair of ends" {
     let red = Ended { code: 1, runs: 1 }
     let late = Ended { timed_out: true, runs: 1 }
     let gone = Ended { runs: 1 }
-    let table: [(bool, Ended, Ended, Verdict, u8); 11] = [
-        (false, red, green, .ProvenRedToGreen, 0), (false, green, green, .BaseAlreadyGreen, 1), (false, red, red, .HeadFailed, 1), (false, green, red, .HeadFailed, 1),
-        (true, green, green, .ProvenStillGreen, 0), (true, red, green, .BaseFailed, 1), (true, green, red, .HeadFailed, 1),
-        (false, late, green, .Timeout, 124), (false, red, late, .Timeout, 124), (false, gone, late, .Timeout, 124), (true, late, gone, .Timeout, 124),
+    let table: [(bool, Ended, Ended, bool, Verdict, u8); 16] = [
+        (false, red, green, false, .ProvenRedToGreen, 0), (false, green, green, false, .BaseAlreadyGreen, 1),
+        (false, red, red, false, .HeadFailed, 1), (false, green, red, false, .HeadFailed, 1),
+        (true, green, green, false, .ProvenStillGreen, 0), (true, red, green, false, .BaseFailed, 1), (true, green, red, false, .HeadFailed, 1),
+        (false, late, green, false, .Timeout, 124), (false, red, late, false, .Timeout, 124),
+        (false, gone, late, false, .Timeout, 124), (true, late, gone, false, .Timeout, 124),
+        (false, red, green, true, .UnprovenMissingOnBase, 1), (false, green, green, true, .BaseAlreadyGreen, 1),
+        (false, red, red, true, .HeadFailed, 1), (true, red, green, true, .BaseFailed, 1), (false, late, green, true, .Timeout, 124),
     ]
-    for (still, base, head, verdict, code) in table {
-        assert decide(still, base, head) == verdict && verdict.exit() == code
+    for (still, base, head, missing, verdict, code) in table {
+        assert decide(still, base, head, missing) == verdict && verdict.exit() == code
     }
 }
 
@@ -48,15 +52,19 @@ test "output: no colours, no secrets, no folders, and the end of it" {
     assert plain("\u{1b}[31mred\u{1b}[0m \u{1b}]0;title\u{7}x\r\n") == "red x\n" && plain("\u{1b}") == "" && plain("\u{1b}[") == "" && plain("\u{1b}]0") == ""
     assert clipped("a".repeat(240)).len() == 240 && clipped("a".repeat(241)) == "${"a".repeat(240)}.."
     assert clipped("${"a".repeat(239)}\u{e4}b") == "${"a".repeat(239)}.."
+    assert replace_path_root("/tmp/repo/a.js /tmp/repo2/b.js /other/tmp/repo/c.js file:///tmp/repo/d.js", "/tmp/repo", "<repo>")
+        == "<repo>/a.js /tmp/repo2/b.js /other/tmp/repo/c.js file://<repo>/d.js"
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("bprove-out")?
         defer std.r#test.TempDir.close(move tmp)?
         let dir = tmp.path()
-        put(dir, "log", "${"noise\n".repeat(20_000)}\n\nat $dir/base/a.sh in ${planted_home()} with ${planted_token()}\nlast\n")?
-        let text = excerpt("$dir/log", "$dir/base")
-        assert text.lines().len() == EXCERPT_LINES && text.ends_with("\nlast") && text.contains("at <base>/a.sh in ")
-        assert !text.contains("kimberly") && !text.contains("a1B2c3")
-        assert excerpt("$dir/none", dir) == ""
+        let san = path_sanitizer(SanitizeRoots { base_root: "$dir/base", head_root: "$dir/head", repo_arg: "$dir/head", folder: "", home: "$dir/home" })
+        put(dir, "log", "${"noise\n".repeat(20_000)}\n\nat $dir/base/a.sh and $dir/head/b.sh and $dir/home/cfg in ${planted_home()} with ${planted_token()}\nlast\n")?
+        let text = excerpt("$dir/log", san)
+        assert text.lines().len() == EXCERPT_LINES && text.ends_with("\nlast")
+        assert text.contains("at <base>/a.sh and <repo>/b.sh and ~/cfg in ")
+        assert !text.contains(dir) && !text.contains("kimberly") && !text.contains("a1B2c3")
+        assert excerpt("$dir/none", san) == ""
     }
 }
 
@@ -253,5 +261,56 @@ test "carry-tests and link-dir: single-command proof carries tests, links deps, 
         // The warm CoW pool must not retain carried tests or linked dirs on subsequent proofs.
         let r2 = prove(Options { repo: repo.clone(), base: "HEAD", command: ["sh", "-c", "test $$BPROVE_SIDE = head || { test ! -e tests/test_fix.sh && test ! -e node_modules; exit 7; }"] }, std.sys.Clock.now())?
         assert r2.ok && r2.base_exit == 7
+    }
+}
+
+test "missing test on base refuses PROVEN_RED_TO_GREEN unless carried with --carry-tests" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-missing-base")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        // Case 1: latest commit ONLY adds a passing test file (no prod fix).
+        let repo_only = "$dir/only-test"
+        let _ = seeded(repo_only, [("app.sh", "echo 42\n")])?
+        put(repo_only, "test.sh", "test \"$$(sh ./app.sh)\" = 42\n")?
+        let _ = commit_all(repo_only, "add test only")?
+        let r_unproven = prove(Options { repo: repo_only.clone(), base: "HEAD~1", command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+        assert !r_unproven.ok && r_unproven.exit_code == 1 && r_unproven.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_unproven.warnings.any({ w => w.contains("does not have test.sh") && w.contains("--carry-tests test.sh") })
+        let r_carried_noop = prove(Options { repo: repo_only.clone(), base: "HEAD~1", carry_tests: ["test.sh"], command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+        assert !r_carried_noop.ok && r_carried_noop.exit_code == 1 && r_carried_noop.verdict == "BASE_ALREADY_GREEN"
+        // Case 2: latest commit adds a test file AND fixes production code.
+        let repo_fix = "$dir/real-fix"
+        let _ = seeded(repo_fix, [("app.sh", "echo 41\n")])?
+        put(repo_fix, "app.sh", "echo 42\n")?
+        put(repo_fix, "test.sh", "test \"$$(sh ./app.sh)\" = 42\n")?
+        let _ = commit_all(repo_fix, "fix bug and add test")?
+        let r_missing = prove(Options { repo: repo_fix.clone(), base: "HEAD~1", command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+        assert !r_missing.ok && r_missing.exit_code == 1 && r_missing.verdict == "UNPROVEN_MISSING_ON_BASE"
+        let r_proven = prove(Options { repo: repo_fix.clone(), base: "HEAD~1", carry_tests: ["test.sh"], command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+        assert r_proven.ok && r_proven.exit_code == 0 && r_proven.verdict == "PROVEN_RED_TO_GREEN"
+        assert r_proven.warnings.is_empty()
+    }
+}
+
+test "excerpts sanitize head checkout path and HOME identically to base" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-sanitize-head")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let raw_dir = tmp.path()
+        let canonical_dir = std.sys.Fs.resolve(raw_dir)?
+        let repo = "$raw_dir/repo"
+        let canonical_repo = "$canonical_dir/repo"
+        let _ = seeded(repo, [("a.txt", "a\n")])?
+        let home = std.sys.Env.var_non_empty("HOME") ?? ""
+        let r = prove(Options { repo: repo.clone(), base: "HEAD", command: ["sh", "-c", "pwd >&2; echo \"$$HOME/probe\" >&2; exit 1"] }, std.sys.Clock.now())?
+        assert !r.ok && r.exit_code == 1 && r.verdict == "HEAD_FAILED"
+        assert r.base_excerpt.contains("<base>") && r.head_excerpt.contains("<repo>")
+        for field in [r.base_excerpt.clone(), r.head_excerpt.clone(), human(r)] {
+            assert !field.contains(raw_dir) && !field.contains(canonical_dir)
+            assert !field.contains(repo) && !field.contains(canonical_repo)
+            assert !field.contains("bprove-pool")
+            if !home.is_empty() && home != "/" { assert !field.contains(home) }
+        }
     }
 }

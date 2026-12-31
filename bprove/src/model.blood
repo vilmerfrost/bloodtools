@@ -11,7 +11,7 @@ pub enum Side { Base, Head }
 pub fn Side.label(s: Side) -> str { match s { .Base => "base", .Head => "head" } }
 
 @derive(Copy, Eq, Show)
-pub enum Verdict { ProvenRedToGreen, ProvenStillGreen, BaseAlreadyGreen, BaseFailed, HeadFailed, Timeout }
+pub enum Verdict { ProvenRedToGreen, ProvenStillGreen, BaseAlreadyGreen, BaseFailed, HeadFailed, UnprovenMissingOnBase, Timeout }
 
 pub fn Verdict.label(v: Verdict) -> str {
     match v {
@@ -20,11 +20,12 @@ pub fn Verdict.label(v: Verdict) -> str {
         .BaseAlreadyGreen => "BASE_ALREADY_GREEN",
         .BaseFailed => "BASE_FAILED",
         .HeadFailed => "HEAD_FAILED",
+        .UnprovenMissingOnBase => "UNPROVEN_MISSING_ON_BASE",
         .Timeout => "TIMEOUT",
     }
 }
 
-pub fn Verdict.exit(v: Verdict) -> u8 { match v { .ProvenRedToGreen | .ProvenStillGreen => 0, .Timeout => 124, .BaseAlreadyGreen | .BaseFailed | .HeadFailed => 1 } }
+pub fn Verdict.exit(v: Verdict) -> u8 { match v { .ProvenRedToGreen | .ProvenStillGreen => 0, .Timeout => 124, .BaseAlreadyGreen | .BaseFailed | .HeadFailed | .UnprovenMissingOnBase => 1 } }
 
 /// What the verdict means, for a reader who has not seen the words before.
 pub fn Verdict.meaning(v: Verdict) -> str {
@@ -34,6 +35,7 @@ pub fn Verdict.meaning(v: Verdict) -> str {
         .BaseAlreadyGreen => "the command passes on the base too, so it does not show the fix",
         .BaseFailed => "the command fails on the base, and --expect-base-pass asks for a pass",
         .HeadFailed => "the command fails on the head",
+        .UnprovenMissingOnBase => "the command names a file missing on the base; pass --carry-tests to run it there",
         .Timeout => "the command did not end in time",
     }
 }
@@ -43,11 +45,14 @@ pub fn Verdict.meaning(v: Verdict) -> str {
 struct Ended { code: i64 = -1, runs: u64 = 0, timed_out: bool = false, ns: u64 = 0 }
 
 /// A run that did not end proves nothing, so the time counts first. A red head counts before anything that the base says.
-fn decide(expect_base_pass: bool, base: Ended, head: Ended) -> Verdict {
+/// A red base that is missing a command-referenced file (without `--carry-tests`) is never a proven fix.
+priv fn decide(expect_base_pass: bool, base: Ended, head: Ended, missing_on_base: bool) -> Verdict {
     if base.timed_out || head.timed_out { return .Timeout }
     if head.code != 0 { return .HeadFailed }
     if expect_base_pass { return if base.code == 0 { .ProvenStillGreen } else { .BaseFailed } }
-    if base.code == 0 { .BaseAlreadyGreen } else { .ProvenRedToGreen }
+    if base.code == 0 { return .BaseAlreadyGreen }
+    if missing_on_base { return .UnprovenMissingOnBase }
+    .ProvenRedToGreen
 }
 
 /// The answer of one proof, in the order in which `--json` prints it.

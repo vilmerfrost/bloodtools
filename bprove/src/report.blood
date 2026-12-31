@@ -12,7 +12,7 @@ fn ended(code: i64, runs: u64, repeat: u64) -> str {
 }
 
 fn status_line(r: Receipt) -> str {
-    let v = [Verdict.ProvenRedToGreen, .ProvenStillGreen, .BaseAlreadyGreen, .BaseFailed, .HeadFailed, .Timeout]
+    let v = [Verdict.ProvenRedToGreen, .ProvenStillGreen, .BaseAlreadyGreen, .BaseFailed, .HeadFailed, .UnprovenMissingOnBase, .Timeout]
     let meaning = ""
     for one in v { if one.label() == r.verdict { meaning = one.meaning() } }
     let side = if r.timed_out.is_empty() { "" } else if r.timed_out == "both" { " on both sides" } else { " on the ${r.timed_out}" }
