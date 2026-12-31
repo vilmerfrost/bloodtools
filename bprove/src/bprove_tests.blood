@@ -1421,7 +1421,7 @@ test "counterfactual QA refinements: test* names, fixtures, >256 binary bisectio
 
 test "counterfactual QA #16: prod isolation, spectrum boundary, data+edit Case A, and truncated <=8 warning" {
     // 1. Pure unit check for Fix #4: truncated bisection with <= 8 files MUST emit an uncertainty/superset note.
-    let trunc_small = build_case_a_missing("", ["tests/c.sh", "tests/z.sh"], true, Set.new(), .TurnedGreen)
+    let trunc_small = build_case_a_missing("", ["tests/c.sh", "tests/z.sh"], true, Set.new(), Set.new(), .TurnedGreen)
     assert trunc_small.len() == 3
     assert !trunc_small[0].note.is_empty()
     assert trunc_small[0].note.contains("bisection hit its time/run limit")
@@ -1430,10 +1430,10 @@ test "counterfactual QA #16: prod isolation, spectrum boundary, data+edit Case A
     assert trunc_small[1].rel == "tests/c.sh" && trunc_small[1].carry == "tests/c.sh"
     assert trunc_small[2].rel == "tests/z.sh" && trunc_small[2].carry == "tests/z.sh"
 
-    let exact_small = build_case_a_missing("", ["tests/z.sh"], false, Set.new(), .TurnedGreen)
+    let exact_small = build_case_a_missing("", ["tests/z.sh"], false, Set.new(), Set.new(), .TurnedGreen)
     assert exact_small.len() == 1 && exact_small[0].note.is_empty() && exact_small[0].rel == "tests/z.sh"
 
-    let trunc_large = build_case_a_missing("", ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"], true, Set.new(), .TurnedGreen)
+    let trunc_large = build_case_a_missing("", ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"], true, Set.new(), Set.new(), .TurnedGreen)
     assert trunc_large.len() == 1 && trunc_large[0].note.contains("bisection hit its time/run limit")
     assert trunc_large[0].note.contains("verified passing superset")
 
@@ -1945,7 +1945,7 @@ test "counterfactual: tracked runner failure-cause change and test-only edits" {
     )
     let mod_set: Set<str> = Set.new()
     let _ = mod_set.insert("tests/expected")
-    let mod_notes = build_case_a_missing("", ["tests/expected", "tests/price.sh"], false, mod_set, .TurnedGreen)
+    let mod_notes = build_case_a_missing("", ["tests/expected", "tests/price.sh"], false, mod_set, Set.new(), .TurnedGreen)
     assert mod_notes.len() == 2
     assert mod_notes[0].note.contains("older version of tests/expected") && mod_notes[0].note.contains("--carry-tests tests/expected")
     assert mod_notes[1].note.is_empty() && mod_notes[1].rel == "tests/price.sh"
@@ -2175,5 +2175,157 @@ test "counterfactual: edited test/runner-only diffs, assertion duration preserva
         put(repo_tight, "tests/test_app.sh", "val=$$(sh src/app.sh)\ntest \"$$val\" = 42 && test -n \"$$val\" || { echo \"FAIL: tightened check expected=42 got=$$val\"; exit 1; }\n")?
         let r_tight = prove(Options { repo: repo_tight.clone(), base: "HEAD", command: ["sh", "tests/test_app.sh"] }, std.sys.Clock.now())?
         assert r_tight.ok && r_tight.exit_code == 0 && r_tight.verdict == "PROVEN_RED_TO_GREEN" && r_tight.warnings.is_empty()
+    }
+}
+
+test "counterfactual Cold Stress #9: deleted failing tests and standalone data/fixture edits or additions" {
+    // 1. Pure path classification checks: standalone fixtures/data vs production code/root config.
+    for p in [
+        "data/expected.txt", "data/raw.bin", "fixtures/a.bin", "testdata/in.json",
+        "golden/out.txt", "snapshots/ui.snap", "__snapshots__/app.snap",
+        "cases/c1.bin", "samples/s1.dat", "expected.txt", "expected.json",
+        "foo_expected.txt", "foo.expected", "foo.golden", "foo.snap",
+        "bar.dat", "table.csv", "table.tsv", "app/fixtures/a.dat",
+    ] {
+        assert is_standalone_fixture_or_data_path(p)
+    }
+    for p in [
+        "src/value", "src/app.py", "src/config.txt", "src/data/helper.sh", "src/data/expected.txt",
+        "lib/calc.ts", "app/config.ini", "pkg/data/seed.sh", "internal/expected.dat", "cmd/main.go",
+        "config.json", "config/defaults.json", "notes.txt", "requirements.txt", "value", "answer",
+    ] {
+        assert !is_standalone_fixture_or_data_path(p)
+    }
+    let del_set: Set<str> = Set.new()
+    let _ = del_set.insert("test_bad.py")
+    let del_notes = build_case_a_missing("", ["test_bad.py"], false, Set.new(), del_set, .TurnedGreen)
+    assert del_notes.len() == 1
+    assert del_notes[0].note.contains("test_bad.py was deleted on head")
+    assert del_notes[0].note.contains("deleting a failing test or fixture does not prove a fix")
+    assert !del_notes[0].note.contains("--carry-tests")
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-cs9")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        let pytest_cmd: Vec<str> = []
+        for py_bin in ["python3", "python3.14", "python3.13", "python3.12", "python3.11"] {
+            let probe = std.sys.command(py_bin)
+            probe.args = ["-m", "pytest", "--version"]
+            if match try std.sys.Process.run_status(probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false } {
+                pytest_cmd = [py_bin.clone(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+                break
+            }
+        }
+
+        // 2. P0 #1: Deleting a failing test (unconditional shell suite + real pytest when available),
+        //    uncommitted & committed, across cold, warm, and --no-cow-pool -> UNPROVEN_MISSING_ON_BASE.
+        let repo_del_sh = "$dir/cs9-del-sh"
+        let _ = seeded(repo_del_sh, [
+            ("run.sh", "set -e\nfor f in test_*.sh; do sh \"$$f\"; done\n"),
+            ("test_good.sh", "test 2 = 2\n"),
+            ("test_bad.sh", "test 2 = 3\n"),
+        ])?
+        std.sys.Fs.remove("$repo_del_sh/test_bad.sh")?
+        for use_pool in [true, true, false] {
+            let r = prove(Options { repo: repo_del_sh.clone(), base: "HEAD", pool: use_pool, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("test_bad.sh was deleted on head") })
+        }
+        let _ = commit_all(repo_del_sh, "delete failing test")?
+        for use_pool in [true, true, false] {
+            let r = prove(Options { repo: repo_del_sh.clone(), base: "HEAD~1", pool: use_pool, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("test_bad.sh was deleted on head") })
+        }
+
+        if !pytest_cmd.is_empty() {
+            let repo_del_py = "$dir/cs9-del-pytest"
+            let _ = seeded(repo_del_py, [
+                (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+                ("test_good.py", "def test_good():\n    assert 1 + 1 == 2\n"),
+                ("test_bad.py", "def test_bad():\n    assert 1 + 1 == 3\n"),
+            ])?
+            std.sys.Fs.remove("$repo_del_py/test_bad.py")?
+            for use_pool in [true, true, false] {
+                let r = prove(Options { repo: repo_del_py.clone(), base: "HEAD", pool: use_pool, command: pytest_cmd.clone() }, std.sys.Clock.now())?
+                assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+                assert r.warnings.any({ w => w.contains("test_bad.py was deleted on head") })
+            }
+            let _ = commit_all(repo_del_py, "rm test_bad.py")?
+            for use_pool in [true, true, false] {
+                let r = prove(Options { repo: repo_del_py.clone(), base: "HEAD~1", pool: use_pool, command: pytest_cmd.clone() }, std.sys.Clock.now())?
+                assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+                assert r.warnings.any({ w => w.contains("test_bad.py was deleted on head") })
+            }
+
+            // Control: genuine src/app.py fix alongside deleting an obsolete test -> PROVEN_RED_TO_GREEN.
+            let repo_ctrl_py = "$dir/cs9-ctrl-pytest"
+            let _ = seeded(repo_ctrl_py, [
+                (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+                ("src/app.py", "def answer():\n    return 41\n"),
+                ("test_app.py", "from src.app import answer\ndef test_answer():\n    assert answer() == 42\n"),
+                ("test_obsolete.py", "def test_old():\n    assert True\n"),
+            ])?
+            put(repo_ctrl_py, "src/app.py", "def answer():\n    return 42\n")?
+            std.sys.Fs.remove("$repo_ctrl_py/test_obsolete.py")?
+            let r_cp = prove(Options { repo: repo_ctrl_py.clone(), base: "HEAD", command: pytest_cmd.clone() }, std.sys.Clock.now())?
+            assert r_cp.ok && r_cp.exit_code == 0 && r_cp.verdict == "PROVEN_RED_TO_GREEN" && r_cp.warnings.is_empty()
+        }
+
+        // 3. P0 #2a: Modified data/expected.txt (uncommitted & committed, cold/warm/--no-cow-pool) -> refused.
+        let repo_mod = "$dir/cs9-mod-data"
+        let _ = seeded(repo_mod, [
+            ("data/expected.txt", "3\n"),
+            ("test.sh", "test \"$$(cat data/expected.txt)\" = 2\n"),
+        ])?
+        put(repo_mod, "data/expected.txt", "2\n")?
+        for use_pool in [true, true, false] {
+            let r = prove(Options { repo: repo_mod.clone(), base: "HEAD", pool: use_pool, command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("--carry-tests data/expected.txt") })
+        }
+        let rc_mod = prove(Options { repo: repo_mod.clone(), base: "HEAD", carry_tests: ["data/expected.txt"], command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+        assert !rc_mod.ok && rc_mod.exit_code == 1 && rc_mod.verdict == "BASE_ALREADY_GREEN"
+        let _ = commit_all(repo_mod, "edit data/expected.txt")?
+        for use_pool in [true, true, false] {
+            let r = prove(Options { repo: repo_mod.clone(), base: "HEAD~1", pool: use_pool, command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("--carry-tests data/expected.txt") })
+        }
+
+        // 4. P0 #2b: Newly added data/expected.txt with ZERO other test files changed (uncommitted & committed) -> refused.
+        let repo_add = "$dir/cs9-add-data"
+        let _ = seeded(repo_add, [("test.sh", "test -f data/expected.txt\n")])?
+        put(repo_add, "data/expected.txt", "")?
+        for use_pool in [true, true, false] {
+            let r = prove(Options { repo: repo_add.clone(), base: "HEAD", pool: use_pool, command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("--carry-tests data/expected.txt") })
+        }
+        let rc_add = prove(Options { repo: repo_add.clone(), base: "HEAD", carry_tests: ["data/expected.txt"], command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+        assert !rc_add.ok && rc_add.exit_code == 1 && rc_add.verdict == "BASE_ALREADY_GREEN"
+        let _ = commit_all(repo_add, "add data/expected.txt")?
+        for use_pool in [true, true, false] {
+            let r = prove(Options { repo: repo_add.clone(), base: "HEAD~1", pool: use_pool, command: ["sh", "test.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("--carry-tests data/expected.txt") })
+        }
+
+        // 5. Controls: genuine src/value & src/config.txt production fixes (including with deleted obsolete test) -> PROVEN_RED_TO_GREEN.
+        let repo_ctrl = "$dir/cs9-ctrl-sh"
+        let _ = seeded(repo_ctrl, [
+            ("src/value", "41\n"),
+            ("src/config.txt", "off\n"),
+            ("run.sh", "set -e\nfor f in test_*.sh; do sh \"$$f\"; done\n"),
+            ("test_app.sh", "test \"$$(cat src/value)\" = 42 && test \"$$(cat src/config.txt)\" = on\n"),
+            ("test_obsolete.sh", "test 1 = 1\n"),
+        ])?
+        put(repo_ctrl, "src/value", "42\n")?
+        put(repo_ctrl, "src/config.txt", "on\n")?
+        std.sys.Fs.remove("$repo_ctrl/test_obsolete.sh")?
+        let r_cs = prove(Options { repo: repo_ctrl.clone(), base: "HEAD", command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert r_cs.ok && r_cs.exit_code == 0 && r_cs.verdict == "PROVEN_RED_TO_GREEN" && r_cs.warnings.is_empty()
     }
 }

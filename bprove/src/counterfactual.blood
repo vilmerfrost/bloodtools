@@ -204,6 +204,53 @@ fn is_fixture_data_ext(name: str) -> bool {
         || low.ends_with(".conf") || low.ends_with(".bin") || low.ends_with(".raw")
 }
 
+fn is_standalone_data_ext(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    low.ends_with(".snap") || low.ends_with(".golden") || low.ends_with(".expected")
+        || low.ends_with(".dat") || low.ends_with(".csv") || low.ends_with(".tsv")
+}
+
+fn is_fixture_or_expected_name(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    if is_standalone_data_ext(low) { return true }
+    if !is_fixture_data_ext(low) && low.contains(".") { return false }
+    has_word_boundary_prefix(low, "expected")
+        || has_word_boundary_prefix(low, "fixture")
+        || has_word_boundary_prefix(low, "fixtures")
+        || has_word_boundary_prefix(low, "golden")
+        || has_word_boundary_prefix(low, "goldens")
+        || has_word_boundary_prefix(low, "snapshot")
+        || has_word_boundary_prefix(low, "snapshots")
+        || low.contains("_expected.") || low.contains(".expected.") || low.contains("-expected.")
+        || low.contains("_fixture.") || low.contains(".fixture.") || low.contains("-fixture.")
+        || low.contains("_golden.") || low.contains(".golden.") || low.contains("-golden.")
+        || low.contains("_snapshot.") || low.contains(".snapshot.") || low.contains("-snapshot.")
+        || low.ends_with("_expected") || low.ends_with("-expected")
+        || low.ends_with("_fixture") || low.ends_with("-fixture")
+        || low.ends_with("_golden") || low.ends_with("-golden")
+        || low.ends_with("_snapshot") || low.ends_with("-snapshot")
+}
+
+/// True when `rel` is an unambiguous fixture/data/snapshot/golden/expected path on its own —
+/// even when zero other test files were added or edited (for added, modified, and deleted files):
+/// - Any file under a fixture directory (`fixtures/`, `fixture/`, `__fixtures__/`, `testdata/`,
+///   `mocks/`, `__mocks__/`, `stubs/`, `snapshots/`, `__snapshots__/`, `goldens/`, `golden/`), OR
+/// - Outside production code directories (`src/`, `lib/`, `pkg/`, `cmd/`, `app/`, `internal/`, `core/`),
+///   any file under `data/`, `cases/`, `samples/`, `sample/` (extension-agnostic), or matching
+///   `expected`/`fixture`/`golden`/`snapshot` names or `.snap`/`.golden`/`.expected`/`.dat`/`.csv`/`.tsv`.
+fn is_standalone_fixture_or_data_path(rel: str) -> bool {
+    let segs: Vec<str> = [s.clone() for s in rel.split("/") if !s.is_empty()]
+    if segs.is_empty() { return false }
+    let in_prod_dir = false
+    for i in 0..(segs.len() - 1) {
+        if is_fixture_like_dir(segs[i]) { return true }
+        if !in_prod_dir && is_data_dir(segs[i]) { return true }
+        if is_prod_code_dir(segs[i]) { in_prod_dir = true }
+    }
+    if in_prod_dir { return false }
+    is_fixture_or_expected_name(segs[segs.len() - 1])
+}
+
 /// True when `rel` lies in a test/fixture directory (`tests/`, `test/`, `__tests__/`, `spec/`,
 /// `specs/`, `t/`, `fixtures/`, `fixture/`, `__fixtures__/`, `testdata/`, `mocks/`, `__mocks__/`,
 /// `stubs/`, `snapshots/`, `__snapshots__/`, `goldens/`, `golden/`), an extra test/check directory
@@ -224,24 +271,15 @@ fn is_test_like_path(rel: str) -> bool {
 }
 
 /// True when `rel` is a fixture/data/sample file eligible to join Case A alongside a head-only test file:
-/// - Any file under a fixture directory (`fixtures/`, `fixture/`, `__fixtures__/`, `testdata/`,
-///   `mocks/`, `__mocks__/`, `stubs/`, `snapshots/`, `__snapshots__/`, `goldens/`, `golden/`), OR
+/// - Any standalone fixture/data path (`is_standalone_fixture_or_data_path`), OR
 /// - Outside production code directories (`src/`, `lib/`, `pkg/`, `cmd/`, `app/`, `internal/`, `core/`),
-///   any file under `data/`, `cases/`, `samples/`, `sample/` (extension-agnostic), or a data/fixture
-///   file extension (`.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.csv`, `.tsv`, `.xml`, `.snap`,
-///   `.golden`, `.expected`, `.out`, `.in`, `.sql`, `.html`, `.md`, `.dat`, `.ini`, `.cfg`, `.conf`,
-///   `.bin`, `.raw`).
+///   any data/fixture file extension (`.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.csv`, `.tsv`, `.xml`,
+///   `.snap`, `.golden`, `.expected`, `.out`, `.in`, `.sql`, `.html`, `.md`, `.dat`, `.ini`, `.cfg`,
+///   `.conf`, `.bin`, `.raw`).
 fn is_case_a_fixture_or_data_path(rel: str) -> bool {
-    let segs: Vec<str> = [s.clone() for s in rel.split("/") if !s.is_empty()]
-    if segs.is_empty() { return false }
-    let in_prod_dir = false
-    for i in 0..(segs.len() - 1) {
-        if is_fixture_like_dir(segs[i]) { return true }
-        if !in_prod_dir && is_data_dir(segs[i]) { return true }
-        if is_prod_code_dir(segs[i]) { in_prod_dir = true }
-    }
-    if in_prod_dir { return false }
-    is_fixture_data_ext(segs[segs.len() - 1])
+    if is_standalone_fixture_or_data_path(rel) { return true }
+    if is_in_prod_code_dir(rel) { return false }
+    is_fixture_data_ext(path_basename(rel))
 }
 
 /// True when `rel` is a non-test production source file under a production code directory
@@ -535,30 +573,41 @@ struct CaseACandidates {
     head_only: Vec<str>,
     modified_base: Vec<str>,
     modified_base_set: Set<str>,
+    deleted_base: Vec<str>,
+    deleted_base_set: Set<str>,
     paths: Vec<str>,
 }
 
 /// Collects Case A counterfactual candidates (sorted):
-/// - `head_only`: when at least one head-only test file exists (uncarried or carried), includes
-///   uncarried head-only test files (by path or content), eligible fixture/data files outside
-///   `src/`/`lib/`, and uncarried files inside head-only test packages named by
+/// - `head_only`: always includes uncarried head-only test files (by path or content) and
+///   standalone fixture/data files (`data/`, `fixtures/`, `testdata/`, `golden/`, `snapshots/`,
+///   `__snapshots__/`, `cases/`, `samples/`, or `expected`/`fixture`/`golden`/`snapshot` names
+///   outside production source dirs), even when zero other test files were added. When at least
+///   one head-only test file exists (uncarried or carried), also includes broader data/fixture
+///   extensions outside `src/`/`lib/` and uncarried files inside head-only test packages named by
 ///   `ModuleNotFoundError` / `Cannot find module`, while NEVER including arbitrary production code
-///   files (such as `src/helper.sh`, `src/spectrum.sh`, or `src/data/helper.sh`).
+///   files (such as `src/helper.sh`, `src/spectrum.sh`, `src/value`, or `src/data/helper.sh`).
 /// - `modified_base`: even when HEAD adds zero new test files, includes uncarried modified base
-///   test/fixture/runner files (by test/fixture path, test content markers, runner filename outside
-///   production source directories, or a directly-invoked script outside production source
-///   directories). Modified base files are tested for turning `--base` green (never for mere
-///   failure-message changes when a genuine production fix also tightens an existing test).
+///   test/fixture/data/runner files (by test/fixture/data path, test content markers on head or
+///   base, runner filename outside production source directories, or a directly-invoked script
+///   outside production source directories). Modified base files are tested for turning `--base`
+///   green (never for mere failure-message changes when a genuine production fix also tightens an
+///   existing test).
+/// - `deleted_base`: includes base test/fixture/data/runner files deleted on HEAD or the working
+///   tree (uncommitted or committed). Counterfactual runs remove them from the disposable base
+///   checkout and check whether removing them (alone or alongside other test/fixture edits) turns
+///   `--base` green without production edits, while keeping genuine fixes that also delete an
+///   obsolete test passing.
 fn collect_case_a_candidates(
-    command: [str], place: bgit.repo.Place, s: Survey, ov: Overlays, folder: str, base_err_raw: str, base_san: PathSanitizer,
+    command: [str], place: bgit.repo.Place, s: Survey, ov: Overlays, folder: str, base_dir: str, base_err_raw: str, base_san: PathSanitizer,
 ) -> CaseACandidates needs { std.sys.Fs } {
     let info = collect_head_only_info(place, s, ov)
     let head_only: Vec<str> = []
     let seen_ho: Set<str> = Set.new()
+    let qual_pkg_dirs: Vec<str> = []
     if info.has_any_test {
         let known = base_known_paths(s)
         let missing_pkg_dirs = extract_missing_pkg_dirs(base_err_raw, base_san, folder)
-        let qual_pkg_dirs: Vec<str> = []
         for pkg_dir in missing_pkg_dirs.items_view() {
             if known.contains(pkg_dir) || is_prod_code_dir_path(pkg_dir) { continue }
             let has_test_child = info.all_head_only.any({ rel =>
@@ -566,13 +615,14 @@ fn collect_case_a_candidates(
             })
             if has_test_child { qual_pkg_dirs.push(pkg_dir.clone()) }
         }
-        for rel in info.uncarried {
-            if info.test_rels.contains(rel)
-                || is_case_a_fixture_or_data_path(rel)
-                || (!qual_pkg_dirs.is_empty() && is_under_any_dir(rel, qual_pkg_dirs))
-            {
-                if seen_ho.insert(rel.clone()) { head_only.push(rel.clone()) }
-            }
+    }
+    for rel in info.uncarried {
+        let include_ho = info.test_rels.contains(rel)
+            || is_standalone_fixture_or_data_path(rel)
+            || (info.has_any_test && (is_case_a_fixture_or_data_path(rel)
+                || (!qual_pkg_dirs.is_empty() && is_under_any_dir(rel, qual_pkg_dirs))))
+        if include_ho && seen_ho.insert(rel.clone()) {
+            head_only.push(rel.clone())
         }
     }
     head_only.sort_by { a, b => a.cmp(b) }
@@ -581,14 +631,35 @@ fn collect_case_a_candidates(
     let canonical_top = std.sys.Fs.resolve(place.top) ?? place.top.clone()
     let modified_base: Vec<str> = []
     let modified_base_set: Set<str> = Set.new()
+    let deleted_base: Vec<str> = []
+    let deleted_base_set: Set<str> = Set.new()
     for f in s.base.files {
         if f.same || is_git_meta_path(f.path) || is_ignored_dep_path(f.path) || overlaid(f.path, ov) { continue }
+        let src = "${place.top}/${f.path}"
+        let deleted = match try std.sys.Fs.lstat(src) {
+            .Ok(_) => false,
+            .Err(e) => e.kind is .NotFound,
+        }
+        if deleted {
+            if f.mode == bgit.tree.GITLINK { continue }
+            let is_del_cand = is_test_like_path(f.path)
+                || is_standalone_fixture_or_data_path(f.path)
+                || (!base_dir.is_empty() && is_test_file_content(base_dir, f.path))
+                || is_runner_like_path(f.path)
+                || (!is_in_prod_code_dir(f.path) && invoked_scripts.contains(f.path))
+            if !is_del_cand { continue }
+            if deleted_base_set.insert(f.path.clone()) {
+                deleted_base.push(f.path.clone())
+            }
+            continue
+        }
         let is_test_or_runner = is_test_like_path(f.path)
+            || is_standalone_fixture_or_data_path(f.path)
             || is_test_file_content(place.top, f.path)
+            || (!base_dir.is_empty() && is_test_file_content(base_dir, f.path))
             || is_runner_like_path(f.path)
             || (!is_in_prod_code_dir(f.path) && invoked_scripts.contains(f.path))
         if !is_test_or_runner { continue }
-        let src = "${place.top}/${f.path}"
         let .Ok(st) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src)) else { continue }
         if !(st.kind is .File) { continue }
         let .Ok(resolved) = try std.sys.Fs.resolve(src) else { continue }
@@ -598,6 +669,7 @@ fn collect_case_a_candidates(
         }
     }
     modified_base.sort_by { a, b => a.cmp(b) }
+    deleted_base.sort_by { a, b => a.cmp(b) }
 
     let paths: Vec<str> = []
     let seen_all: Set<str> = Set.new()
@@ -607,8 +679,11 @@ fn collect_case_a_candidates(
     for rel in modified_base {
         if seen_all.insert(rel.clone()) { paths.push(rel.clone()) }
     }
+    for rel in deleted_base {
+        if seen_all.insert(rel.clone()) { paths.push(rel.clone()) }
+    }
     paths.sort_by { a, b => a.cmp(b) }
-    CaseACandidates { head_only, modified_base, modified_base_set, paths }
+    CaseACandidates { head_only, modified_base, modified_base_set, deleted_base, deleted_base_set, paths }
 }
 
 fn scan_number_end(bytes: [u8], start: u64) -> u64 {
@@ -1078,9 +1153,33 @@ fn is_pytest_no_tests_collected(command: [str], base_code: i64, base_any_raw: st
     command_invokes_pytest(command, 0)
 }
 
-/// Runs the command once on a fresh disposable base checkout `$dir/cf-<step_id>` overlaid with `extra_files`.
+/// Removes a deleted-on-head candidate path from the disposable counterfactual base checkout,
+/// pruning any newly-empty parent directories that also do not exist in the head checkout.
+fn remove_cf_path(top: str, checkout: str, rel: str) -> bool needs { std.sys.Fs, Me } {
+    let target = "$checkout/$rel"
+    if (try std.sys.Fs.lstat(target)) is .Ok(st) {
+        let ok = if st.kind is .Dir {
+            remove_all(target)
+        } else {
+            try { std.sys.Fs.remove(target)?; true } catch { std.sys.IoError { .. } => false }
+        }
+        if !ok { return false }
+    }
+    let cur = std.path.parent(rel) ?? ""
+    while !cur.is_empty() && cur != "." {
+        if (try std.sys.Fs.lstat("$top/$cur")).is_ok() { break }
+        let entries = std.sys.Fs.list("$checkout/$cur") ?? Vec.new<std.sys.DirEntry>()
+        if !entries.is_empty() { break }
+        if (try std.sys.Fs.remove_tree("$checkout/$cur")).is_err() { break }
+        cur = std.path.parent(cur) ?? ""
+    }
+    true
+}
+
+/// Runs the command once on a fresh disposable base checkout `$dir/cf-<step_id>` overlaid with
+/// `extra_files` (copying added/modified paths and removing any paths in `deleted_base`).
 /// Cleans up `$dir/cf-<step_id>` and its logs on every return path without touching `$dir/base` or the CoW pool.
-fn run_cf_once(cf: CfCtx, extra_files: [str], step_id: u64) -> CfResult
+fn run_cf_once(cf: CfCtx, extra_files: [str], deleted_base: Set<str>, step_id: u64) -> CfResult
     needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
 {
     let cf_checkout = "${cf.dir}/cf-$step_id"
@@ -1100,7 +1199,11 @@ fn run_cf_once(cf: CfCtx, extra_files: [str], step_id: u64) -> CfResult
     }
     let canonical_top = std.sys.Fs.resolve(cf.place.top) ?? cf.place.top.clone()
     for rel in extra_files {
-        if (try carry_tree(canonical_top, cf_checkout, rel, 0)).is_err() {
+        if deleted_base.contains(rel) {
+            if !remove_cf_path(canonical_top, cf_checkout, rel) {
+                return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false }
+            }
+        } else if (try carry_tree(canonical_top, cf_checkout, rel, 0)).is_err() {
             return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false }
         }
     }
@@ -1152,7 +1255,7 @@ fn BisectGoal.matches(g: BisectGoal, res: CfResult) -> bool {
 
 /// Finds a minimal subset of `active` such that `base + (fixed ∪ subset)` satisfies `goal`,
 /// given that `base + (fixed ∪ active)` already satisfies `goal`.
-fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], goal: BisectGoal, mut budget: BisectBudget) -> Vec<str>
+fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], deleted_base: Set<str>, goal: BisectGoal, mut budget: BisectBudget) -> Vec<str>
     needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
 {
     if active.len() <= 1 { return active.to_vec() }
@@ -1163,28 +1266,28 @@ fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], goal: BisectGoal, mut b
     let mid = active.len() / 2
     let left = active[..mid].to_vec()
     let right = active[mid..].to_vec()
-    let res_l = run_cf_once(cf, concat_paths(fixed, left), budget.step)
+    let res_l = run_cf_once(cf, concat_paths(fixed, left), deleted_base, budget.step)
     budget.step += 1
     budget.runs += 1
     if goal.matches(res_l) {
-        return bisect_subset(cf, fixed, left, goal, mut budget)
+        return bisect_subset(cf, fixed, left, deleted_base, goal, mut budget)
     }
     if budget.exhausted() {
         budget.truncated = true
         return active.to_vec()
     }
-    let res_r = run_cf_once(cf, concat_paths(fixed, right), budget.step)
+    let res_r = run_cf_once(cf, concat_paths(fixed, right), deleted_base, budget.step)
     budget.step += 1
     budget.runs += 1
     if goal.matches(res_r) {
-        return bisect_subset(cf, fixed, right, goal, mut budget)
+        return bisect_subset(cf, fixed, right, deleted_base, goal, mut budget)
     }
     if budget.exhausted() {
         budget.truncated = true
         return active.to_vec()
     }
-    let min_right = bisect_subset(cf, concat_paths(fixed, left), right, goal, mut budget)
-    let min_left = bisect_subset(cf, concat_paths(fixed, min_right), left, goal, mut budget)
+    let min_right = bisect_subset(cf, concat_paths(fixed, left), right, deleted_base, goal, mut budget)
+    let min_left = bisect_subset(cf, concat_paths(fixed, min_right), left, deleted_base, goal, mut budget)
     concat_paths(min_left, min_right)
 }
 
@@ -1201,18 +1304,25 @@ fn same_path_set(a: [str], b: [str]) -> bool {
 enum CaseARefusal { TurnedGreen, ChangedFailure }
 
 priv fn build_case_a_missing(
-    folder: str, culprits: [str], truncated: bool, modified_base: Set<str>, refusal: CaseARefusal,
+    folder: str, culprits: [str], truncated: bool, modified_base: Set<str>, deleted_base: Set<str>, refusal: CaseARefusal,
 ) -> Vec<MissingOnBase> {
     let changed_only = refusal is .ChangedFailure
     let effect = if changed_only { "changes how --base fails" } else { "turns --base green without production edits" }
     let kind = if changed_only { "failure-changing" } else { "passing" }
     if truncated && culprits.len() > MAX_TRUNCATED_CARRY_HINTS {
+        let has_deleted = culprits.any({ c => deleted_base.contains(c) })
+        let lead = if has_deleted { "applying" } else { "adding" }
+        let hint = if has_deleted {
+            "restore deleted tests or pass --carry-tests for the test files your command needs"
+        } else {
+            "pass --carry-tests for the test files your command needs"
+        }
         return [MissingOnBase {
             rel: "",
             carry: "",
             guarded: false,
             from_layer1: false,
-            note: "adding ${culprits.len()} uncarried test/fixture files $effect (bisection hit its time/run limit before isolating a minimal set; the listed count is a verified $kind superset that may include non-minimal files); pass --carry-tests for the test files your command needs",
+            note: "$lead ${culprits.len()} uncarried test/fixture files $effect (bisection hit its time/run limit before isolating a minimal set; the listed count is a verified $kind superset that may include non-minimal files); $hint",
         }]
     }
     let out: Vec<MissingOnBase> = []
@@ -1228,7 +1338,9 @@ priv fn build_case_a_missing(
     }
     for rel in culprits {
         let carry = carry_for_rel(folder, rel)
-        let note = if modified_base.contains(rel) {
+        let note = if deleted_base.contains(rel) {
+            "${shown(rel)} was deleted on head, and removing it $effect; deleting a failing test or fixture does not prove a fix"
+        } else if modified_base.contains(rel) {
             "the base has an older version of ${shown(rel)}; pass --carry-tests ${shown(carry)} to run it on the base"
         } else {
             ""
@@ -1249,11 +1361,12 @@ priv fn build_case_a_missing(
 ///   Direct unguarded Layer-1 command references are NEVER overruled by Case B.
 ///   Overlays overrulable suspicions onto a disposable base checkout and overrules only when `base + S`
 ///   reproduces the exact same non-zero exit code and normalized error output.
-/// - Case A (when no suspicions remain): overlays all uncarried test/fixture candidate files (including
-///   modified base test/fixture files when zero non-test production files changed) onto a disposable
-///   base checkout (failing closed above `MAX_CF_OVERLAY_FILES`). Refuses both when `base + C` passes
-///   without production edits AND when `base + C` fails for a different reason/exit code (`!cf_failure_preserved`),
-///   using delta debugging (`bisect_subset`) to isolate the exact minimal culprit(s) without decoys.
+/// - Case A (when no suspicions remain): applies all uncarried test/fixture/data/runner candidate
+///   changes (copying head-only and modified base files, and removing deleted base files) onto a
+///   disposable base checkout (failing closed above `MAX_CF_OVERLAY_FILES`). Refuses both when
+///   `base + C` passes without production edits AND when adding head-only files changes why `--base`
+///   fails (`!cf_failure_preserved`), using delta debugging (`bisect_subset`) to isolate the exact
+///   minimal culprit(s) without decoys.
 fn empirical_verify(
     cf: CfCtx, base_code: i64, base_log: str, base_err_log: str, base_san: PathSanitizer, move suspected: Vec<MissingOnBase>,
 ) -> Vec<MissingOnBase>
@@ -1262,7 +1375,7 @@ fn empirical_verify(
     let base_out_raw = read_log_bounded(base_log) ?? ""
     let base_err_raw = if base_err_log.is_empty() { "" } else { read_log_bounded(base_err_log) ?? "" }
     let base_any_raw = if base_err_raw.is_empty() { base_out_raw.clone() } else if base_out_raw.is_empty() { base_err_raw.clone() } else { "$base_out_raw\n$base_err_raw" }
-    let case_a = collect_case_a_candidates(cf.o.command, cf.place, cf.s, cf.ov, cf.folder, base_any_raw, base_san)
+    let case_a = collect_case_a_candidates(cf.o.command, cf.place, cf.s, cf.ov, cf.folder, "${cf.dir}/base", base_any_raw, base_san)
     let candidates = case_a.paths
     let head_only_cands = case_a.head_only
     let pytest_zero_tests = is_pytest_no_tests_collected(cf.o.command, base_code, base_any_raw)
@@ -1271,6 +1384,7 @@ fn empirical_verify(
     let orig_err = normalize_cf_output(base_err_raw, base_san)
     let orig_combined = combine_norm_streams(orig_out, orig_err)
     let orig_pair = StreamPair { out: orig_out, err: orig_err }
+    let empty_deleted: Set<str> = Set.new()
     let step: u64 = 0
     let pinned: Vec<MissingOnBase> = []
     let overrulable: Vec<MissingOnBase> = []
@@ -1286,7 +1400,7 @@ fn empirical_verify(
     // Case B: Verify only Layer-2 suspicions and guarded/passive Layer-1 mentions empirically.
     if !overrulable.is_empty() {
         let sus_rels: Vec<str> = [m.rel.clone() for m in overrulable]
-        let res = run_cf_once(cf, sus_rels, step)
+        let res = run_cf_once(cf, sus_rels, empty_deleted, step)
         step += 1
         let same_failure = if !res.ok_run || res.ended.code == 0 || res.ended.code != base_code {
             false
@@ -1306,14 +1420,14 @@ fn empirical_verify(
             return pinned
         }
         // Subcase B3: Adding `overrulable` to `base` had zero effect on the failure — overrule it!
-        already_checked_candidates = same_path_set(sus_rels, candidates)
+        already_checked_candidates = case_a.deleted_base.is_empty() && same_path_set(sus_rels, candidates)
     }
     if !pinned.is_empty() { return pinned }
 
-    // Case A: Catch false proofs caused by uncarried test/fixture/runner files (head-only AND
-    // modified existing base test/fixture/runner files). Modified base files are checked for
-    // turning `--base` green; head-only files are checked for both turning `--base` green and
-    // changing how `--base` fails (`!cf_failure_preserved`).
+    // Case A: Catch false proofs caused by uncarried test/fixture/data/runner changes (head-only,
+    // modified existing base files, AND deleted base files). Modified and deleted base files are
+    // checked for turning `--base` green; head-only files are checked for both turning `--base`
+    // green and changing how `--base` fails (`!cf_failure_preserved`).
     if !candidates.is_empty() && !already_checked_candidates {
         if candidates.len() > MAX_CF_OVERLAY_FILES {
             return [MissingOnBase {
@@ -1324,22 +1438,22 @@ fn empirical_verify(
                 note: "found ${candidates.len()} uncarried test/fixture files (limit $MAX_CF_OVERLAY_FILES), so --base could not be verified empirically; pass --carry-tests for the test files your command needs",
             }]
         }
-        let res = run_cf_once(cf, candidates, step)
+        let res = run_cf_once(cf, candidates, case_a.deleted_base_set, step)
         step += 1
         if res.ok_run && res.ended.code == 0 {
             let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
             let culprits = if candidates.len() <= 1 {
                 candidates
             } else {
-                bisect_subset(cf, [], candidates, .TurnGreen, mut budget)
+                bisect_subset(cf, [], candidates, case_a.deleted_base_set, .TurnGreen, mut budget)
             }
-            return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, .TurnedGreen)
+            return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, case_a.deleted_base_set, .TurnedGreen)
         }
         if !head_only_cands.is_empty() && !pytest_zero_tests {
-            let ho_res = if case_a.modified_base.is_empty() {
+            let ho_res = if case_a.modified_base.is_empty() && case_a.deleted_base.is_empty() {
                 res
             } else {
-                let r = run_cf_once(cf, head_only_cands, step)
+                let r = run_cf_once(cf, head_only_cands, empty_deleted, step)
                 step += 1
                 r
             }
@@ -1348,9 +1462,9 @@ fn empirical_verify(
                 let culprits = if head_only_cands.len() <= 1 {
                     head_only_cands
                 } else {
-                    bisect_subset(cf, [], head_only_cands, .TurnGreen, mut budget)
+                    bisect_subset(cf, [], head_only_cands, empty_deleted, .TurnGreen, mut budget)
                 }
-                return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, .TurnedGreen)
+                return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, case_a.deleted_base_set, .TurnedGreen)
             }
             if ho_res.ok_run && !cf_failure_preserved(ho_res, base_code, orig_pair) {
                 let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
@@ -1358,9 +1472,9 @@ fn empirical_verify(
                 let culprits = if head_only_cands.len() <= 1 {
                     head_only_cands
                 } else {
-                    bisect_subset(cf, [], head_only_cands, goal, mut budget)
+                    bisect_subset(cf, [], head_only_cands, empty_deleted, goal, mut budget)
                 }
-                return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, .ChangedFailure)
+                return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, case_a.deleted_base_set, .ChangedFailure)
             }
         }
     }
@@ -1378,7 +1492,9 @@ fn empirical_verify(
         if !candidates.is_empty() && candidates.len() <= MAX_TRUNCATED_CARRY_HINTS {
             for rel in candidates {
                 let carry = carry_for_rel(cf.folder, rel)
-                let note = if case_a.modified_base_set.contains(rel) {
+                let note = if case_a.deleted_base_set.contains(rel) {
+                    "${shown(rel)} was deleted on head"
+                } else if case_a.modified_base_set.contains(rel) {
                     "the base has an older version of ${shown(rel)}; pass --carry-tests ${shown(carry)} to run it on the base"
                 } else {
                     ""

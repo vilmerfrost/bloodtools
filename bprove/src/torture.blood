@@ -518,6 +518,8 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_tracked_runner_failure_change(room, path_env)?
     // 14. v0.7.0.1 QA polish: edited test/runner-only diffs, assertion duration preservation, elapsed variance, and tightened test control.
     verify_qa_v0701_fixes(room, path_env)?
+    // 15. Cold Stress #9 finisher: deleted failing tests and standalone data/fixture edits or additions.
+    verify_cold_stress9_fixes(room, path_env)?
     "shell wrappers, recursive eval, counterfactual verification, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
@@ -1451,6 +1453,162 @@ fn verify_qa_v0701_fixes(room: Room, path_env: str) needs { std.sys.Fs, std.sys.
     must(ran_t.code == 0, "qa0701-tightened exit ${ran_t.code}: ${ran_t.err}${ran_t.out}")?
     let rec_t = std.json.decode<Receipt>(ran_t.out) catch { _ => fail Refusal { why: "qa0701-tightened receipt not JSON" } }
     must(rec_t.ok && rec_t.verdict == "PROVEN_RED_TO_GREEN" && rec_t.warnings.is_empty(), "qa0701-tightened did not prove cleanly: ${ran_t.out}")?
+}
+
+fn verify_cold_stress9_fixes(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base_env: Vec<str> = ["BLOODTOOLS_TELEMETRY=0", "PYTHONDONTWRITEBYTECODE=1", path_env.clone()]
+    let pytest_cmd: Vec<str> = []
+    for py_bin in ["python3", "python3.14", "python3.13", "python3.12", "python3.11"] {
+        let probe = std.sys.command(py_bin)
+        probe.args = ["-m", "pytest", "--version"]
+        if match try std.sys.Process.run_status(probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false } {
+            pytest_cmd = [py_bin.clone(), "-m", "pytest", "-q", "-p", "no:cacheprovider"]
+            break
+        }
+    }
+
+    // 1. P0 #1: Deleted failing test (shell runner unconditionally + real pytest when available),
+    //    uncommitted & committed, across cold, warm, and --no-cow-pool -> UNPROVEN_MISSING_ON_BASE.
+    let repo_dsh = "${room.dir}/cs9-del-sh"
+    let _ = seeded(repo_dsh, [
+        ("run.sh", "set -e\nfor f in test_*.sh; do sh \"$$f\"; done\n"),
+        ("test_good.sh", "test 2 = 2\n"),
+        ("test_bad.sh", "test 2 = 3\n"),
+    ])?
+    std.sys.Fs.remove("$repo_dsh/test_bad.sh") catch { e => fail broken(e) }
+    for (mode, extra) in [("cold", ""), ("warm", ""), ("nopool", "--no-cow-pool")] {
+        let args: Vec<str> = ["--repo", repo_dsh.clone(), "--base", "HEAD", "--json"]
+        if !extra.is_empty() { args.push(extra.clone()) }
+        args.push("--"); args.push("sh"); args.push("run.sh")
+        let ran = call(room, args, base_env)?
+        must(ran.code == 1, "cs9-del-sh $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs9-del-sh $mode receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("test_bad.sh was deleted on head") }), "cs9-del-sh $mode did not refuse: ${ran.out}")?
+    }
+    let _ = commit_all(repo_dsh, "rm test_bad.sh")?
+    for (mode, extra) in [("cold", ""), ("warm", ""), ("nopool", "--no-cow-pool")] {
+        let args: Vec<str> = ["--repo", repo_dsh.clone(), "--base", "HEAD~1", "--json"]
+        if !extra.is_empty() { args.push(extra.clone()) }
+        args.push("--"); args.push("sh"); args.push("run.sh")
+        let ran = call(room, args, base_env)?
+        must(ran.code == 1, "cs9-del-sh committed $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs9-del-sh committed $mode receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("test_bad.sh was deleted on head") }), "cs9-del-sh committed $mode did not refuse: ${ran.out}")?
+    }
+
+    if !pytest_cmd.is_empty() {
+        let repo_dpy = "${room.dir}/cs9-del-pytest"
+        let _ = seeded(repo_dpy, [
+            (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+            ("test_good.py", "def test_good():\n    assert 1 + 1 == 2\n"),
+            ("test_bad.py", "def test_bad():\n    assert 1 + 1 == 3\n"),
+        ])?
+        std.sys.Fs.remove("$repo_dpy/test_bad.py") catch { e => fail broken(e) }
+        for (mode, extra) in [("cold", ""), ("warm", ""), ("nopool", "--no-cow-pool")] {
+            let args: Vec<str> = ["--repo", repo_dpy.clone(), "--base", "HEAD", "--json"]
+            if !extra.is_empty() { args.push(extra.clone()) }
+            args.push("--")
+            for c in pytest_cmd { args.push(c.clone()) }
+            let ran = call(room, args, base_env)?
+            must(ran.code == 1, "cs9-del-pytest $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs9-del-pytest $mode receipt not JSON" } }
+            must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("test_bad.py was deleted on head") }), "cs9-del-pytest $mode did not refuse: ${ran.out}")?
+        }
+        let _ = commit_all(repo_dpy, "rm test_bad.py")?
+        for (mode, extra) in [("cold", ""), ("warm", ""), ("nopool", "--no-cow-pool")] {
+            let args: Vec<str> = ["--repo", repo_dpy.clone(), "--base", "HEAD~1", "--json"]
+            if !extra.is_empty() { args.push(extra.clone()) }
+            args.push("--")
+            for c in pytest_cmd { args.push(c.clone()) }
+            let ran = call(room, args, base_env)?
+            must(ran.code == 1, "cs9-del-pytest committed $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs9-del-pytest committed $mode receipt not JSON" } }
+            must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("test_bad.py was deleted on head") }), "cs9-del-pytest committed $mode did not refuse: ${ran.out}")?
+        }
+
+        // Genuine control: src/app.py fix alongside deleting an obsolete test -> PROVEN_RED_TO_GREEN.
+        let repo_cpy = "${room.dir}/cs9-ctrl-pytest"
+        let _ = seeded(repo_cpy, [
+            (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+            ("src/app.py", "def answer():\n    return 41\n"),
+            ("test_app.py", "from src.app import answer\ndef test_answer():\n    assert answer() == 42\n"),
+            ("test_obsolete.py", "def test_old():\n    assert True\n"),
+        ])?
+        put(repo_cpy, "src/app.py", "def answer():\n    return 42\n")?
+        std.sys.Fs.remove("$repo_cpy/test_obsolete.py") catch { e => fail broken(e) }
+        let args_c: Vec<str> = ["--repo", repo_cpy.clone(), "--base", "HEAD", "--json", "--"]
+        for c in pytest_cmd { args_c.push(c.clone()) }
+        let ran_c = call(room, args_c, base_env)?
+        must(ran_c.code == 0, "cs9-ctrl-pytest exit ${ran_c.code}: ${ran_c.err}${ran_c.out}")?
+        let rec_c = std.json.decode<Receipt>(ran_c.out) catch { _ => fail Refusal { why: "cs9-ctrl-pytest receipt not JSON" } }
+        must(rec_c.ok && rec_c.verdict == "PROVEN_RED_TO_GREEN" && rec_c.warnings.is_empty(), "cs9-ctrl-pytest did not prove cleanly: ${ran_c.out}")?
+    }
+
+    // 2. P0 #2a: Modified data/expected.txt (uncommitted & committed, cold/warm/--no-cow-pool) -> refused.
+    let repo_md = "${room.dir}/cs9-mod-data"
+    let _ = seeded(repo_md, [
+        ("data/expected.txt", "3\n"),
+        ("test.sh", "test \"$$(cat data/expected.txt)\" = 2\n"),
+    ])?
+    put(repo_md, "data/expected.txt", "2\n")?
+    for (mode, extra) in [("cold", ""), ("warm", ""), ("nopool", "--no-cow-pool")] {
+        let args: Vec<str> = ["--repo", repo_md.clone(), "--base", "HEAD", "--json"]
+        if !extra.is_empty() { args.push(extra.clone()) }
+        args.push("--"); args.push("sh"); args.push("test.sh")
+        let ran = call(room, args, base_env)?
+        must(ran.code == 1, "cs9-mod-data $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs9-mod-data $mode receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests data/expected.txt") }), "cs9-mod-data $mode did not refuse: ${ran.out}")?
+    }
+    let _ = commit_all(repo_md, "edit data/expected.txt")?
+    for (mode, extra) in [("cold", ""), ("warm", ""), ("nopool", "--no-cow-pool")] {
+        let args: Vec<str> = ["--repo", repo_md.clone(), "--base", "HEAD~1", "--json"]
+        if !extra.is_empty() { args.push(extra.clone()) }
+        args.push("--"); args.push("sh"); args.push("test.sh")
+        let ran = call(room, args, base_env)?
+        must(ran.code == 1, "cs9-mod-data committed $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs9-mod-data committed $mode receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests data/expected.txt") }), "cs9-mod-data committed $mode did not refuse: ${ran.out}")?
+    }
+
+    // 3. P0 #2b: Newly added data/expected.txt with ZERO other test files changed -> refused.
+    let repo_ad = "${room.dir}/cs9-add-data"
+    let _ = seeded(repo_ad, [("test.sh", "test -f data/expected.txt\n")])?
+    put(repo_ad, "data/expected.txt", "")?
+    for (mode, extra) in [("cold", ""), ("warm", ""), ("nopool", "--no-cow-pool")] {
+        let args: Vec<str> = ["--repo", repo_ad.clone(), "--base", "HEAD", "--json"]
+        if !extra.is_empty() { args.push(extra.clone()) }
+        args.push("--"); args.push("sh"); args.push("test.sh")
+        let ran = call(room, args, base_env)?
+        must(ran.code == 1, "cs9-add-data $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs9-add-data $mode receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests data/expected.txt") }), "cs9-add-data $mode did not refuse: ${ran.out}")?
+    }
+    let _ = commit_all(repo_ad, "add data/expected.txt")?
+    for (mode, extra) in [("cold", ""), ("warm", ""), ("nopool", "--no-cow-pool")] {
+        let args: Vec<str> = ["--repo", repo_ad.clone(), "--base", "HEAD~1", "--json"]
+        if !extra.is_empty() { args.push(extra.clone()) }
+        args.push("--"); args.push("sh"); args.push("test.sh")
+        let ran = call(room, args, base_env)?
+        must(ran.code == 1, "cs9-add-data committed $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs9-add-data committed $mode receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests data/expected.txt") }), "cs9-add-data committed $mode did not refuse: ${ran.out}")?
+    }
+
+    // 4. Genuine control: src/value fix alongside deleting an obsolete test -> PROVEN_RED_TO_GREEN.
+    let repo_ctrl = "${room.dir}/cs9-ctrl-sh"
+    let _ = seeded(repo_ctrl, [
+        ("src/value", "41\n"),
+        ("run.sh", "set -e\nfor f in test_*.sh; do sh \"$$f\"; done\n"),
+        ("test_app.sh", "test \"$$(cat src/value)\" = 42\n"),
+        ("test_obsolete.sh", "test 1 = 1\n"),
+    ])?
+    put(repo_ctrl, "src/value", "42\n")?
+    std.sys.Fs.remove("$repo_ctrl/test_obsolete.sh") catch { e => fail broken(e) }
+    let ran_ok = call(room, ["--repo", repo_ctrl.clone(), "--base", "HEAD", "--json", "--", "sh", "run.sh"], base_env)?
+    must(ran_ok.code == 0, "cs9-ctrl-sh exit ${ran_ok.code}: ${ran_ok.err}${ran_ok.out}")?
+    let rec_ok = std.json.decode<Receipt>(ran_ok.out) catch { _ => fail Refusal { why: "cs9-ctrl-sh receipt not JSON" } }
+    must(rec_ok.ok && rec_ok.verdict == "PROVEN_RED_TO_GREEN" && rec_ok.warnings.is_empty(), "cs9-ctrl-sh did not prove cleanly: ${ran_ok.out}")?
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
