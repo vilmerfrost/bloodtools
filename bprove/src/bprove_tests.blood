@@ -1421,7 +1421,7 @@ test "counterfactual QA refinements: test* names, fixtures, >256 binary bisectio
 
 test "counterfactual QA #16: prod isolation, spectrum boundary, data+edit Case A, and truncated <=8 warning" {
     // 1. Pure unit check for Fix #4: truncated bisection with <= 8 files MUST emit an uncertainty/superset note.
-    let trunc_small = build_case_a_missing("", ["tests/c.sh", "tests/z.sh"], true)
+    let trunc_small = build_case_a_missing("", ["tests/c.sh", "tests/z.sh"], true, Set.new(), .TurnedGreen)
     assert trunc_small.len() == 3
     assert !trunc_small[0].note.is_empty()
     assert trunc_small[0].note.contains("bisection hit its time/run limit")
@@ -1430,10 +1430,10 @@ test "counterfactual QA #16: prod isolation, spectrum boundary, data+edit Case A
     assert trunc_small[1].rel == "tests/c.sh" && trunc_small[1].carry == "tests/c.sh"
     assert trunc_small[2].rel == "tests/z.sh" && trunc_small[2].carry == "tests/z.sh"
 
-    let exact_small = build_case_a_missing("", ["tests/z.sh"], false)
+    let exact_small = build_case_a_missing("", ["tests/z.sh"], false, Set.new(), .TurnedGreen)
     assert exact_small.len() == 1 && exact_small[0].note.is_empty() && exact_small[0].rel == "tests/z.sh"
 
-    let trunc_large = build_case_a_missing("", ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"], true)
+    let trunc_large = build_case_a_missing("", ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"], true, Set.new(), .TurnedGreen)
     assert trunc_large.len() == 1 && trunc_large[0].note.contains("bisection hit its time/run limit")
     assert trunc_large[0].note.contains("verified passing superset")
 
@@ -1907,5 +1907,149 @@ test "counterfactual: chained pytest exit 5 after passing tests" {
             assert r_py.ok && r_py.exit_code == 0 && r_py.verdict == "PROVEN_RED_TO_GREEN"
             assert r_py.base_exit == 5 && r_py.warnings.is_empty()
         }
+    }
+}
+
+test "counterfactual: tracked runner failure-cause change and test-only edits" {
+    // 1. Pure checks for error diagnostic classification, failure preservation, and modified-base notes.
+    assert is_error_diagnostic_line("FAIL missing price test")
+    assert is_error_diagnostic_line("FAIL wrong result")
+    assert !is_error_diagnostic_line("coverage")
+    assert normalize_timing_line("  time:  discover=0.22ms  graph=0.10ms  exec=56.24ms  total=123.90ms  rss=48MB")
+        == normalize_timing_line("  time:  discover=0.15ms  graph=0.15ms  exec=67.53ms  total=108.18ms  rss=49MB")
+    assert normalize_timing_line("took 0.12s") == "took <DUR>"
+    assert !cf_failure_preserved(
+        CfResult { ended: Ended { code: 1 }, norm_out: "FAIL wrong result", norm_err: "", norm_combined: "FAIL wrong result", ok_run: true },
+        1,
+        StreamPair { out: "FAIL missing price test", err: "" },
+    )
+    assert !cf_failure_preserved(
+        CfResult { ended: Ended { code: 1 }, norm_out: "", norm_err: "FAIL wrong result", norm_combined: "FAIL wrong result", ok_run: true },
+        1,
+        StreamPair { out: "", err: "FAIL missing price test" },
+    )
+    assert !cf_failure_preserved(
+        CfResult { ended: Ended { code: 1 }, norm_out: "FAIL missing price test", norm_err: "", norm_combined: "FAIL missing price test", ok_run: true },
+        2,
+        StreamPair { out: "FAIL missing price test", err: "" },
+    )
+    assert cf_failure_preserved(
+        CfResult { ended: Ended { code: 1 }, norm_out: "coverage", norm_err: "Traceback...\nAssertionError", norm_combined: "coverage\nTraceback...\nAssertionError", ok_run: true },
+        1,
+        StreamPair { out: "", err: "Traceback...\nAssertionError" },
+    )
+    assert cf_failure_preserved(
+        CfResult { ended: Ended { code: 1 }, norm_out: "", norm_err: "coverage\nTraceback...\nAssertionError", norm_combined: "coverage\nTraceback...\nAssertionError", ok_run: true },
+        1,
+        StreamPair { out: "", err: "Traceback...\nAssertionError" },
+    )
+    let mod_set: Set<str> = Set.new()
+    let _ = mod_set.insert("tests/expected")
+    let mod_notes = build_case_a_missing("", ["tests/expected", "tests/price.sh"], false, mod_set, .TurnedGreen)
+    assert mod_notes.len() == 2
+    assert mod_notes[0].note.contains("older version of tests/expected") && mod_notes[0].note.contains("--carry-tests tests/expected")
+    assert mod_notes[1].note.is_empty() && mod_notes[1].rel == "tests/price.sh"
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-cf-runsh")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        // 2. Astra's exact run.sh reproduction: stdout & stderr variants, with & without CoW pool, uncommitted & committed.
+        for (slug, redir) in [("stdout", ""), ("stderr", " >&2")] {
+            let repo = "$dir/astra-$slug"
+            let _ = seeded(repo, [
+                ("src/price.sh", "echo 42\n"),
+                ("tests/expected", "41\n"),
+                ("run.sh", "test -f tests/price.sh || { echo \"FAIL missing price test\"$redir; exit 1; }\nsh tests/price.sh\n"),
+            ])?
+            put(repo, "tests/expected", "42\n")?
+            put(repo, "tests/price.sh", "test \"$$(sh src/price.sh)\" = \"$$(cat tests/expected)\" || { echo \"FAIL wrong result\"$redir; exit 1; }\n")?
+            for use_pool in [true, false] {
+                let r = prove(Options { repo: repo.clone(), base: "HEAD", pool: use_pool, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+                assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+                assert r.warnings.any({ w => w.contains("--carry-tests tests/price.sh") })
+                assert r.warnings.any({ w => w.contains("--carry-tests tests/expected") })
+            }
+            // Partial carry of only tests/price.sh must still refuse and advise tests/expected.
+            let r_part = prove(Options { repo: repo.clone(), base: "HEAD", carry_tests: ["tests/price.sh"], command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r_part.ok && r_part.exit_code == 1 && r_part.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_part.warnings.any({ w => w.contains("--carry-tests tests/expected") })
+            // Carrying both proves base is already green.
+            let r_both = prove(Options { repo: repo.clone(), base: "HEAD", carry_tests: ["tests/price.sh", "tests/expected"], command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r_both.ok && r_both.exit_code == 1 && r_both.verdict == "BASE_ALREADY_GREEN"
+
+            // Same reproduction committed (--base HEAD~1).
+            let _ = commit_all(repo, "test-only edits")?
+            let r_com = prove(Options { repo: repo.clone(), base: "HEAD~1", pool: false, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r_com.ok && r_com.exit_code == 1 && r_com.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_com.warnings.any({ w => w.contains("--carry-tests tests/price.sh") })
+            assert r_com.warnings.any({ w => w.contains("--carry-tests tests/expected") })
+        }
+
+        // 3. Silent exit-1 variant (no diagnostics) with test-only edits must still be refused by Case A (c).
+        let repo_silent = "$dir/astra-silent"
+        let _ = seeded(repo_silent, [
+            ("src/price.sh", "echo 42\n"),
+            ("tests/expected", "41\n"),
+            ("run.sh", "test -f tests/price.sh || exit 1\nsh tests/price.sh\n"),
+        ])?
+        put(repo_silent, "tests/expected", "42\n")?
+        put(repo_silent, "tests/price.sh", "test \"$$(sh src/price.sh)\" = \"$$(cat tests/expected)\" || exit 1\n")?
+        let r_sil = prove(Options { repo: repo_silent.clone(), base: "HEAD", command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert !r_sil.ok && r_sil.exit_code == 1 && r_sil.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_sil.warnings.any({ w => w.contains("--carry-tests tests/price.sh") })
+        assert r_sil.warnings.any({ w => w.contains("--carry-tests tests/expected") })
+
+        // 4. Case A (a) directly: even with an unrelated prod edit + decoy test, failure-cause change is refused and bisected cleanly.
+        for (slug, redir) in [("prod-stdout", ""), ("prod-stderr", " >&2")] {
+            let repo = "$dir/astra-$slug"
+            let _ = seeded(repo, [
+                ("src/price.sh", "echo 42\n"),
+                ("src/unrelated.sh", "# v1\n"),
+                ("tests/expected", "41\n"),
+                ("run.sh", "test -f tests/price.sh || { echo \"FAIL missing price test\"$redir; exit 1; }\nsh tests/price.sh\n"),
+            ])?
+            put(repo, "src/unrelated.sh", "# v2\n")?
+            put(repo, "tests/expected", "42\n")?
+            put(repo, "tests/decoy.sh", "exit 0\n")?
+            put(repo, "tests/price.sh", "test \"$$(sh src/price.sh)\" = \"$$(cat tests/expected)\" || { echo \"FAIL wrong result\"$redir; exit 1; }\n")?
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", pool: false, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("--carry-tests tests/price.sh") })
+            assert !r.warnings.any({ w => w.contains("tests/decoy.sh") })
+        }
+
+        // 5. Genuine-fix controls via tracked run.sh with guarded stdout & stderr diagnostic logging -> PROVEN_RED_TO_GREEN.
+        let py_probe = std.sys.command("python3")
+        py_probe.args = ["--version"]
+        let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        if has_py {
+            let repo_g = "$dir/tracked-guarded-log"
+            let _ = seeded(repo_g, [
+                (".gitignore", "__pycache__/\n"),
+                ("cost.py", "def price():\n    return 41\n"),
+                ("check.py", "from cost import price\nassert price() == 42\n"),
+                ("run_out.sh", "if [ -f test_cost.py ]; then echo coverage; fi\npython3 check.py\n"),
+                ("run_err.sh", "if [ -f test_cost.py ]; then echo coverage >&2; fi\npython3 check.py\n"),
+            ])?
+            put(repo_g, "cost.py", "def price():\n    return 42\n")?
+            put(repo_g, "test_cost.py", "from cost import price\ndef test_price():\n    assert price() == 42\n")?
+            for runner in ["run_out.sh", "run_err.sh"] {
+                let r = prove(Options { repo: repo_g.clone(), base: "HEAD", command: ["sh", runner.clone()] }, std.sys.Clock.now())?
+                assert r.ok && r.exit_code == 0 && r.verdict == "PROVEN_RED_TO_GREEN" && r.warnings.is_empty()
+            }
+        }
+
+        // 6. Genuine root config fix + new head-only test -> PROVEN_RED_TO_GREEN (config.json is never classified as test-only).
+        let repo_cfg = "$dir/root-config-fix"
+        let _ = seeded(repo_cfg, [
+            ("config.json", "{\"ok\": false}\n"),
+            ("tests/existing.sh", "grep -q true config.json\n"),
+        ])?
+        put(repo_cfg, "config.json", "{\"ok\": true}\n")?
+        put(repo_cfg, "tests/test_new.sh", "grep -q true config.json\n")?
+        let r_cfg = prove(Options { repo: repo_cfg.clone(), base: "HEAD", command: ["sh", "tests/existing.sh"] }, std.sys.Clock.now())?
+        assert r_cfg.ok && r_cfg.exit_code == 0 && r_cfg.verdict == "PROVEN_RED_TO_GREEN" && r_cfg.warnings.is_empty()
     }
 }

@@ -514,6 +514,8 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_astra_stress6_finisher(room, path_env)?
     // 12. Cold Stress #7 (pytest exit 5 + arbitrary fixtures, checks/*.sh runner, unsuppressed prod helper stderr, guarded stderr logging).
     verify_cold_stress7(room, path_env)?
+    // 13. Tracked runner failure-cause change & test-only edits (Astra run.sh stdout/stderr repro + guarded tracked runner controls).
+    verify_tracked_runner_failure_change(room, path_env)?
     "shell wrappers, recursive eval, counterfactual verification, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
@@ -1275,6 +1277,79 @@ fn verify_cold_stress7(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Pr
         must(ran_c5.code == 0, "s7 chain5-pytest exit ${ran_c5.code}: ${ran_c5.err}${ran_c5.out}")?
         let rec_c5 = std.json.decode<Receipt>(ran_c5.out) catch { _ => fail Refusal { why: "s7 chain5-pytest receipt not JSON" } }
         must(rec_c5.ok && rec_c5.verdict == "PROVEN_RED_TO_GREEN" && rec_c5.base_exit == 5 && rec_c5.warnings.is_empty(), "s7 chain5-pytest did not prove cleanly: ${ran_c5.out}")?
+    }
+}
+
+fn verify_tracked_runner_failure_change(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base_env: Vec<str> = ["BLOODTOOLS_TELEMETRY=0", path_env.clone()]
+
+    // 1. Astra's exact run.sh reproduction (stdout & stderr variants, with & without --no-cow-pool).
+    for (slug, redir) in [("runsh-stdout", ""), ("runsh-stderr", " >&2")] {
+        let repo = "${room.dir}/$slug"
+        let _ = seeded(repo, [
+            ("src/price.sh", "echo 42\n"),
+            ("tests/expected", "41\n"),
+            ("run.sh", "test -f tests/price.sh || { echo \"FAIL missing price test\"$redir; exit 1; }\nsh tests/price.sh\n"),
+        ])?
+        put(repo, "tests/expected", "42\n")?
+        put(repo, "tests/price.sh", "test \"$$(sh src/price.sh)\" = \"$$(cat tests/expected)\" || { echo \"FAIL wrong result\"$redir; exit 1; }\n")?
+        for no_pool in [false, true] {
+            let args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json"]
+            if no_pool { args.push("--no-cow-pool") }
+            args.push("--")
+            args.push("sh")
+            args.push("run.sh")
+            let ran = call(room, args, base_env)?
+            must(ran.code == 1, "$slug no_pool=$no_pool exit ${ran.code}: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug receipt not JSON" } }
+            must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests tests/price.sh") }) && rec.warnings.any({ w => w.contains("--carry-tests tests/expected") }), "$slug no_pool=$no_pool did not refuse: ${ran.out}")?
+        }
+        let ran_part = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", "tests/price.sh", "--json", "--", "sh", "run.sh"], base_env)?
+        must(ran_part.code == 1 && ran_part.out.contains("UNPROVEN_MISSING_ON_BASE") && ran_part.out.contains("--carry-tests tests/expected"), "$slug partial carry did not refuse: ${ran_part.out}")?
+        let ran_both = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", "tests/price.sh", "--carry-tests", "tests/expected", "--json", "--", "sh", "run.sh"], base_env)?
+        must(ran_both.code == 1 && ran_both.out.contains("BASE_ALREADY_GREEN"), "$slug carried both did not return BASE_ALREADY_GREEN: ${ran_both.out}")?
+    }
+
+    // 2. Failure-cause change even with unrelated prod edit + decoy test (stdout & stderr).
+    for (slug, redir) in [("runsh-prod-stdout", ""), ("runsh-prod-stderr", " >&2")] {
+        let repo = "${room.dir}/$slug"
+        let _ = seeded(repo, [
+            ("src/price.sh", "echo 42\n"),
+            ("src/unrelated.sh", "# v1\n"),
+            ("tests/expected", "41\n"),
+            ("run.sh", "test -f tests/price.sh || { echo \"FAIL missing price test\"$redir; exit 1; }\nsh tests/price.sh\n"),
+        ])?
+        put(repo, "src/unrelated.sh", "# v2\n")?
+        put(repo, "tests/expected", "42\n")?
+        put(repo, "tests/decoy.sh", "exit 0\n")?
+        put(repo, "tests/price.sh", "test \"$$(sh src/price.sh)\" = \"$$(cat tests/expected)\" || { echo \"FAIL wrong result\"$redir; exit 1; }\n")?
+        let ran = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--no-cow-pool", "--json", "--", "sh", "run.sh"], base_env)?
+        must(ran.code == 1, "$slug exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests tests/price.sh") }) && !rec.warnings.any({ w => w.contains("tests/decoy.sh") }), "$slug did not isolate tests/price.sh: ${ran.out}")?
+    }
+
+    // 3. Genuine-fix control: tracked run.sh with guarded diagnostic logging (stdout & stderr) -> PROVEN_RED_TO_GREEN.
+    let py_probe = std.sys.command("python3")
+    py_probe.args = ["--version"]
+    let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+    if has_py {
+        let repo_g = "${room.dir}/runsh-guarded-ctrl"
+        let _ = seeded(repo_g, [
+            (".gitignore", "__pycache__/\n"),
+            ("cost.py", "def price():\n    return 41\n"),
+            ("check.py", "from cost import price\nassert price() == 42\n"),
+            ("run_out.sh", "if [ -f test_cost.py ]; then echo coverage; fi\npython3 check.py\n"),
+            ("run_err.sh", "if [ -f test_cost.py ]; then echo coverage >&2; fi\npython3 check.py\n"),
+        ])?
+        put(repo_g, "cost.py", "def price():\n    return 42\n")?
+        put(repo_g, "test_cost.py", "from cost import price\ndef test_price():\n    assert price() == 42\n")?
+        for runner in ["run_out.sh", "run_err.sh"] {
+            let ran = call(room, ["--repo", repo_g.clone(), "--base", "HEAD", "--json", "--", "sh", runner.clone()], base_env)?
+            must(ran.code == 0, "tracked guarded $runner exit ${ran.code}: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "tracked guarded $runner receipt not JSON" } }
+            must(rec.ok && rec.verdict == "PROVEN_RED_TO_GREEN" && rec.warnings.is_empty(), "tracked guarded $runner did not prove cleanly: ${ran.out}")?
+        }
     }
 }
 

@@ -361,17 +361,28 @@ fn is_under_any_dir(rel: str, dirs: [str]) -> bool {
     false
 }
 
-/// Collects Case A counterfactual candidates from uncarried head-only files (sorted):
+struct CaseACandidates {
+    paths: Vec<str>,
+    modified_base: Set<str>,
+}
+
+/// Collects Case A counterfactual candidates (sorted):
 /// - Requires at least one head-only test file (uncarried OR already carried via `--carry-tests`).
-/// - Includes uncarried head-only test files (by path or content), eligible fixture/data files
+/// - Always includes uncarried head-only test files (by path or content), eligible fixture/data files
 ///   outside `src/`/`lib/`, and uncarried files inside head-only test packages named by
 ///   `ModuleNotFoundError` / `Cannot find module`, while NEVER including arbitrary production code
 ///   files (such as `src/helper.sh`, `src/spectrum.sh`, or `src/data/helper.sh`).
+/// - When zero non-test production files changed (every modified/deleted base file is strictly a
+///   test/fixture file and every head-only file is test/fixture/data), also includes uncarried
+///   modified base test/fixture files (such as `tests/expected`) so test-only edits + new tests
+///   cannot masquerade as a production fix.
 fn collect_case_a_candidates(
     place: bgit.repo.Place, s: Survey, ov: Overlays, folder: str, base_err_raw: str, base_san: PathSanitizer,
-) -> Vec<str> needs { std.sys.Fs } {
+) -> CaseACandidates needs { std.sys.Fs } {
     let info = collect_head_only_info(place, s, ov)
-    if !info.has_any_test { return [] }
+    if !info.has_any_test {
+        return CaseACandidates { paths: [], modified_base: Set.new() }
+    }
     let known = base_known_paths(s)
     let missing_pkg_dirs = extract_missing_pkg_dirs(base_err_raw, base_san, folder)
     let qual_pkg_dirs: Vec<str> = []
@@ -383,15 +394,49 @@ fn collect_case_a_candidates(
         if has_test_child { qual_pkg_dirs.push(pkg_dir.clone()) }
     }
     let candidates: Vec<str> = []
+    let seen: Set<str> = Set.new()
     for rel in info.uncarried {
         if info.test_rels.contains(rel)
             || is_case_a_fixture_or_data_path(rel)
             || (!qual_pkg_dirs.is_empty() && is_under_any_dir(rel, qual_pkg_dirs))
         {
-            candidates.push(rel.clone())
+            if seen.insert(rel.clone()) { candidates.push(rel.clone()) }
         }
     }
-    candidates
+    let zero_prod_changes = info.all_head_only.all({ rel =>
+        info.test_rels.contains(rel)
+            || is_case_a_fixture_or_data_path(rel)
+            || (!qual_pkg_dirs.is_empty() && is_under_any_dir(rel, qual_pkg_dirs))
+    })
+    let modified_base: Set<str> = Set.new()
+    if zero_prod_changes {
+        let canonical_top = std.sys.Fs.resolve(place.top) ?? place.top.clone()
+        let mod_tests: Vec<str> = []
+        for f in s.base.files {
+            if f.same || is_git_meta_path(f.path) || is_ignored_dep_path(f.path) { continue }
+            if !is_test_like_path(f.path) && !is_test_file_content(place.top, f.path) {
+                zero_prod_changes = false
+                break
+            }
+            if overlaid(f.path, ov) { continue }
+            let src = "${place.top}/${f.path}"
+            let .Ok(st) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src)) else { continue }
+            if !(st.kind is .File) { continue }
+            let .Ok(resolved) = try std.sys.Fs.resolve(src) else { continue }
+            if !resolved.starts_with("$canonical_top/") { continue }
+            mod_tests.push(f.path.clone())
+        }
+        if zero_prod_changes {
+            for rel in mod_tests {
+                if seen.insert(rel.clone()) {
+                    candidates.push(rel.clone())
+                    let _ = modified_base.insert(rel.clone())
+                }
+            }
+        }
+    }
+    candidates.sort_by { a, b => a.cmp(b) }
+    CaseACandidates { paths: candidates, modified_base }
 }
 
 fn scan_number_end(bytes: [u8], start: u64) -> u64 {
@@ -446,8 +491,20 @@ fn matches_ascii_ci(bytes: [u8], at: u64, lit: [u8]) -> bool {
     true
 }
 
-/// Normalizes volatile timing/duration numbers (`duration_ms: 0.42`, `# duration_ms 42.1`,
-/// `(0.292ms)`, `in 0.01s`) so identical test failures on `base` and `base + S` compare equal.
+fn scan_mem_unit_end(bytes: [u8], start: u64) -> Option<u64> {
+    if start >= bytes.len() { return .None }
+    for unit in ["kib", "mib", "gib", "kb", "mb", "gb", "b"] {
+        if matches_ascii_ci(bytes, start, unit) {
+            let end = start + unit.len()
+            if end == bytes.len() || !std.text.is_ascii_alnum(bytes[end]) { return .Some(end) }
+        }
+    }
+    .None
+}
+
+/// Normalizes volatile timing/duration and RSS numbers (`duration_ms: 0.42`, `# duration_ms 42.1`,
+/// `(0.292ms)`, `in 0.01s`, `took 0.12s`, `exec=56.24ms`, `rss=48MB`) so identical test failures
+/// on `base` and `base + S` compare equal.
 fn normalize_timing_line(line: str) -> str {
     let bytes: [u8] = line
     let out = std.bytes.Bytes.with_capacity(bytes.len())
@@ -468,6 +525,36 @@ fn normalize_timing_line(line: str) -> str {
                 continue
             }
         }
+        if matches_ascii_ci(bytes, i, "rss=")
+            && (i == 0 || !std.text.is_ascii_alnum(bytes[i - 1]))
+        {
+            let num_start = i + 4
+            let num_end = scan_number_end(bytes, num_start)
+            if num_end > num_start {
+                let u = num_end
+                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+                if scan_mem_unit_end(bytes, u) is .Some(unit_end) {
+                    out.push_bytes(bytes[i..num_start])
+                    out.push_str("<MEM>")
+                    i = unit_end
+                    continue
+                }
+            }
+        }
+        if bytes[i] == '=' {
+            let num_start = i + 1
+            let num_end = scan_number_end(bytes, num_start)
+            if num_end > num_start {
+                let u = num_end
+                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+                if scan_time_unit_end(bytes, u) is .Some(unit_end) {
+                    out.push_byte('=')
+                    out.push_str("<DUR>")
+                    i = unit_end
+                    continue
+                }
+            }
+        }
         if bytes[i] == '(' {
             let num_start = i + 1
             let num_end = scan_number_end(bytes, num_start)
@@ -481,10 +568,11 @@ fn normalize_timing_line(line: str) -> str {
                 }
             }
         }
-        if matches_ascii_ci(bytes, i, "in ")
+        if (matches_ascii_ci(bytes, i, "in ") || matches_ascii_ci(bytes, i, "took "))
             && (i == 0 || bytes[i - 1] == ' ' || bytes[i - 1] == '\t')
         {
-            let num_start = i + 3
+            let kw_len: u64 = if matches_ascii_ci(bytes, i, "in ") { 3 } else { 5 }
+            let num_start = i + kw_len
             let num_end = scan_number_end(bytes, num_start)
             if num_end > num_start {
                 let u = num_end
@@ -530,6 +618,8 @@ fn is_error_diagnostic_line(line: str) -> bool {
         || trimmed.starts_with("exception:")
         || trimmed.starts_with("failed ")
         || trimmed.starts_with("fail:")
+        || trimmed.starts_with("fail ")
+        || trimmed == "fail"
         || trimmed.contains("error:")
         || trimmed.contains("exception:")
 }
@@ -750,9 +840,28 @@ fn concat_paths(a: [str], b: [str]) -> Vec<str> {
     out
 }
 
-/// Finds a minimal subset of `active` such that `base + (fixed ∪ subset)` passes (exit 0),
-/// given that `base + (fixed ∪ active)` already passes.
-fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], mut budget: BisectBudget) -> Vec<str>
+/// True when a counterfactual run still fails with the exact same exit code and preserves
+/// the original base failure diagnostics (allowing only extra non-error lines).
+fn cf_failure_preserved(res: CfResult, base_code: i64, orig: StreamPair) -> bool {
+    if !res.ok_run || res.ended.code == 0 || res.ended.code != base_code { return false }
+    guarded_failure_preserved(orig, StreamPair { out: res.norm_out.clone(), err: res.norm_err.clone() })
+}
+
+enum BisectGoal {
+    TurnGreen,
+    ChangeFailure { base_code: i64, orig: StreamPair },
+}
+
+fn BisectGoal.matches(g: BisectGoal, res: CfResult) -> bool {
+    match g {
+        .TurnGreen => res.ok_run && res.ended.code == 0,
+        .ChangeFailure { base_code, orig } => res.ok_run && !cf_failure_preserved(res, base_code, orig),
+    }
+}
+
+/// Finds a minimal subset of `active` such that `base + (fixed ∪ subset)` satisfies `goal`,
+/// given that `base + (fixed ∪ active)` already satisfies `goal`.
+fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], goal: BisectGoal, mut budget: BisectBudget) -> Vec<str>
     needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
 {
     if active.len() <= 1 { return active.to_vec() }
@@ -766,8 +875,8 @@ fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], mut budget: BisectBudge
     let res_l = run_cf_once(cf, concat_paths(fixed, left), budget.step)
     budget.step += 1
     budget.runs += 1
-    if res_l.ok_run && res_l.ended.code == 0 {
-        return bisect_subset(cf, fixed, left, mut budget)
+    if goal.matches(res_l) {
+        return bisect_subset(cf, fixed, left, goal, mut budget)
     }
     if budget.exhausted() {
         budget.truncated = true
@@ -776,15 +885,15 @@ fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], mut budget: BisectBudge
     let res_r = run_cf_once(cf, concat_paths(fixed, right), budget.step)
     budget.step += 1
     budget.runs += 1
-    if res_r.ok_run && res_r.ended.code == 0 {
-        return bisect_subset(cf, fixed, right, mut budget)
+    if goal.matches(res_r) {
+        return bisect_subset(cf, fixed, right, goal, mut budget)
     }
     if budget.exhausted() {
         budget.truncated = true
         return active.to_vec()
     }
-    let min_right = bisect_subset(cf, concat_paths(fixed, left), right, mut budget)
-    let min_left = bisect_subset(cf, concat_paths(fixed, min_right), left, mut budget)
+    let min_right = bisect_subset(cf, concat_paths(fixed, left), right, goal, mut budget)
+    let min_left = bisect_subset(cf, concat_paths(fixed, min_right), left, goal, mut budget)
     concat_paths(min_left, min_right)
 }
 
@@ -797,14 +906,22 @@ fn same_path_set(a: [str], b: [str]) -> bool {
     true
 }
 
-fn build_case_a_missing(folder: str, culprits: [str], truncated: bool) -> Vec<MissingOnBase> {
+@derive(Copy, Eq)
+enum CaseARefusal { TurnedGreen, ChangedFailure }
+
+priv fn build_case_a_missing(
+    folder: str, culprits: [str], truncated: bool, modified_base: Set<str>, refusal: CaseARefusal,
+) -> Vec<MissingOnBase> {
+    let changed_only = refusal is .ChangedFailure
+    let effect = if changed_only { "changes how --base fails" } else { "turns --base green without production edits" }
+    let kind = if changed_only { "failure-changing" } else { "passing" }
     if truncated && culprits.len() > MAX_TRUNCATED_CARRY_HINTS {
         return [MissingOnBase {
             rel: "",
             carry: "",
             guarded: false,
             from_layer1: false,
-            note: "adding ${culprits.len()} uncarried head-only test/fixture files turns --base green without production edits (bisection hit its time/run limit before isolating a minimal set; the listed count is a verified passing superset that may include non-minimal files); pass --carry-tests for the test files your command needs",
+            note: "adding ${culprits.len()} uncarried test/fixture files $effect (bisection hit its time/run limit before isolating a minimal set; the listed count is a verified $kind superset that may include non-minimal files); pass --carry-tests for the test files your command needs",
         }]
     }
     let out: Vec<MissingOnBase> = []
@@ -815,15 +932,22 @@ fn build_case_a_missing(folder: str, culprits: [str], truncated: bool) -> Vec<Mi
             carry: "",
             guarded: false,
             from_layer1: false,
-            note: "bisection hit its time/run limit before isolating a minimal set; the ${culprits.len()} listed $noun form a verified passing superset that may include non-minimal files",
+            note: "bisection hit its time/run limit before isolating a minimal set; the ${culprits.len()} listed $noun form a verified $kind superset that may include non-minimal files",
         })
     }
     for rel in culprits {
+        let carry = carry_for_rel(folder, rel)
+        let note = if modified_base.contains(rel) {
+            "the base has an older version of ${shown(rel)}; pass --carry-tests ${shown(carry)} to run it on the base"
+        } else {
+            ""
+        }
         out.push(MissingOnBase {
             rel: rel.clone(),
-            carry: carry_for_rel(folder, rel),
+            carry,
             guarded: false,
             from_layer1: false,
+            note,
         })
     }
     out
@@ -834,10 +958,11 @@ fn build_case_a_missing(folder: str, culprits: [str], truncated: bool) -> Vec<Mi
 ///   Direct unguarded Layer-1 command references are NEVER overruled by Case B.
 ///   Overlays overrulable suspicions onto a disposable base checkout and overrules only when `base + S`
 ///   reproduces the exact same non-zero exit code and normalized error output.
-/// - Case A (when no suspicions remain): overlays all uncarried test/fixture candidate files onto a
-///   disposable base checkout (failing closed above `MAX_CF_OVERLAY_FILES`). If `base + C` passes
-///   without production edits, binary-search delta debugging (`bisect_subset`) isolates the exact
-///   minimal culprit(s) without ever fabricating unproven decoys.
+/// - Case A (when no suspicions remain): overlays all uncarried test/fixture candidate files (including
+///   modified base test/fixture files when zero non-test production files changed) onto a disposable
+///   base checkout (failing closed above `MAX_CF_OVERLAY_FILES`). Refuses both when `base + C` passes
+///   without production edits AND when `base + C` fails for a different reason/exit code (`!cf_failure_preserved`),
+///   using delta debugging (`bisect_subset`) to isolate the exact minimal culprit(s) without decoys.
 fn empirical_verify(
     cf: CfCtx, base_code: i64, base_log: str, base_err_log: str, base_san: PathSanitizer, move suspected: Vec<MissingOnBase>,
 ) -> Vec<MissingOnBase>
@@ -846,9 +971,14 @@ fn empirical_verify(
     let base_out_raw = read_log_bounded(base_log) ?? ""
     let base_err_raw = if base_err_log.is_empty() { "" } else { read_log_bounded(base_err_log) ?? "" }
     let base_any_raw = if base_err_raw.is_empty() { base_out_raw.clone() } else if base_out_raw.is_empty() { base_err_raw.clone() } else { "$base_out_raw\n$base_err_raw" }
-    let candidates = collect_case_a_candidates(cf.place, cf.s, cf.ov, cf.folder, base_any_raw, base_san)
+    let case_a = collect_case_a_candidates(cf.place, cf.s, cf.ov, cf.folder, base_any_raw, base_san)
+    let candidates = case_a.paths
     let pytest_zero_tests = is_pytest_no_tests_collected(cf.o.command, base_code, base_any_raw)
     if suspected.is_empty() && candidates.is_empty() && !pytest_zero_tests { return move suspected }
+    let orig_out = normalize_cf_output(base_out_raw, base_san)
+    let orig_err = normalize_cf_output(base_err_raw, base_san)
+    let orig_combined = combine_norm_streams(orig_out, orig_err)
+    let orig_pair = StreamPair { out: orig_out, err: orig_err }
     let step: u64 = 0
     let pinned: Vec<MissingOnBase> = []
     let overrulable: Vec<MissingOnBase> = []
@@ -869,13 +999,10 @@ fn empirical_verify(
         let same_failure = if !res.ok_run || res.ended.code == 0 || res.ended.code != base_code {
             false
         } else {
-            let orig_out = normalize_cf_output(base_out_raw, base_san)
-            let orig_err = normalize_cf_output(base_err_raw, base_san)
-            let orig_combined = combine_norm_streams(orig_out, orig_err)
             let all_guarded = overrulable.all({ m => m.guarded })
             if all_guarded {
                 guarded_failure_preserved(
-                    StreamPair { out: orig_out, err: orig_err },
+                    orig_pair,
                     StreamPair { out: res.norm_out, err: res.norm_err },
                 )
             } else {
@@ -891,7 +1018,8 @@ fn empirical_verify(
     }
     if !pinned.is_empty() { return pinned }
 
-    // Case A: Catch false proofs caused by uncarried test/fixture head-only files.
+    // Case A: Catch false proofs caused by uncarried test/fixture files (head-only, plus modified
+    // base test/fixture files when zero non-test production files changed).
     if !candidates.is_empty() && !already_checked_candidates {
         if candidates.len() > MAX_CF_OVERLAY_FILES {
             return [MissingOnBase {
@@ -899,7 +1027,7 @@ fn empirical_verify(
                 carry: "",
                 guarded: false,
                 from_layer1: false,
-                note: "found ${candidates.len()} uncarried head-only test/fixture files (limit $MAX_CF_OVERLAY_FILES), so --base could not be verified empirically; pass --carry-tests for the test files your command needs",
+                note: "found ${candidates.len()} uncarried test/fixture files (limit $MAX_CF_OVERLAY_FILES), so --base could not be verified empirically; pass --carry-tests for the test files your command needs",
             }]
         }
         let res = run_cf_once(cf, candidates, step)
@@ -909,9 +1037,19 @@ fn empirical_verify(
             let culprits = if candidates.len() <= 1 {
                 candidates
             } else {
-                bisect_subset(cf, [], candidates, mut budget)
+                bisect_subset(cf, [], candidates, .TurnGreen, mut budget)
             }
-            return build_case_a_missing(cf.folder, culprits, budget.truncated)
+            return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base, .TurnedGreen)
+        }
+        if res.ok_run && !pytest_zero_tests && !cf_failure_preserved(res, base_code, orig_pair) {
+            let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
+            let goal = BisectGoal.ChangeFailure { base_code, orig: orig_pair }
+            let culprits = if candidates.len() <= 1 {
+                candidates
+            } else {
+                bisect_subset(cf, [], candidates, goal, mut budget)
+            }
+            return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base, .ChangedFailure)
         }
     }
 
@@ -927,11 +1065,18 @@ fn empirical_verify(
         }]
         if !candidates.is_empty() && candidates.len() <= MAX_TRUNCATED_CARRY_HINTS {
             for rel in candidates {
+                let carry = carry_for_rel(cf.folder, rel)
+                let note = if case_a.modified_base.contains(rel) {
+                    "the base has an older version of ${shown(rel)}; pass --carry-tests ${shown(carry)} to run it on the base"
+                } else {
+                    ""
+                }
                 out.push(MissingOnBase {
                     rel: rel.clone(),
-                    carry: carry_for_rel(cf.folder, rel),
+                    carry,
                     guarded: false,
                     from_layer1: false,
+                    note,
                 })
             }
         }
