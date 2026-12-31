@@ -82,12 +82,12 @@ priv fn apply_sync(opts: SyncOptions, mut target: SyncTarget, self_path: str)
                 install_update(update, plan)?
             } catch {
                 CliError.BundleInvalid { detail } => {
-                    if !is_roster_mismatch_error(detail) { fail CliError.BundleInvalid { detail: detail.clone() } }
+                    if !is_roster_mismatch_error(detail, "") { fail CliError.BundleInvalid { detail: detail.clone() } }
                     std.sys.Stdio.eprintln("warning: local update hit CLI roster mismatch; falling back to pinned installer")
                     local_bootstrap_install(opts, target, plan.dir)?
                 },
                 CliError.InvalidArgs { detail } => {
-                    if !is_roster_mismatch_error(detail) { fail CliError.InvalidArgs { detail: detail.clone() } }
+                    if !is_roster_mismatch_error(detail, "") { fail CliError.InvalidArgs { detail: detail.clone() } }
                     std.sys.Stdio.eprintln("warning: local update hit legacy layout; falling back to pinned installer")
                     local_bootstrap_install(opts, target, plan.dir)?
                 },

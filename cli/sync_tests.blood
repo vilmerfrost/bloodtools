@@ -107,6 +107,8 @@ test "sync detects CLI roster boundaries and mismatch errors without masking che
     assert !needs_installer_bootstrap("v0.7.0", "v0.7.1") && !needs_installer_bootstrap("v0.7.0", "v1.2.3")
     for err in [
         "bloodtools update: unexpected executable in release archive: bnew",
+        "bloodtools update: unexpected executable in release archive: bstar",
+        "bloodtools update: unexpected executable in release archive: bhash",
         "bloodtools update: wrong bundle tool count",
         "bloodtools update: release archive has no bprove",
         "bloodtools update: release archive has no bloodtools",
@@ -114,9 +116,16 @@ test "sync detects CLI roster boundaries and mismatch errors without masking che
         "v0.6.7 uses the older release layout without bpython",
         "v0.6.7 uses the older release layout without bpython. Install it with install.sh --version v0.6.7",
         "bssh failed: bloodtools update: wrong bundle tool count",
+        "/tmp/sync-tar-hash/bssh failed: bloodtools update: unexpected executable in release archive: bstar",
     ] {
-        assert is_roster_mismatch_error(err)
+        assert is_roster_mismatch_error(err, "bssh")
     }
+    assert is_roster_mismatch_error("/tmp/custom/bssh-alt failed: bloodtools update: wrong bundle tool count", "/tmp/custom/bssh-alt")
+    assert is_roster_mismatch_error("bssh-alt failed: bloodtools update: unexpected executable in release archive: bstar", "/tmp/custom/bssh-alt")
+    assert is_roster_mismatch_error("/tmp/custom/bssh-alt failed: bloodtools update: unexpected executable in release archive: bhash", "bssh-alt")
+    assert is_roster_mismatch_error("bssh-alt failed: bloodtools update: release archive has no bprove", "bssh-alt")
+    assert !contains_word_phrase("bstar", "tar") && !contains_word_phrase("bhash", "hash")
+    assert contains_word_phrase("bstar tar error", "tar") && contains_word_phrase("bhash invalid hash", "hash")
     for err in [
         "archive missing SHA256SUMS",
         "incomplete release archive: missing bpython standard library",
@@ -125,20 +134,31 @@ test "sync detects CLI roster boundaries and mismatch errors without masking che
         "bloodtools update: incomplete release archive: missing bpython standard library",
         "bloodtools update: wrong bundle tool count: truncated archive",
         "incomplete bundle: missing share/bloodtools/bpython/stdlib/os.py",
+        "incomplete payload: missing bpython",
         "SHA-256 mismatch for asset: expected a, got b",
         "installer checksum mismatch",
         "corrupt bgit",
+        "corrupt tar",
+        "tar error",
         "cannot decompress release: gzip header error",
         "bad tar checksum",
         "invalid signature",
+        "invalid hash",
         "invalid hash in SHA256SUMS",
+        "bloodtools update: unexpected executable in release archive: tar",
+        "bloodtools update: unexpected executable in release archive: hash",
+        "bloodtools update: unexpected executable in release archive: gzip",
+        "bloodtools update: unexpected executable in release archive: bstar; tar error",
         "bundle missing bnew",
         "archive missing bprove",
         "connection refused",
         "network timed out",
     ] {
-        assert !is_roster_mismatch_error(err)
+        assert !is_roster_mismatch_error(err, "bssh")
+        assert !is_roster_mismatch_error("/tmp/custom/bssh-alt failed: $err", "/tmp/custom/bssh-alt")
     }
+    assert !is_roster_mismatch_error("/usr/bin/tar failed: bloodtools update: wrong bundle tool count", "/tmp/custom/bssh-alt")
+    assert !is_roster_mismatch_error("bssh failed: bloodtools update: wrong bundle tool count", "")
 }
 
 test "sync remote refuses installer fallback on archive, stdlib and truncated errors" {
@@ -252,5 +272,75 @@ esac
         assert log.contains("update roster\nbootstrap roster\ndoctor roster\n")
         assert log.contains("bootstrap legacy69\ndoctor legacy69\n") && !log.contains("update legacy69")
         assert log.contains("update badsha\n") && !log.contains("bootstrap badsha")
+    }
+}
+
+test "sync remote handles bstar, bhash and custom --bssh-bin executable names" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("sync-bssh-alt-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = tmp.path()
+        let pin_path = tmp.join("pin.json")?
+        let events = tmp.join("events")?
+        let mock = tmp.join("bssh-alt")?
+        write_fake_tool(mock, r#"#!/bin/sh
+set -eu
+ev="$(dirname "$0")/events"
+case "$1:$2" in
+    exec:bstar)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update bstar" >> "$ev"; echo "bloodtools update: unexpected executable in release archive: bstar" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap bstar" >> "$ev" ;;
+            *'doctor'*) echo "doctor bstar" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    exec:bhash)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update bhash" >> "$ev"; echo "bloodtools update: unexpected executable in release archive: bhash" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap bhash" >> "$ev" ;;
+            *'doctor'*) echo "doctor bhash" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    exec:altcount)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update altcount" >> "$ev"; echo "bloodtools update: wrong bundle tool count" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap altcount" >> "$ev" ;;
+            *'doctor'*) echo "doctor altcount" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    exec:badtar)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update badtar" >> "$ev"; echo "bad tar checksum" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap badtar" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    exec:badhash)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update badhash" >> "$ev"; echo "invalid hash in SHA256SUMS" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap badhash" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
+"#)?
+        let hash = fixture_hash(mock)?
+        std.sys.write_text(pin_path, std.json.encode(fixture_pin("v0.8.0", hash)))?
+        let args: Vec<str> = ["sync", "--pin", pin_path, "--hosts", "bstar,bhash,altcount,badtar,badhash", "--remote-only", "--bssh-bin", mock, "--base-url", "file://$root"]
+        let opts = parse_sync(args)?
+        let report = sync_fleet(mut opts, "")?
+        assert !report.all_ok && report.hosts.len() == 5
+        assert report.hosts[0].status == "updated" && report.hosts[1].status == "updated" && report.hosts[2].status == "updated"
+        assert report.hosts[3].status == "error" && report.hosts[4].status == "error"
+        let log = std.sys.Fs.read_text(events)?
+        assert log.contains("update bstar\nbootstrap bstar\ndoctor bstar\n")
+        assert log.contains("update bhash\nbootstrap bhash\ndoctor bhash\n")
+        assert log.contains("update altcount\nbootstrap altcount\ndoctor altcount\n")
+        assert log.contains("update badtar\n") && !log.contains("bootstrap badtar")
+        assert log.contains("update badhash\n") && !log.contains("bootstrap badhash")
     }
 }

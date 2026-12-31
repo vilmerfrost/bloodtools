@@ -90,13 +90,43 @@ priv fn needs_installer_bootstrap(current_tag: str, target_tag: str) -> bool {
     !supports_update(current_tag) || !supports_update(target_tag) || roster_generation(current_tag) != roster_generation(target_tag)
 }
 
-priv fn update_diagnostic_body(detail: str) -> str {
+priv fn is_diag_word_byte(c: u8) -> bool {
+    (c >= 97u8 && c <= 122u8) || (c >= 48u8 && c <= 57u8) || c == 95u8 || c == 45u8
+}
+
+priv fn contains_word_phrase(text: str, phrase: str) -> bool {
+    if phrase.is_empty() || phrase.len() > text.len() { return false }
+    let start: u64 = 0u64
+    let limit = text.len() - phrase.len()
+    while start <= limit {
+        let slice = text[start..text.len()]
+        let rel = slice.find(phrase) ?? slice.len()
+        if rel >= slice.len() { return false }
+        let at = start + rel
+        let end = at + phrase.len()
+        let left_ok = at == 0u64 || !is_diag_word_byte(text.byte(at - 1u64))
+        let right_ok = end == text.len() || !is_diag_word_byte(text.byte(end))
+        if left_ok && right_ok { return true }
+        start = at + 1u64
+    }
+    false
+}
+
+priv fn update_diagnostic_body(detail: str, bssh_bin: str) -> str {
     let low = std.text.lower(detail.trim())
+    let configured = std.text.lower(bssh_bin.trim())
+    if !configured.is_empty() {
+        let prefix = "$configured failed: "
+        if low.starts_with(prefix) {
+            return low[prefix.len()..low.len()].trim()
+        }
+    }
     let at = low.find(" failed: ") ?? low.len()
     if at < low.len() {
         let prog = low[0..at]
-        if prog == "bssh" || prog.ends_with("/bssh") {
-            low = low[at + 9..low.len()].trim()
+        let base = std.text.lower(parse_argv0_basename(bssh_bin))
+        if !base.is_empty() && (prog == base || prog.ends_with("/$base")) {
+            low = low[at + 9u64..low.len()].trim()
         }
     }
     move low
@@ -105,15 +135,16 @@ priv fn update_diagnostic_body(detail: str) -> str {
 // Detects exact CLI-tool roster mismatch diagnostics emitted by `bloodtools update` so sync can
 // fall back to the SHA-256-verified pinned installer instead of aborting. Never masks checksum,
 // integrity, archive, corruption, or stdlib failures.
-priv fn is_roster_mismatch_error(detail: str) -> bool {
-    let body = update_diagnostic_body(detail)
+priv fn is_roster_mismatch_error(detail: str, bssh_bin: str) -> bool {
+    let body = update_diagnostic_body(detail, bssh_bin)
     for reject in [
-        "sha256", "sha-256", "checksum", "truncated", "corrupt",
-        "gzip", "tar", "standard library", "stdlib", "signature",
-        "hash", "connection refused", "incomplete release archive",
+        "sha256", "sha-256", "sha256sum", "sha256sums", "checksum", "checksums",
+        "truncated", "corrupt", "corrupted", "gzip", "tar", "tarball",
+        "standard library", "stdlib", "signature", "signatures", "hash",
+        "connection refused", "incomplete release archive",
         "incomplete bundle", "incomplete payload",
     ] {
-        if body.contains(reject) { return false }
+        if contains_word_phrase(body, reject) { return false }
     }
     let diag = if body.starts_with("bloodtools update: ") {
         body["bloodtools update: ".len()..body.len()].trim()
@@ -192,7 +223,7 @@ priv fn remote_install(opts: SyncOptions, target: SyncTarget) -> str
         run_remote_install_script(opts, target, REMOTE_UPDATE_BODY)?
     } catch {
         CliError.IoFailed { detail } => {
-            if !is_roster_mismatch_error(detail) { fail CliError.IoFailed { detail: detail.clone() } }
+            if !is_roster_mismatch_error(detail, opts.bssh) { fail CliError.IoFailed { detail: detail.clone() } }
             std.sys.Stdio.eprintln("warning: ${target.row.host} update hit CLI roster mismatch; falling back to pinned installer")
             run_remote_install_script(opts, target, REMOTE_BOOTSTRAP_BODY)?
         },
