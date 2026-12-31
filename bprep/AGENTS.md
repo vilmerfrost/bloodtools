@@ -27,6 +27,7 @@ Run `blood guide` and `blood guide std` before you edit, and read
 - A new rule needs a case that sets it off and a close one that does not, in `src/bprep_tests.blood` or `src/torture.blood`.
 - Put test secrets and home folders together at run time, as `src/fixture.blood` does. bprep must pass on its own sources.
 - Change `src/tree_hash.blood` in both packages at once. Both tests hold it to the same value, which `shasum` made.
+- `COMMON_HOMES` in `src/secrets.blood` never gets a given name. The README lists every name in it; change both at once.
 - Keep functions at 450 lines or less.
 - Do not give scripts to `bsafe.index.extract_file_facts`: in bsafe 0.4.0 it never returns from `export { B as default }`
   inside a namespace. The check `text_integrity` holds bprep to that.

@@ -40,6 +40,22 @@ test "secrets: real shapes count, references and stand-ins do not" {
 test "personal paths: a name in a home folder counts, an example does not" {
     for text in [planted_home(), "file://${planted_home()}", "C:\\Users\\kimberly\\x", "cd ${std.text.join(["", "home", "kimberly"], "/")}"] { assert home_path(text, 0) < text.len() }
     for text in ["/Users/you/app", "/home/runner/work", "/home/user", "src/home/kimberly", "/Users/<name>", "/home/$$USER/x", "/Users/", "/usr/home"] { assert home_path(text, 0) == text.len() }
+    // Names that examples like to use are names of people too.
+    for name in ["alice", "Alice", "bob", "carol", "dave", "eve", "jane", "john"] {
+        for top in ["Users", "home"] { assert home_path("/$top/$name/private", 0) == 0 }
+    }
+    for name in ["<user>", "<name>", "USER", "YOUR_USER", "your-name", "example", "placeholder", "x"] {
+        for top in ["Users", "home"] { let text = "/$top/$name/private"; assert home_path(text, 0) == text.len() }
+    }
+}
+
+test "sleep: an error in a test, and nothing elsewhere" {
+    let code = "import time\ntime.sleep(0.01)\n"
+    provide { std.sys.Host } {
+        assert look_at("test_delay.py", code) == "sleep_in_test:2"
+        assert look_at("delay.py", code) == ""
+        assert look_at("test_delay.py", "# time.sleep(0.01)\nmy_time.sleep(1)\n") == ""
+    }
 }
 
 test "conflicts: a heading in Markdown is no marker" {

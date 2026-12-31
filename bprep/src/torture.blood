@@ -3,9 +3,10 @@ namespace bprep
 // `bprep torture-check --all`: runs this very binary against repositories with planted faults and holds it to its exit codes,
 // its receipt and its time. Every check has a repository of its own, so they run side by side; the time is measured alone.
 
-const CHECKS: [str; 15] = [
-    "clean_repo", "leaks_and_markers", "blood_function_limit", "blood_host_and_catch", "vacuous_asserts", "sql_status", "worktree_overlap",
-    "usage_errors", "base_range", "staged_content", "handle_envelope", "commit_guards", "release_hygiene", "text_integrity", "telemetry_event",
+const CHECKS: [str; 17] = [
+    "clean_repo", "leaks_and_markers", "example_names", "sleep_in_test", "blood_function_limit", "blood_host_and_catch",
+    "vacuous_asserts", "sql_status", "worktree_overlap", "usage_errors", "base_range", "staged_content", "handle_envelope",
+    "commit_guards", "release_hygiene", "text_integrity", "telemetry_event",
 ]
 
 const LATENCY: str = "cold_latency_100_files"
@@ -58,6 +59,8 @@ fn check(name: str, bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Proc
     match name {
         "clean_repo" => clean_repo(bin, dir)?,
         "leaks_and_markers" => leaks_and_markers(bin, dir)?,
+        "example_names" => example_names(bin, dir)?,
+        "sleep_in_test" => sleep_in_test(bin, dir)?,
         "blood_function_limit" => blood_function_limit(bin, dir)?,
         "blood_host_and_catch" => blood_host_and_catch(bin, dir)?,
         "vacuous_asserts" => vacuous_asserts(bin, dir)?,
@@ -107,6 +110,29 @@ fn leaks_and_markers(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Pro
         must(!ran.out.contains("kimberly") && !ran.err.contains("kimberly"), "$form shows the name of a home folder")?
     }
     "a token, a home folder and a conflict found, and none of them shown"
+}
+
+fn example_names(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("a.txt", "a\n")])?
+    put(dir, "example.txt", "/Users/<user>/private\n/home/YOUR_USER/private\n/Users/placeholder/private\n")?
+    must(receipt(bin, dir, [], 0)?.findings.is_empty(), "a stand-in counts as a home folder")?
+    put(dir, "example.txt", "${std.text.join(["", "Users", "alice", "private"], "/")}\n")?
+    let r = receipt(bin, dir, [], 1)?
+    expect(r, "personal_path", 1)?
+    must(r.errors_count == 1 && r.findings[0].path == "example.txt" && r.findings[0].line == 1, "the finding is no error at example.txt:1")?
+    "a given name fails without --strict, a stand-in passes"
+}
+
+fn sleep_in_test(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("a.txt", "a\n")])?
+    let code = "import time\n\ndef test_delay():\n    time.sleep(0.01)\n"
+    put(dir, "delay.py", code)?
+    expect(receipt(bin, dir, [], 0)?, "sleep_in_test", 0)?
+    put(dir, "test_delay.py", code)?
+    let r = receipt(bin, dir, [], 1)?
+    expect(r, "sleep_in_test", 1)?
+    must(r.errors_count == 1 && r.findings[0].path == "test_delay.py" && r.findings[0].line == 4, "the finding is no error at test_delay.py:4")?
+    "fails without --strict in a test, passes in a program"
 }
 
 fn blood_function_limit(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

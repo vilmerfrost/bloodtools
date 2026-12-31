@@ -38,7 +38,7 @@ fn python_rules(path: str, code: [u8], starts: [u64], is_test: bool, mut out: Ve
     i = std.bytes.find(code, 0, code.len(), "time.sleep(")
     while i < code.len() {
         if i == 0 || !is_name(code[i - 1]) {
-            out.push(finding("sleep_in_test", WARNING, path, line_of(starts, i), "a test that sleeps is slow, and red on a busy machine; wait for the event itself"))
+            out.push(finding("sleep_in_test", ERROR, path, line_of(starts, i), "a test that sleeps is slow, and red on a busy machine; wait for the event itself"))
         }
         i = std.bytes.find(code, i + 11, code.len(), "time.sleep(")
     }

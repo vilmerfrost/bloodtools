@@ -58,7 +58,7 @@ src/jobs.py
 | `blood_write_in_loop`: a write that waits for the disk in every turn | warning |
 | `vacuous_assert`: `assert True`, `expect(true).toBe(true)` and the like | error |
 | `sql_unguarded_status`: `UPDATE .. SET status` that does not check the old status or a version | error |
-| `sleep_in_test`: `time.sleep` in a test | warning |
+| `sleep_in_test`: `time.sleep` in a test | error |
 | `not_checked`: a file over 64 MiB, or one that could not be read | warning |
 
 `commit` adds:
@@ -73,6 +73,16 @@ src/jobs.py
 
 `release` adds the rules for secrets, personal paths, conflict markers, broken text and Blood limits in every tracked file,
 and `dirty_tree` (error) when something differs from HEAD.
+
+`personal_path` lets these folder names pass, in small or capital letters, and no others:
+
+- Stand-ins: `name`, `user`, `username`, `you`, `yourname`, `your_name`, `your-name`, `your_user`, `your-user`, `me`, `someone`,
+  `somebody`, `person`, `example`, `placeholder`, `demo`, `test`, `tester`, `foo`, `bar`, a single letter, and whatever does not
+  begin like a name, such as `<user>`, `<name>` or `$USER`.
+- Accounts of systems and build machines: `runner`, `ubuntu`, `debian`, `vscode`, `node`, `app`, `circleci`, `linuxbrew`,
+  `shared`, `dev`, `root`, `admin`.
+
+Given names always count, also those that examples like to use, such as Alice and Bob. Write `<user>` in their place.
 
 The rules read text and tokens, not a syntax tree, and strings and comments do not set off rules about code. They can miss a
 case. They are no replacement for a compiler, a linter or the tests.
