@@ -2731,7 +2731,7 @@ fn extract_base_log_paths(
             if end > start {
                 let rel = std.path.normalize(line[start..end].clone())
                 let valid = !rel.is_empty() && rel != "." && !rel.starts_with("..") && !rel.starts_with("/")
-                    && !is_ignored_dep_path(rel) && !known.contains(rel) && !overlaid(rel, ov)
+                    && !is_ignored_dep_path(rel) && !is_prod_non_test_path(rel) && !known.contains(rel) && !overlaid(rel, ov)
                 if valid && (std.sys.Fs.exists("$top/$rel") ?? false) && seen.insert(rel.clone()) {
                     out.push(MissingOnBase { rel: rel.clone(), carry: carry_for_rel(folder, rel), from_layer1: false })
                 }
@@ -2800,7 +2800,7 @@ fn dynamic_missing_on_base(
     for m in existing { seen.insert(m.rel.clone()) }
     let candidates: Vec<str> = []
     for rel in s.head_only {
-        if known.contains(rel) || overlaid(rel, ov) || seen.contains(rel) { continue }
+        if known.contains(rel) || overlaid(rel, ov) || seen.contains(rel) || is_prod_non_test_path(rel) { continue }
         if std.sys.Fs.exists("${place.top}/$rel") ?? false { candidates.push(rel.clone()) }
     }
     let out: Vec<MissingOnBase> = []

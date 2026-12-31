@@ -67,6 +67,7 @@ fn is_test_like_dir(seg: str) -> bool {
 fn is_extra_test_dir(seg: str) -> bool {
     let low = std.text.ascii_lower_str(seg)
     low == "ci" || low == "qa" || low == "integration" || low == "e2e" || low == "acceptance" || low == "regression"
+        || low == "checks" || low == "check" || low == "verify"
 }
 
 fn is_fixture_like_dir(seg: str) -> bool {
@@ -78,12 +79,13 @@ fn is_fixture_like_dir(seg: str) -> bool {
 
 fn is_data_dir(seg: str) -> bool {
     let low = std.text.ascii_lower_str(seg)
-    low == "data" || low == "cases"
+    low == "data" || low == "cases" || low == "samples" || low == "sample"
 }
 
 fn is_prod_code_dir(seg: str) -> bool {
     let low = std.text.ascii_lower_str(seg)
-    low == "src" || low == "lib"
+    low == "src" || low == "lib" || low == "pkg" || low == "cmd"
+        || low == "app" || low == "internal" || low == "core"
 }
 
 fn is_in_prod_code_dir(rel: str) -> bool {
@@ -198,46 +200,54 @@ fn is_fixture_data_ext(name: str) -> bool {
         || low.ends_with(".snap") || low.ends_with(".golden") || low.ends_with(".expected")
         || low.ends_with(".out") || low.ends_with(".in") || low.ends_with(".sql")
         || low.ends_with(".html") || low.ends_with(".md")
+        || low.ends_with(".dat") || low.ends_with(".ini") || low.ends_with(".cfg")
+        || low.ends_with(".conf") || low.ends_with(".bin") || low.ends_with(".raw")
 }
 
 /// True when `rel` lies in a test/fixture directory (`tests/`, `test/`, `__tests__/`, `spec/`,
 /// `specs/`, `t/`, `fixtures/`, `fixture/`, `__fixtures__/`, `testdata/`, `mocks/`, `__mocks__/`,
-/// `stubs/`, `snapshots/`, `__snapshots__/`, `goldens/`, `golden/`), an extra test directory outside
-/// `src/`/`lib/` (`ci/`, `qa/`, `integration/`, `e2e/`, `acceptance/`, `regression/`), or matches a
-/// separator-bounded or numeric test/spec filename convention (plus Python's `test<alnum>*.py` outside `src/`/`lib/`).
+/// `stubs/`, `snapshots/`, `__snapshots__/`, `goldens/`, `golden/`), an extra test/check directory
+/// outside production code directories (`ci/`, `qa/`, `integration/`, `e2e/`, `acceptance/`,
+/// `regression/`, `checks/`, `check/`, `verify/`), or matches a separator-bounded or numeric
+/// test/spec filename convention (plus Python's `test<alnum>*.py` outside production code dirs).
 fn is_test_like_path(rel: str) -> bool {
     let segs: Vec<str> = [s.clone() for s in rel.split("/") if !s.is_empty()]
     if segs.is_empty() { return false }
     let in_prod_dir = false
-    let in_extra_test_dir = false
     for i in 0..(segs.len() - 1) {
         if is_test_like_dir(segs[i]) || is_fixture_like_dir(segs[i]) { return true }
+        if !in_prod_dir && is_extra_test_dir(segs[i]) { return true }
         if is_prod_code_dir(segs[i]) { in_prod_dir = true }
-        if is_extra_test_dir(segs[i]) { in_extra_test_dir = true }
     }
-    if !in_prod_dir && in_extra_test_dir { return true }
     let base = segs[segs.len() - 1]
     is_test_like_name(base) || (!in_prod_dir && is_python_test_prefix_name(base))
 }
 
-/// True when `rel` is a fixture/data file eligible to join Case A alongside a head-only test file:
+/// True when `rel` is a fixture/data/sample file eligible to join Case A alongside a head-only test file:
 /// - Any file under a fixture directory (`fixtures/`, `fixture/`, `__fixtures__/`, `testdata/`,
 ///   `mocks/`, `__mocks__/`, `stubs/`, `snapshots/`, `__snapshots__/`, `goldens/`, `golden/`), OR
-/// - Outside `src/`/`lib/`, any file under `data/` or `cases/`, or a non-executable data/fixture file
-///   (`.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.csv`, `.tsv`, `.xml`, `.snap`, `.golden`,
-///   `.expected`, `.out`, `.in`, `.sql`, `.html`, `.md`).
+/// - Outside production code directories (`src/`, `lib/`, `pkg/`, `cmd/`, `app/`, `internal/`, `core/`),
+///   any file under `data/`, `cases/`, `samples/`, `sample/` (extension-agnostic), or a data/fixture
+///   file extension (`.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.csv`, `.tsv`, `.xml`, `.snap`,
+///   `.golden`, `.expected`, `.out`, `.in`, `.sql`, `.html`, `.md`, `.dat`, `.ini`, `.cfg`, `.conf`,
+///   `.bin`, `.raw`).
 fn is_case_a_fixture_or_data_path(rel: str) -> bool {
     let segs: Vec<str> = [s.clone() for s in rel.split("/") if !s.is_empty()]
     if segs.is_empty() { return false }
     let in_prod_dir = false
-    let in_data_dir = false
     for i in 0..(segs.len() - 1) {
         if is_fixture_like_dir(segs[i]) { return true }
+        if !in_prod_dir && is_data_dir(segs[i]) { return true }
         if is_prod_code_dir(segs[i]) { in_prod_dir = true }
-        if is_data_dir(segs[i]) { in_data_dir = true }
     }
     if in_prod_dir { return false }
-    in_data_dir || is_fixture_data_ext(segs[segs.len() - 1])
+    is_fixture_data_ext(segs[segs.len() - 1])
+}
+
+/// True when `rel` is a non-test production source file under a production code directory
+/// (`src/`, `lib/`, `pkg/`, `cmd/`, `app/`, `internal/`, `core/`).
+fn is_prod_non_test_path(rel: str) -> bool {
+    is_in_prod_code_dir(rel) && !is_test_like_path(rel) && !is_case_a_fixture_or_data_path(rel)
 }
 
 fn push_dir_prefixes(norm: str, mut out: Set<str>) {
@@ -506,26 +516,152 @@ fn combine_norm_streams(norm_out: str, norm_err: str) -> str {
     "$norm_out\n$norm_err"
 }
 
-fn stdout_preserves_base_failure(orig_out: str, cf_out: str) -> bool {
-    if orig_out.is_empty() { return false }
-    if cf_out == orig_out
-        || cf_out.ends_with("\n$orig_out")
-        || cf_out.ends_with(" $orig_out")
-        || cf_out.ends_with("\t$orig_out")
-    {
-        return true
+fn is_error_diagnostic_line(line: str) -> bool {
+    let low = std.text.ascii_lower_str(line)
+    let trimmed = strip_leading_ws(low)
+    if trimmed.is_empty() { return false }
+    has_strong_missing_indicator(low)
+        || is_shell_not_found_line(low)
+        || is_assertion_line(low)
+        || trimmed.starts_with("traceback (most recent call last):")
+        || trimmed.starts_with("error:")
+        || trimmed.starts_with("fatal:")
+        || trimmed.starts_with("panic:")
+        || trimmed.starts_with("exception:")
+        || trimmed.starts_with("failed ")
+        || trimmed.starts_with("fail:")
+        || trimmed.contains("error:")
+        || trimmed.contains("exception:")
+}
+
+fn all_non_error_lines(text: str) -> bool {
+    for line in text.lines() {
+        if is_error_diagnostic_line(line) { return false }
     }
-    let orig_lines: Vec<str> = [l.clone() for l in orig_out.lines() if !l.trim().is_empty()]
+    true
+}
+
+fn stream_preserves_base_failure(orig: str, cf: str) -> bool {
+    if orig.is_empty() { return false }
+    if cf == orig { return true }
+    if cf.ends_with("\n$orig") || cf.ends_with(" $orig") || cf.ends_with("\t$orig") {
+        let prefix = cf[..cf.len() - orig.len() - 1].clone()
+        return all_non_error_lines(prefix)
+    }
+    let orig_lines: Vec<str> = [l.clone() for l in orig.lines() if !l.trim().is_empty()]
     if orig_lines.is_empty() { return false }
-    let cf_lines: Vec<str> = [l.clone() for l in cf_out.lines() if !l.trim().is_empty()]
+    let cf_lines: Vec<str> = [l.clone() for l in cf.lines() if !l.trim().is_empty()]
     let oi: u64 = 0
     for line in cf_lines {
-        if line == orig_lines[oi] {
+        if oi < orig_lines.len() && line == orig_lines[oi] {
             oi += 1
-            if oi == orig_lines.len() { return true }
+        } else if is_error_diagnostic_line(line) {
+            return false
+        }
+    }
+    oi == orig_lines.len()
+}
+
+struct StreamPair { out: str, err: str }
+
+fn guarded_failure_preserved(orig: StreamPair, cf: StreamPair) -> bool {
+    let orig_combined = combine_norm_streams(orig.out, orig.err)
+    let cf_combined = combine_norm_streams(cf.out, cf.err)
+    if cf_combined == orig_combined { return true }
+    if orig.out.is_empty() && orig.err.is_empty() { return false }
+    let out_ok = if orig.out.is_empty() {
+        all_non_error_lines(cf.out)
+    } else {
+        stream_preserves_base_failure(orig.out, cf.out)
+    }
+    let err_ok = if orig.err.is_empty() {
+        all_non_error_lines(cf.err)
+    } else {
+        stream_preserves_base_failure(orig.err, cf.err)
+    }
+    out_ok && err_ok
+}
+
+/// True when `argv` invokes `pytest` directly (`pytest`, `py.test`), via Python (`python3 -m pytest`),
+/// via `btest pytest`, or wrapped in `env` / `sh -c` / `bash -lc`.
+fn command_invokes_pytest(argv: [str], depth: u64) -> bool {
+    if argv.is_empty() || depth > MAX_SHELL_DEPTH { return false }
+    if find_env_split(argv, ".") is .Some(split) {
+        let parsed = parse_shell_items(split.text)
+        let tail = if split.next < argv.len() { argv[split.next..].to_vec() } else { Vec.new<str>() }
+        let cmds: Vec<Vec<str>> = []
+        for item in parsed {
+            if item is .Cmd { words, .. } {
+                cmds.push([plain_shell_word(w) for w in words])
+            }
+        }
+        if cmds.is_empty() {
+            let u = unwrap_env(tail, 0, ".")
+            return u.next < tail.len() && command_invokes_pytest(tail[u.next..].to_vec(), depth + 1)
+        }
+        for idx in 0..cmds.len() {
+            let combined = cmds[idx].clone()
+            if idx + 1 == cmds.len() {
+                for extra in tail { combined.push(extra.clone()) }
+            }
+            let u = unwrap_env(combined, 0, ".")
+            if u.next < combined.len() && command_invokes_pytest(combined[u.next..].to_vec(), depth + 1) {
+                return true
+            }
+        }
+        return false
+    }
+    let base_bin = path_basename(argv[0])
+    if base_bin == "env" {
+        let u = unwrap_env(argv, 1, ".")
+        return u.next < argv.len() && command_invokes_pytest(argv[u.next..].to_vec(), depth + 1)
+    }
+    if is_pytest_bin(argv[0]) { return true }
+    if base_bin == "btest" {
+        return argv.len() > 1 && argv[1] == "pytest"
+    }
+    if is_python_bin(argv[0]) {
+        let i: u64 = 1
+        while i < argv.len() {
+            let a = argv[i]
+            if a == "--" || a == "-" || a == "-c" { return false }
+            if a == "-m" {
+                return i + 1 < argv.len() && argv[i + 1] == "pytest"
+            }
+            if a.starts_with("-m") && a.len() > 2 {
+                return a[2..].clone() == "pytest"
+            }
+            if a == "-W" || a == "-X" || a == "--check-hash-based-pycs" {
+                i += 2
+                continue
+            }
+            if a.starts_with("-") { i += 1; continue }
+            return false
+        }
+        return false
+    }
+    if find_shell_script_arg(argv) is .Some(si) {
+        for item in parse_shell_items(argv[si]) {
+            if item is .Cmd { words, .. } {
+                let plain_words: Vec<str> = [plain_shell_word(w) for w in words]
+                let start = skip_shell_prefixes(plain_words)
+                if start < plain_words.len() && command_invokes_pytest(plain_words[start..].to_vec(), depth + 1) {
+                    return true
+                }
+            }
         }
     }
     false
+}
+
+/// True when `--base` exited with pytest's `EXIT_NOTESTSCOLLECTED` (5) — either because the command
+/// invokes pytest directly/via `python -m pytest`/`btest pytest` or because base output reports
+/// pytest's zero-test collection summary (`no tests ran` / `collected 0 items`).
+fn is_pytest_no_tests_collected(command: [str], base_code: i64, base_any_raw: str) -> bool {
+    if base_code != 5 { return false }
+    if command_invokes_pytest(command, 0) { return true }
+    let low = std.text.ascii_lower_str(plain(base_any_raw))
+    low.contains("no tests ran") || low.contains("collected 0 items")
 }
 
 /// Runs the command once on a fresh disposable base checkout `$dir/cf-<step_id>` overlaid with `extra_files`.
@@ -678,7 +814,8 @@ fn empirical_verify(
     let base_err_raw = if base_err_log.is_empty() { "" } else { read_log_bounded(base_err_log) ?? "" }
     let base_any_raw = if base_err_raw.is_empty() { base_out_raw.clone() } else if base_out_raw.is_empty() { base_err_raw.clone() } else { "$base_out_raw\n$base_err_raw" }
     let candidates = collect_case_a_candidates(cf.place, cf.s, cf.ov, cf.folder, base_any_raw, base_san)
-    if suspected.is_empty() && candidates.is_empty() { return move suspected }
+    let pytest_zero_tests = is_pytest_no_tests_collected(cf.o.command, base_code, base_any_raw)
+    if suspected.is_empty() && candidates.is_empty() && !pytest_zero_tests { return move suspected }
     let step: u64 = 0
     let pinned: Vec<MissingOnBase> = []
     let overrulable: Vec<MissingOnBase> = []
@@ -704,9 +841,10 @@ fn empirical_verify(
             let orig_combined = combine_norm_streams(orig_out, orig_err)
             let all_guarded = overrulable.all({ m => m.guarded })
             if all_guarded {
-                res.norm_combined == orig_combined
-                    || (!orig_err.is_empty() && res.norm_err == orig_err)
-                    || (!orig_out.is_empty() && res.norm_err == orig_err && stdout_preserves_base_failure(orig_out, res.norm_out))
+                guarded_failure_preserved(
+                    StreamPair { out: orig_out, err: orig_err },
+                    StreamPair { out: res.norm_out, err: res.norm_err },
+                )
             } else {
                 res.norm_combined == orig_combined && !orig_combined.is_empty()
             }
@@ -742,6 +880,29 @@ fn empirical_verify(
             }
             return build_case_a_missing(cf.folder, culprits, budget.truncated)
         }
+    }
+
+    // Pytest zero-test collection refusal: exit 5 (`EXIT_NOTESTSCOLLECTED`) on `--base` ran zero tests
+    // and can never prove a red-to-green fix, even if extra non-standard fixtures prevented Case A from passing.
+    if pytest_zero_tests {
+        let out: Vec<MissingOnBase> = [MissingOnBase {
+            rel: "",
+            carry: "",
+            guarded: false,
+            from_layer1: false,
+            note: "pytest collected no tests on --base (exit 5: no tests ran), so the base failure does not prove a fix; pass --carry-tests for the new tests and fixtures",
+        }]
+        if !candidates.is_empty() && candidates.len() <= MAX_TRUNCATED_CARRY_HINTS {
+            for rel in candidates {
+                out.push(MissingOnBase {
+                    rel: rel.clone(),
+                    carry: carry_for_rel(cf.folder, rel),
+                    guarded: false,
+                    from_layer1: false,
+                })
+            }
+        }
+        return out
     }
 
     pinned

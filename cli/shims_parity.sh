@@ -8,7 +8,20 @@ set -eu
 cd "$(dirname "$0")"
 here=$(pwd -P)
 tmp=$(cd "$(mktemp -d)" && pwd -P)
-trap 'rm -rf "$tmp"' EXIT
+pids=
+cleanup() {
+  trap - EXIT INT TERM
+  if [ -n "$pids" ]; then
+    # shellcheck disable=SC2086
+    kill -TERM $pids 2> /dev/null || true
+    # shellcheck disable=SC2086
+    wait $pids 2> /dev/null || true
+  fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 case "${BLOODTOOLS_BIN:-./bloodtools}" in /*) hub=$BLOODTOOLS_BIN ;; *) hub="$here/${BLOODTOOLS_BIN:-bloodtools}" ;; esac
 if [ "$#" = 0 ]; then
   export BLOODTOOLS_BIN="$hub"
@@ -23,6 +36,7 @@ if [ "$#" = 0 ]; then
       pids="$pids $!"
     done
     for pid in $pids; do wait "$pid" || code=1; done
+    pids=
   done
   cat "$tmp"/*-*
   if [ "$code" = 0 ]; then

@@ -6,11 +6,21 @@ set -eu
 cd "$(dirname "$0")"
 tmp=$(cd "$(mktemp -d)" && pwd -P)
 parity=
-trap '[ -z "$parity" ] || kill "$parity" 2> /dev/null || true; rm -rf "$tmp"' EXIT
-mkdir "$tmp/bin" "$tmp/real" "$tmp/home"
+cleanup() {
+  trap - EXIT INT TERM
+  if [ -n "$parity" ]; then
+    kill -TERM "$parity" 2> /dev/null || true
+    wait "$parity" 2> /dev/null || true
+  fi
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
+mkdir "$tmp/bin" "$tmp/real" "$tmp/home" "$tmp/parity-tmp"
 cp "${BLOODTOOLS_BIN:-./bloodtools}" "$tmp/bin/bloodtools"
 # The matrix of grep, rg and git calls runs beside the checks below. Their results come at the end.
-BLOODTOOLS_BIN="$tmp/bin/bloodtools" ./shims_parity.sh > "$tmp/parity" 2>&1 &
+TMPDIR="$tmp/parity-tmp" BLOODTOOLS_BIN="$tmp/bin/bloodtools" ./shims_parity.sh > "$tmp/parity" 2>&1 &
 parity=$!
 log="$tmp/log"
 # Each tool runs behind a script that notes its name, so the log shows the route.

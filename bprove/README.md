@@ -24,9 +24,24 @@ end of the output on the base:
 
 Any end of the command on the base that is not 0 counts as red. bprove cannot know every reason it was red:
 
-- If a command-referenced test file exists only in the head and not on the base (and was not passed via `--carry-tests`),
+- If a command-referenced file exists only in the head and not on the base (and was not passed via `--carry-tests`),
   bprove refuses `PROVEN_RED_TO_GREEN`, returns `UNPROVEN_MISSING_ON_BASE` (exit `1`), names the missing file, and advises
   `--carry-tests <path>`.
+- When `--base` fails with missing-file diagnostics referencing head-only non-production files, bprove checks them
+  empirically on a disposable base checkout. Head-only production source files under `src/`, `lib/`, `pkg/`, `cmd/`,
+  `app/`, `internal/`, and `core/` (that are not test files) are never classified as missing tests, so adding a missing
+  production helper still proves `PROVEN_RED_TO_GREEN`.
+- When a `pytest` command exits `5` (`no tests ran` / `collected 0 items`) on `--base`, bprove refuses
+  `PROVEN_RED_TO_GREEN` as `UNPROVEN_MISSING_ON_BASE` because `--base` ran zero tests.
+- Empirical counterfactual verification also checks uncarried head-only files in test, check, fixture, data, and sample
+  directories (`tests/`, `spec/`, `checks/`, `check/`, `verify/`, `ci/`, `qa/`, `integration/`, `e2e/`, `fixtures/`,
+  `testdata/`, `data/`, `samples/`, `sample/`, regardless of extension) and test-marked files outside production source
+  directories. If overlaying them turns `--base` green without production edits, binary-search bisection isolates minimal
+  culprits (with a bounded budget and an explicit superset warning if truncated). For guarded references, adding extra
+  non-error diagnostic lines on stdout or stderr preserves a genuine red-to-green proof when the base failure remains
+  intact.
+- Counterfactual discovery is bounded by those directories, content markers, and pytest exit `5`; a custom runner reading
+  new non-test files from an unrecognized directory can still require explicit `--carry-tests`.
 - `node_modules`, `.venv`, `venv` or `vendor` is ignored by Git, so the base does not have it (pass `--link-dir DIR` to
   symlink it into the base checkout; otherwise bprove warns).
 - The base ended with 126 or 127: a program was missing there (bprove warns).
@@ -45,7 +60,7 @@ database has to choose another one for each side: it sees `BPROVE_SIDE=base` or 
 | `BASE_ALREADY_GREEN` | 1 | Green on the base too: the command does not show the fix. |
 | `BASE_FAILED` | 1 | Red on the base, with `--expect-base-pass`. |
 | `HEAD_FAILED` | 1 | Red on the head. |
-| `UNPROVEN_MISSING_ON_BASE` | 1 | Red on the base, green on the head, but a command-referenced file is missing on `--base` (pass `--carry-tests`). |
+| `UNPROVEN_MISSING_ON_BASE` | 1 | Red on the base, green on the head, but a test/fixture file is missing on `--base` or pytest collected zero tests (pass `--carry-tests`). |
 | `TIMEOUT` | 124 | A run did not end in time. This counts before all others. |
 | none | 2 | A wrong flag, no command behind `--`, a `--base` that names no commit, an unfinished merge, a folder that the base does not have, or a command that does not start. |
 
@@ -117,6 +132,8 @@ What bprove itself takes, on an Apple silicon Mac, cleanup included:
 Above about 5,000 files the first proof takes more than a second. Most of that is the disk making and removing files.
 
 ## Build and verify
+
+Unit tests (`29` passing in `bprove`), torture suite (`20/20`), hazard scan, and lint:
 
 ```sh
 blood check && blood lint

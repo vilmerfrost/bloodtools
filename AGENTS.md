@@ -16,7 +16,7 @@ Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and 
 ## Blood `0.0.28` Hard Laws
 - Keep new or edited functions `<= 450` lines (`<= 350` lines in `sitegen/`) with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files; prevents cold `--release` OOM).
 - Keep `provide { std.sys.Host }` strictly in `main.blood` and `test` blocks — never inside exported library functions. The same holds for `std.tasks.PoolTasks` and `std.os.Libc`.
-- Run `blood check && blood lint && blood test` (`0` lint findings) in every modified Blood package (`cli/` and `sitegen/`).
+- Run `blood check && blood lint && blood test` (`0` lint findings) in every modified Blood package (`cli/`, `bprep/`, `bprove/`, and `sitegen/`).
 
 ## Dogfood Local `bloodtools` (Already on `PATH`)
 - `bbrain index --db /tmp/bloodtools.bbrain.db --repo . --json` then `bbrain query --db /tmp/bloodtools.bbrain.db "<symbol or concept>" --json` for `< 5 ms` navigation (`bbrain` expands `~/` via `$HOME` and auto-creates parent dirs)

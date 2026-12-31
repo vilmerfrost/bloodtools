@@ -1507,10 +1507,10 @@ test "counterfactual Stress #6 finisher: ci/qa/integration dirs, content peek, m
     assert has_test_content_markers("test \"works\" {\n    assert true\n}\n", true)
     assert !has_test_content_markers("echo 42\ntest \"42\" = \"42\"\n", false)
     assert !has_test_content_markers("def add(a, b):\n    return a + b\n", false)
-    assert stdout_preserves_base_failure("FAIL: expected 7", "coverage\nFAIL: expected 7")
-    assert stdout_preserves_base_failure("FAIL: expected 7", "coverage\nFAIL: expected 7\ndone")
-    assert !stdout_preserves_base_failure("1", "11")
-    assert !stdout_preserves_base_failure("FAIL: expected 7", "other output")
+    assert stream_preserves_base_failure("FAIL: expected 7", "coverage\nFAIL: expected 7")
+    assert stream_preserves_base_failure("FAIL: expected 7", "coverage\nFAIL: expected 7\ndone")
+    assert !stream_preserves_base_failure("1", "11")
+    assert !stream_preserves_base_failure("FAIL: expected 7", "other output")
 
     let san = PathSanitizer {}
     let pkgs = extract_missing_pkg_dirs("ModuleNotFoundError: No module named 'ci'\nError: Cannot find module './qa/pricing.js'\n", san, "")
@@ -1629,11 +1629,204 @@ test "counterfactual Stress #6 finisher: ci/qa/integration dirs, content peek, m
                 let r_p2 = prove(Options { repo: repo_p2.clone(), base: "HEAD", command: ["sh", "-c", script.clone()] }, std.sys.Clock.now())?
                 assert r_p2.ok && r_p2.exit_code == 0 && r_p2.verdict == "PROVEN_RED_TO_GREEN" && r_p2.warnings.is_empty()
             }
-            // Guarded command that alters exit code (early exit 0) or stderr MUST still be refused.
+            // Guarded command that alters exit code (early exit 0) or injects error diagnostics MUST still be refused.
             let r_p2_bad_exit = prove(Options { repo: repo_p2.clone(), base: "HEAD", command: ["sh", "-c", "if [ -f test_cost.py ]; then echo coverage; exit 0; fi; python3 check.py"] }, std.sys.Clock.now())?
             assert !r_p2_bad_exit.ok && r_p2_bad_exit.verdict == "UNPROVEN_MISSING_ON_BASE"
-            let r_p2_bad_err = prove(Options { repo: repo_p2.clone(), base: "HEAD", command: ["sh", "-c", "if [ -f test_cost.py ]; then echo other >&2; fi; python3 check.py"] }, std.sys.Clock.now())?
+            let r_p2_bad_err = prove(Options { repo: repo_p2.clone(), base: "HEAD", command: ["sh", "-c", "if [ -f test_cost.py ]; then echo 'FileNotFoundError: fixture' >&2; fi; python3 check.py"] }, std.sys.Clock.now())?
             assert !r_p2_bad_err.ok && r_p2_bad_err.verdict == "UNPROVEN_MISSING_ON_BASE"
+        }
+    }
+}
+
+test "counterfactual Cold Stress #7: pytest exit 5, arbitrary fixtures, checks/*.sh, prod stderr, guarded stderr" {
+    // 1. Pure path, pytest detection, and symmetric guarded-stream checks.
+    for p in ["checks/pricing.sh", "check/pricing.sh", "verify/pricing.sh", "checks/data.bin"] {
+        assert is_test_like_path(p)
+    }
+    for p in ["src/checks/validator.sh", "pkg/check/guard.go", "app/verify/sig.py", "internal/verify/tok.go", "core/checks/rule.rs"] {
+        assert !is_test_like_path(p)
+    }
+    for p in ["samples/expected.dat", "sample/expected.ini", "samples/nested/blob.unknownext", "expected.dat", "expected.ini"] {
+        assert is_case_a_fixture_or_data_path(p)
+    }
+    for p in ["src/samples/helper.sh", "pkg/data/seed.sh", "app/config.ini", "internal/expected.dat", "cmd/tool/main.go", "core/engine.rs"] {
+        assert !is_case_a_fixture_or_data_path(p)
+        assert is_prod_non_test_path(p)
+    }
+    for p in ["src/helper.sh", "src/spectrum.sh", "lib/util.py", "pkg/auth.go", "cmd/main.go", "app/models.py", "internal/store.go", "core/calc.rs"] {
+        assert is_prod_non_test_path(p)
+    }
+    for p in ["src/tests/t.sh", "src/foo_test.go", "pkg/bar.test.ts", "app/fixtures/a.dat", "tests/new.sh", "checks/pricing.sh", "samples/expected.dat"] {
+        assert !is_prod_non_test_path(p)
+    }
+    assert command_invokes_pytest(["pytest", "-q"], 0)
+    assert command_invokes_pytest(["python3", "-m", "pytest", "-q"], 0)
+    assert command_invokes_pytest(["python3", "-u", "-B", "-mpytest", "-q"], 0)
+    assert command_invokes_pytest(["btest", "pytest", "tests/"], 0)
+    assert command_invokes_pytest(["env", "FOO=1", "python3", "-m", "pytest"], 0)
+    assert command_invokes_pytest(["sh", "-c", "python3 -m pytest -q"], 0)
+    assert !command_invokes_pytest(["python3", "-m", "unittest"], 0)
+    assert !command_invokes_pytest(["btest", "run"], 0)
+    assert !command_invokes_pytest(["sh", "run.sh"], 0)
+    assert is_pytest_no_tests_collected(["python3", "-m", "pytest", "-q"], 5, "")
+    assert !is_pytest_no_tests_collected(["python3", "-m", "pytest", "-q"], 1, "1 failed")
+    assert is_pytest_no_tests_collected(["sh", "run.sh"], 5, "no tests ran in 0.00s")
+    assert is_pytest_no_tests_collected(["sh", "run.sh"], 5, "collected 0 items")
+    assert !is_pytest_no_tests_collected(["sh", "run.sh"], 5, "unrelated exit 5")
+    assert guarded_failure_preserved(StreamPair { out: "", err: "Traceback...\nAssertionError" }, StreamPair { out: "", err: "coverage\nTraceback...\nAssertionError" })
+    assert guarded_failure_preserved(StreamPair { out: "", err: "Traceback...\nAssertionError" }, StreamPair { out: "coverage", err: "Traceback...\nAssertionError" })
+    assert guarded_failure_preserved(StreamPair { out: "FAIL: expected 7", err: "" }, StreamPair { out: "FAIL: expected 7", err: "coverage" })
+    assert !guarded_failure_preserved(StreamPair { out: "", err: "FileNotFoundError: test_cost.py" }, StreamPair { out: "", err: "Traceback...\nAssertionError" })
+    assert !guarded_failure_preserved(StreamPair { out: "", err: "Traceback...\nAssertionError" }, StreamPair { out: "", err: "FileNotFoundError: fixture\nTraceback...\nAssertionError" })
+    assert !guarded_failure_preserved(StreamPair { out: "", err: "Traceback...\nAssertionError" }, StreamPair { out: "", err: "Error: different failure\nTraceback...\nAssertionError" })
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-cf-stress7")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        let py_probe = std.sys.command("python3")
+        py_probe.args = ["--version"]
+        let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        let pytest_cmd: Vec<str> = []
+        for py_bin in ["python3", "python3.14", "python3.13", "python3.12", "python3.11"] {
+            let probe = std.sys.command(py_bin)
+            probe.args = ["-m", "pytest", "--version"]
+            if match try std.sys.Process.run_status(probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false } {
+                pytest_cmd = [py_bin.clone(), "-m", "pytest", "-q"]
+                break
+            }
+        }
+
+        // Unconditional stub pytest binary (exits 5 with "no tests ran in 0.00s" when tests/test_price.py is absent)
+        // so P1 #1 executes on every host even without system pytest installed.
+        let stub_dir = "$dir/stub-bin"
+        std.sys.Fs.make_dir_all(stub_dir)?
+        let stub_pytest = "$stub_dir/pytest"
+        {
+            let stub_fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(stub_pytest), .CreateNew, 493u32)?
+            defer std.sys.Fs.close_quiet(move stub_fd)
+            std.sys.Fs.write_all(stub_fd, "#!/bin/sh\nif [ ! -f tests/test_price.py ]; then\n  echo 'no tests ran in 0.00s'\n  exit 5\nfi\nsh tests/test_price.py\n")?
+        }
+
+        for (slug, fx_path) in [
+            ("s7-stub-dat", "samples/expected.dat"),
+            ("s7-stub-ini", "samples/expected.ini"),
+        ] {
+            let repo = "$dir/$slug"
+            let _ = seeded(repo, [("cost.sh", "echo 42\n")])?
+            put(repo, fx_path, "42\n")?
+            put(repo, "tests/test_price.py", "want=$$(cat $fx_path 2>/dev/null) || exit 1\ntest \"$$(sh cost.sh)\" = \"$$want\"\n")?
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", repeat: 2, pool: false, command: [stub_pytest.clone(), "-q"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.base_exit == 5
+            assert r.warnings.any({ w => w.contains("--carry-tests tests/test_price.py") })
+            assert r.warnings.any({ w => w.contains("--carry-tests $fx_path") })
+            let rc = prove(Options { repo: repo.clone(), base: "HEAD", carry_tests: ["tests/test_price.py", fx_path.clone()], command: [stub_pytest.clone(), "-q"] }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // Unconditional unrecognized fixture dir + extension: Case A fails to pass, so pytest exit-5 refusal MUST still reject!
+        let repo_stub_z = "$dir/s7-stub-zero"
+        let _ = seeded(repo_stub_z, [("cost.sh", "echo 42\n")])?
+        put(repo_stub_z, "custom_vault/expected.xyz", "42\n")?
+        put(repo_stub_z, "tests/test_price.py", "want=$$(cat custom_vault/expected.xyz 2>/dev/null) || exit 1\ntest \"$$(sh cost.sh)\" = \"$$want\"\n")?
+        let r_sz = prove(Options { repo: repo_stub_z.clone(), base: "HEAD", repeat: 2, pool: false, command: [stub_pytest.clone(), "-q"] }, std.sys.Clock.now())?
+        assert !r_sz.ok && r_sz.exit_code == 1 && r_sz.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_sz.base_exit == 5
+        assert r_sz.warnings.any({ w => w.contains("exit 5") && w.contains("--carry-tests") })
+
+        // 2. P1 #1 with real pytest when available: base_exit == 5 + samples/expected.dat, .ini, and unrecognized custom dir.
+        if !pytest_cmd.is_empty() {
+            for (slug, fx_path) in [
+                ("s7-pytest-dat", "samples/expected.dat"),
+                ("s7-pytest-ini", "samples/expected.ini"),
+            ] {
+                let repo = "$dir/$slug"
+                let _ = seeded(repo, [
+                    (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+                    ("cost.py", "def price():\n    return 42\n"),
+                ])?
+                put(repo, fx_path, "42\n")?
+                put(repo, "tests/test_price.py", "from pathlib import Path\nfrom cost import price\ndef test_price():\n    want = int(Path('$fx_path').read_text().strip())\n    assert price() == want\n")?
+                let r = prove(Options { repo: repo.clone(), base: "HEAD", repeat: 2, pool: false, command: pytest_cmd.clone() }, std.sys.Clock.now())?
+                assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+                assert r.base_exit == 5
+                assert r.warnings.any({ w => w.contains("--carry-tests tests/test_price.py") })
+                assert r.warnings.any({ w => w.contains("--carry-tests $fx_path") })
+                let rc = prove(Options { repo: repo.clone(), base: "HEAD", carry_tests: ["tests/test_price.py", fx_path.clone()], command: pytest_cmd.clone() }, std.sys.Clock.now())?
+                assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+            }
+
+            let repo_z = "$dir/s7-pytest-zero"
+            let _ = seeded(repo_z, [
+                (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+                ("cost.py", "def price():\n    return 42\n"),
+            ])?
+            put(repo_z, "custom_vault/expected.xyz", "42\n")?
+            put(repo_z, "tests/test_price.py", "from pathlib import Path\nfrom cost import price\ndef test_price():\n    want = int(Path('custom_vault/expected.xyz').read_text().strip())\n    assert price() == want\n")?
+            let r_z = prove(Options { repo: repo_z.clone(), base: "HEAD", repeat: 2, pool: false, command: pytest_cmd.clone() }, std.sys.Clock.now())?
+            assert !r_z.ok && r_z.exit_code == 1 && r_z.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_z.base_exit == 5
+            assert r_z.warnings.any({ w => w.contains("exit 5") && w.contains("--carry-tests") })
+        }
+
+        // 3. P1 #2: Tracked run-checks.sh over checks/*.sh with new checks/pricing.sh (both test -f exit 1 and non-test -f exit 127/2).
+        for (slug, runner_src, is_testf) in [
+            ("s7-checks-testf", "set -e\nfor test_file in checks/*.sh; do\n  test -f \"$$test_file\"\n  sh \"$$test_file\"\ndone\n", true),
+            ("s7-checks-127", "set -e\nfor test_file in checks/*.sh; do\n  sh \"$$test_file\"\ndone\n", false),
+        ] {
+            let repo = "$dir/$slug"
+            let _ = seeded(repo, [("run-checks.sh", runner_src.clone())])?
+            put(repo, "checks/pricing.sh", "test \"$$((6 * 7))\" = 42\n")?
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", repeat: 2, pool: false, command: ["sh", "run-checks.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert if is_testf { r.base_exit == 1 } else { r.base_exit == 127 || r.base_exit == 2 }
+            assert r.warnings.any({ w => w.contains("--carry-tests checks/pricing.sh") })
+            let rc = prove(Options { repo: repo.clone(), base: "HEAD", carry_tests: ["checks/pricing.sh"], command: ["sh", "run-checks.sh"] }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // 4. P2 #1: Unsuppressed tests/existing.sh calling new src/helper.sh, src/spectrum.sh, and pkg/helper.sh (NO 2>/dev/null).
+        for (slug, helper_path) in [
+            ("s7-prod-helper", "src/helper.sh"),
+            ("s7-prod-spectrum", "src/spectrum.sh"),
+            ("s7-prod-pkg", "pkg/helper.sh"),
+        ] {
+            let repo = "$dir/$slug"
+            let _ = seeded(repo, [("tests/existing.sh", "test \"$$(sh $helper_path)\" = 42\n")])?
+            put(repo, helper_path, "echo 42\n")?
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", command: ["sh", "tests/existing.sh"] }, std.sys.Clock.now())?
+            assert r.ok && r.exit_code == 0 && r.verdict == "PROVEN_RED_TO_GREEN" && r.warnings.is_empty()
+        }
+        // Control: unsuppressed test calling a head-only test file under src/tests/ MUST still be refused.
+        let repo_src_test = "$dir/s7-src-tests-ctrl"
+        let _ = seeded(repo_src_test, [("tests/existing.sh", "test \"$$(sh src/tests/helper_test.sh)\" = 42\n")])?
+        put(repo_src_test, "src/tests/helper_test.sh", "echo 42\n")?
+        let r_st = prove(Options { repo: repo_src_test.clone(), base: "HEAD", command: ["sh", "tests/existing.sh"] }, std.sys.Clock.now())?
+        assert !r_st.ok && r_st.exit_code == 1 && r_st.verdict == "UNPROVEN_MISSING_ON_BASE"
+
+        // 5. P2 #2: Guarded diagnostic logging on stderr MUST prove PROVEN_RED_TO_GREEN (matching stdout),
+        //    while changing the failure cause MUST still be refused.
+        if has_py {
+            let repo_g = "$dir/s7-guarded-stderr"
+            let _ = seeded(repo_g, [
+                (".gitignore", "__pycache__/\n"),
+                ("cost.py", "def price():\n    return 41\n"),
+                ("check.py", "from cost import price\nassert price() == 42\n"),
+            ])?
+            put(repo_g, "cost.py", "def price():\n    return 42\n")?
+            put(repo_g, "test_cost.py", "from cost import price\ndef test_price():\n    assert price() == 42\n")?
+            for script in [
+                "if [ -f test_cost.py ]; then echo coverage >&2; fi; python3 check.py",
+                "if [ -f test_cost.py ]; then echo coverage; fi; python3 check.py",
+            ] {
+                let r = prove(Options { repo: repo_g.clone(), base: "HEAD", command: ["sh", "-c", script.clone()] }, std.sys.Clock.now())?
+                assert r.ok && r.exit_code == 0 && r.verdict == "PROVEN_RED_TO_GREEN" && r.warnings.is_empty()
+            }
+            // Control: guarded branch that changes why base fails (FileNotFoundError -> AssertionError) MUST be refused.
+            let r_diff = prove(Options { repo: repo_g.clone(), base: "HEAD", command: ["sh", "-c", "if [ -f test_cost.py ]; then python3 check.py; else echo 'FileNotFoundError: test_cost.py' >&2; exit 1; fi"] }, std.sys.Clock.now())?
+            assert !r_diff.ok && r_diff.exit_code == 1 && r_diff.verdict == "UNPROVEN_MISSING_ON_BASE"
         }
     }
 }

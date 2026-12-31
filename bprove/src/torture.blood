@@ -512,6 +512,8 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_astra_qa16_counterfactual_fixes(room, path_env)?
     // 11. Astra 6.3 Stress #6 finisher (ci/qa/integration head-only tests, QA-17 edges, guarded stdout logging, pinned controls).
     verify_astra_stress6_finisher(room, path_env)?
+    // 12. Cold Stress #7 (pytest exit 5 + arbitrary fixtures, checks/*.sh runner, unsuppressed prod helper stderr, guarded stderr logging).
+    verify_cold_stress7(room, path_env)?
     "shell wrappers, recursive eval, counterfactual verification, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
@@ -1097,6 +1099,149 @@ fn verify_astra_stress6_finisher(room: Room, path_env: str) needs { std.sys.Fs, 
     must(ran_cf.code == 1, "s6 carry-only-test exit ${ran_cf.code}: ${ran_cf.err}${ran_cf.out}")?
     let rec_cf = std.json.decode<Receipt>(ran_cf.out) catch { _ => fail Refusal { why: "s6 carry-only-test receipt not JSON" } }
     must(!rec_cf.ok && rec_cf.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_cf.warnings.any({ w => w.contains("--carry-tests data/expected.txt") }), "s6 carry-only-test missed data/expected.txt: ${ran_cf.out}")?
+}
+
+fn verify_cold_stress7(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base_env: Vec<str> = ["BLOODTOOLS_TELEMETRY=0", path_env.clone()]
+    let py_probe = std.sys.command("python3")
+    py_probe.args = ["--version"]
+    let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+    let pytest_cmd: Vec<str> = []
+    for py_bin in ["python3", "python3.14", "python3.13", "python3.12", "python3.11"] {
+        let probe = std.sys.command(py_bin)
+        probe.args = ["-m", "pytest", "--version"]
+        if match try std.sys.Process.run_status(probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false } {
+            pytest_cmd = [py_bin.clone(), "-m", "pytest", "-q"]
+            break
+        }
+    }
+
+    // 1a. Unconditional stub pytest (exit 5 when tests/test_price.py is missing) so P1 #1 runs on every host.
+    let stub_dir = "${room.dir}/s7-stub-bin"
+    let stub_pytest = "$stub_dir/pytest"
+    try {
+        std.sys.Fs.make_dir_all(stub_dir)?
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(stub_pytest), .CreateNew, 493u32)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, "#!/bin/sh\nif [ ! -f tests/test_price.py ]; then\n  echo 'no tests ran in 0.00s'\n  exit 5\nfi\nsh tests/test_price.py\n")?
+    } catch { e => fail broken(e) }
+    for (slug, fx_path) in [
+        ("s7-stub-dat", "samples/expected.dat"),
+        ("s7-stub-ini", "samples/expected.ini"),
+    ] {
+        let repo = "${room.dir}/$slug"
+        let _ = seeded(repo, [("cost.sh", "echo 42\n")])?
+        put(repo, fx_path, "42\n")?
+        put(repo, "tests/test_price.py", "want=$$(cat $fx_path 2>/dev/null) || exit 1\ntest \"$$(sh cost.sh)\" = \"$$want\"\n")?
+        let ran = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--json", "--repeat", "2", "--no-cow-pool", "--", stub_pytest.clone(), "-q"], base_env)?
+        must(ran.code == 1, "$slug exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.base_exit == 5 && rec.warnings.any({ w => w.contains("--carry-tests tests/test_price.py") }) && rec.warnings.any({ w => w.contains("--carry-tests $fx_path") }), "$slug did not refuse false proof: ${ran.out}")?
+        let ran_c = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", "tests/test_price.py", "--carry-tests", fx_path.clone(), "--json", "--", stub_pytest.clone(), "-q"], base_env)?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$slug carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+    let repo_sz = "${room.dir}/s7-stub-zero"
+    let _ = seeded(repo_sz, [("cost.sh", "echo 42\n")])?
+    put(repo_sz, "custom_vault/expected.xyz", "42\n")?
+    put(repo_sz, "tests/test_price.py", "want=$$(cat custom_vault/expected.xyz 2>/dev/null) || exit 1\ntest \"$$(sh cost.sh)\" = \"$$want\"\n")?
+    let ran_sz = call(room, ["--repo", repo_sz.clone(), "--base", "HEAD", "--json", "--repeat", "2", "--no-cow-pool", "--", stub_pytest.clone(), "-q"], base_env)?
+    must(ran_sz.code == 1, "s7 stub-zero exit ${ran_sz.code}: ${ran_sz.err}${ran_sz.out}")?
+    let rec_sz = std.json.decode<Receipt>(ran_sz.out) catch { _ => fail Refusal { why: "s7 stub-zero receipt not JSON" } }
+    must(!rec_sz.ok && rec_sz.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_sz.base_exit == 5, "s7 stub-zero did not refuse exit 5: ${ran_sz.out}")?
+
+    // 1b. P1 #1 with real pytest when available.
+    if !pytest_cmd.is_empty() {
+        for (slug, fx_path) in [
+            ("s7-pytest-dat", "samples/expected.dat"),
+            ("s7-pytest-ini", "samples/expected.ini"),
+        ] {
+            let repo = "${room.dir}/$slug"
+            let _ = seeded(repo, [
+                (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+                ("cost.py", "def price():\n    return 42\n"),
+            ])?
+            put(repo, fx_path, "42\n")?
+            put(repo, "tests/test_price.py", "from pathlib import Path\nfrom cost import price\ndef test_price():\n    want = int(Path('$fx_path').read_text().strip())\n    assert price() == want\n")?
+            let args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json", "--repeat", "2", "--no-cow-pool", "--"]
+            for c in pytest_cmd { args.push(c.clone()) }
+            let ran = call(room, args, base_env)?
+            must(ran.code == 1, "$slug exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug receipt not JSON" } }
+            must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.base_exit == 5 && rec.warnings.any({ w => w.contains("--carry-tests tests/test_price.py") }) && rec.warnings.any({ w => w.contains("--carry-tests $fx_path") }), "$slug did not refuse false proof: ${ran.out}")?
+            let args_c: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", "tests/test_price.py", "--carry-tests", fx_path.clone(), "--json", "--"]
+            for c in pytest_cmd { args_c.push(c.clone()) }
+            let ran_c = call(room, args_c, base_env)?
+            must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$slug carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+        }
+
+        let repo_z = "${room.dir}/s7-pytest-zero"
+        let _ = seeded(repo_z, [
+            (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+            ("cost.py", "def price():\n    return 42\n"),
+        ])?
+        put(repo_z, "custom_vault/expected.xyz", "42\n")?
+        put(repo_z, "tests/test_price.py", "from pathlib import Path\nfrom cost import price\ndef test_price():\n    want = int(Path('custom_vault/expected.xyz').read_text().strip())\n    assert price() == want\n")?
+        let args_z: Vec<str> = ["--repo", repo_z.clone(), "--base", "HEAD", "--json", "--repeat", "2", "--no-cow-pool", "--"]
+        for c in pytest_cmd { args_z.push(c.clone()) }
+        let ran_z = call(room, args_z, base_env)?
+        must(ran_z.code == 1, "s7 pytest-zero exit ${ran_z.code}: ${ran_z.err}${ran_z.out}")?
+        let rec_z = std.json.decode<Receipt>(ran_z.out) catch { _ => fail Refusal { why: "s7 pytest-zero receipt not JSON" } }
+        must(!rec_z.ok && rec_z.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_z.base_exit == 5, "s7 pytest-zero did not refuse exit 5: ${ran_z.out}")?
+    }
+
+    // 2. P1 #2: Tracked run-checks.sh over checks/*.sh with new checks/pricing.sh (test -f exit 1 AND non-test -f exit 127/2).
+    for (slug, runner_src, is_testf) in [
+        ("s7-checks-testf", "set -e\nfor test_file in checks/*.sh; do\n  test -f \"$$test_file\"\n  sh \"$$test_file\"\ndone\n", true),
+        ("s7-checks-127", "set -e\nfor test_file in checks/*.sh; do\n  sh \"$$test_file\"\ndone\n", false),
+    ] {
+        let repo = "${room.dir}/$slug"
+        let _ = seeded(repo, [("run-checks.sh", runner_src.clone())])?
+        put(repo, "checks/pricing.sh", "test \"$$((6 * 7))\" = 42\n")?
+        let ran = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--json", "--repeat", "2", "--no-cow-pool", "--", "sh", "run-checks.sh"], base_env)?
+        must(ran.code == 1, "$slug exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug receipt not JSON" } }
+        let exit_ok = if is_testf { rec.base_exit == 1 } else { rec.base_exit == 127 || rec.base_exit == 2 }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && exit_ok && rec.warnings.any({ w => w.contains("--carry-tests checks/pricing.sh") }), "$slug did not refuse checks/pricing.sh: ${ran.out}")?
+        let ran_c = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", "checks/pricing.sh", "--json", "--", "sh", "run-checks.sh"], base_env)?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$slug carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+
+    // 3. P2 #1: Unsuppressed tests/existing.sh calling new src/helper.sh AND src/spectrum.sh (NO 2>/dev/null).
+    for (slug, helper_path) in [
+        ("s7-prod-helper", "src/helper.sh"),
+        ("s7-prod-spectrum", "src/spectrum.sh"),
+    ] {
+        let repo = "${room.dir}/$slug"
+        let _ = seeded(repo, [("tests/existing.sh", "test \"$$(sh $helper_path)\" = 42\n")])?
+        put(repo, helper_path, "echo 42\n")?
+        let ran = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--json", "--", "sh", "tests/existing.sh"], base_env)?
+        must(ran.code == 0, "$slug exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug receipt not JSON" } }
+        must(rec.ok && rec.verdict == "PROVEN_RED_TO_GREEN" && rec.warnings.is_empty(), "$slug did not prove cleanly: ${ran.out}")?
+    }
+
+    // 4. P2 #2: Guarded diagnostic logging on stderr MUST prove PROVEN_RED_TO_GREEN (matching stdout).
+    if has_py {
+        let repo_g = "${room.dir}/s7-guarded-stderr"
+        let _ = seeded(repo_g, [
+            (".gitignore", "__pycache__/\n"),
+            ("cost.py", "def price():\n    return 41\n"),
+            ("check.py", "from cost import price\nassert price() == 42\n"),
+        ])?
+        put(repo_g, "cost.py", "def price():\n    return 42\n")?
+        put(repo_g, "test_cost.py", "from cost import price\ndef test_price():\n    assert price() == 42\n")?
+        for (label, script) in [
+            ("s7-stderr", "if [ -f test_cost.py ]; then echo coverage >&2; fi; python3 check.py"),
+            ("s7-stdout", "if [ -f test_cost.py ]; then echo coverage; fi; python3 check.py"),
+        ] {
+            let ran = call(room, ["--repo", repo_g.clone(), "--base", "HEAD", "--json", "--", "sh", "-c", script.clone()], base_env)?
+            must(ran.code == 0, "$label exit ${ran.code}: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$label receipt not JSON" } }
+            must(rec.ok && rec.verdict == "PROVEN_RED_TO_GREEN" && rec.warnings.is_empty(), "$label did not prove cleanly: ${ran.out}")?
+        }
+        let ran_diff = call(room, ["--repo", repo_g.clone(), "--base", "HEAD", "--json", "--", "sh", "-c", "if [ -f test_cost.py ]; then python3 check.py; else echo 'FileNotFoundError: test_cost.py' >&2; exit 1; fi"], base_env)?
+        must(ran_diff.code == 1 && ran_diff.out.contains("UNPROVEN_MISSING_ON_BASE"), "s7 guarded changed failure did not refuse: ${ran_diff.out}")?
+    }
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

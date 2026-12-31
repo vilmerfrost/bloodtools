@@ -116,6 +116,8 @@ untracked files of a `node_modules` folder that nobody ignored take about 4 seco
 
 ## Build and verify
 
+Unit tests (`20` passing in `bprep`), torture suite (`18/18`), hazard scan, and lint:
+
 ```sh
 blood check && blood lint
 BLOOD_NO_VERDICT_CACHE=1 blood test
