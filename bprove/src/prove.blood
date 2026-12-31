@@ -1084,22 +1084,82 @@ fn is_shell_not_found_line(line_low: str) -> bool {
     s[colon + 1..].clone().contains(": not found")
 }
 
-/// Identifies test assertion failure lines whose prose often mentions domain values alongside `"not found"`.
-fn is_assertion_line(line_low: str) -> bool {
-    if line_low.contains("assertionerror")
-        || line_low.contains("err_assertion")
-        || line_low.contains("assertion failed")
-        || line_low.contains("assertion_failed")
-        || line_low.contains("assert_eq")
-        || line_low.contains("assert_ne")
-    {
-        return true
-    }
+/// Identifies lines starting with a test-assertion prefix (optionally after pytest's `E ` or a
+/// generic `Error:`/`FAIL:` label), distinguishing real assertions from OS/loader diagnostics
+/// whose filename happens to contain `AssertionError` or `assert_eq`.
+fn starts_with_assertion_prefix(line_low: str) -> bool {
     let s = strip_leading_ws(line_low)
     if s.starts_with("e ") || s.starts_with("e\t") {
         s = strip_leading_ws(s[1..].clone())
     }
-    s.starts_with("assert ") || s.starts_with("assert(") || s.starts_with("assert.") || s.starts_with("assert:")
+    for label in ["error:", "err:", "fail:", "failure:"] {
+        if s.starts_with(label) {
+            s = strip_leading_ws(s[label.len()..].clone())
+            break
+        }
+    }
+    s.starts_with("assertionerror:")
+        || s.starts_with("assertionerror ")
+        || s.starts_with("assertionerror[")
+        || s.starts_with("assertionerror(")
+        || s == "assertionerror"
+        || s.starts_with("err_assertion")
+        || s.starts_with("assertion failed")
+        || s.starts_with("assertion_failed")
+        || s.starts_with("assert_eq!")
+        || s.starts_with("assert_eq(")
+        || s.starts_with("assert_ne!")
+        || s.starts_with("assert_ne(")
+        || s.starts_with("assert ")
+        || s.starts_with("assert(")
+        || s.starts_with("assert.")
+        || s.starts_with("assert:")
+}
+
+/// Replaces single-quoted whitespace-free tokens (such as `'tests/assert_eq_test.cjs'` or
+/// `'AssertionError.cjs'`) with `''` so quoted filenames do not match assertion keywords.
+fn strip_single_quoted_filenames(s: str) -> str {
+    if !s.contains("'") { return s.clone() }
+    let bytes: [u8] = s
+    let out = ""
+    let keep_from: u64 = 0
+    let i: u64 = 0
+    while i < bytes.len() {
+        if bytes[i] == '\'' && (i == 0 || is_token_left_delim(bytes[i - 1])) {
+            let j = i + 1
+            let has_ws = false
+            while j < bytes.len() && bytes[j] != '\'' {
+                if bytes[j] == ' ' || bytes[j] == '\t' || bytes[j] == '\r' || bytes[j] == '\n' {
+                    has_ws = true
+                }
+                j += 1
+            }
+            if j < bytes.len() && bytes[j] == '\'' && j > i + 1 && !has_ws {
+                out = "$out${s[keep_from..i]}''"
+                i = j + 1
+                keep_from = i
+                continue
+            }
+        }
+        i += 1
+    }
+    if keep_from == 0 { return s.clone() }
+    "$out${s[keep_from..]}"
+}
+
+/// Identifies test assertion failure lines whose prose often mentions domain values alongside `"not found"`.
+fn is_assertion_line(line_low: str) -> bool {
+    let scrubbed = strip_single_quoted_filenames(line_low)
+    if scrubbed.contains("assertionerror")
+        || scrubbed.contains("err_assertion")
+        || scrubbed.contains("assertion failed")
+        || scrubbed.contains("assertion_failed")
+        || scrubbed.contains("assert_eq")
+        || scrubbed.contains("assert_ne")
+    {
+        return true
+    }
+    starts_with_assertion_prefix(scrubbed)
 }
 
 fn is_token_left_delim(b: u8) -> bool {
@@ -1255,7 +1315,8 @@ fn dynamic_missing_on_base(
         let strong = has_strong_missing_indicator(low) || is_shell_not_found_line(low)
         let weak = !strong && has_weak_missing_indicator(low)
         if !strong && !weak { continue }
-        if is_assertion_line(low) {
+        let strong_loader = strong && !starts_with_assertion_prefix(low)
+        if !strong_loader && is_assertion_line(low) {
             if line.contains("<base>/") { assertion_base_lines.push(line.clone()) }
             continue
         }

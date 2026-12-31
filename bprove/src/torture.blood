@@ -505,6 +505,9 @@ fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, 
     let _ = seeded(repo, [("sub/keep", "keep\n"), ("app.cjs", "module.exports = 0\n"), ("check.cjs", "require('node:assert').strictEqual(require('./app.cjs'), 1, 'customer \"alice\" not found')\n")])?
     put(repo, "-test.cjs", "console.log('ok')\n")?
     put(repo, "sub/test.cjs", "console.log('ok')\n")?
+    put(repo, "tests/assert_eq_test.cjs", "require('node:test')('ok', () => {})\n")?
+    put(repo, "AssertionError.cjs", "require('node:test')('ok', () => {})\n")?
+    put(repo, "err_assertion.cjs", "require('node:test')('ok', () => {})\n")?
     try {
         let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$repo/-test.sh"), .CreateNew, 493)?
         defer std.sys.Fs.close_quiet(move fd)
@@ -526,6 +529,12 @@ fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, 
         ("dynamic var ./-test.cjs", "-test.cjs", ["sh", "-c", "f=./-test.cjs; node \"$$f\""]),
         ("dynamic eval node --test sub/test.cjs", "sub/test.cjs", ["sh", "-c", "eval \"node --test sub/test.cjs\""]),
         ("dynamic var node --test ./sub/test.cjs", "sub/test.cjs", ["sh", "-c", "f=./sub/test.cjs; node --test \"$$f\""]),
+        ("dynamic eval node --test tests/assert_eq_test.cjs", "tests/assert_eq_test.cjs", ["sh", "-c", "eval \"node --test tests/assert_eq_test.cjs\""]),
+        ("dynamic var node --test ./tests/assert_eq_test.cjs", "tests/assert_eq_test.cjs", ["sh", "-c", "f=./tests/assert_eq_test.cjs; node --test \"$$f\""]),
+        ("dynamic eval node --test AssertionError.cjs", "AssertionError.cjs", ["sh", "-c", "eval \"node --test AssertionError.cjs\""]),
+        ("dynamic var node --test ./AssertionError.cjs", "AssertionError.cjs", ["sh", "-c", "f=./AssertionError.cjs; node --test \"$$f\""]),
+        ("dynamic eval node --test err_assertion.cjs", "err_assertion.cjs", ["sh", "-c", "eval \"node --test err_assertion.cjs\""]),
+        ("dynamic var node --test ./err_assertion.cjs", "err_assertion.cjs", ["sh", "-c", "f=./err_assertion.cjs; node --test \"$$f\""]),
     ]
     for (label, expected_carry, cmd) in cases {
         let cli_args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json", "--"]
@@ -534,7 +543,7 @@ fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, 
         must(ran.code == 1, "$label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
         let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
         must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests $expected_carry") }), "$label did not fail closed with --carry-tests $expected_carry: ${ran.out}")?
-        let carried_args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", "./-test.cjs,sub/test.cjs,./-test.sh", "--json", "--"]
+        let carried_args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", "./-test.cjs,sub/test.cjs,./-test.sh,tests/assert_eq_test.cjs,AssertionError.cjs,err_assertion.cjs", "--json", "--"]
         for tok in cmd { carried_args.push(tok.clone()) }
         let ran_c = call(room, carried_args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
         must(ran_c.code == 1, "$label carried exit ${ran_c.code} in place of 1: ${ran_c.err}${ran_c.out}")?
@@ -551,6 +560,7 @@ fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, 
     let ctl_cases: Vec<(str, Vec<str>)> = [
         ("env -- node -e with unrelated -e", ["env", "--", "node", "-e", "process.exit(1-require(\"./app.cjs\"))"]),
         ("node check.cjs assertion prose with untracked alice", ["node", "check.cjs"]),
+        ("assertion error with quoted Could not find alice", ["sh", "-c", "if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then echo \"AssertionError: Could not find 'alice'\" >&2; exit 1; fi"]),
         ("assertion failure with not found prose", ["sh", "-c", "if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then echo 'AssertionError: expected key not found; record does not exist' >&2; exit 1; fi"]),
         ("generic error with quoted bare alice not found", ["sh", "-c", "if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then echo 'Error: customer \"alice\" not found' >&2; exit 1; fi"]),
     ]
