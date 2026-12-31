@@ -404,7 +404,7 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
         std.sys.Fs.make_dir_all(shim_dir)?
         let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$shim_dir/node"), .CreateNew, 493)?
         defer std.sys.Fs.close_quiet(move fd)
-        std.sys.Fs.write_all(fd, "#!/bin/sh\nif [ \"$$1\" = \"-e\" ]; then\n  test \"$$(cat ./app.cjs)\" = \"module.exports = 1\"\n  exit $$?\nfi\nif [ \"$$1\" = \"--\" ]; then shift; fi\nif [ ! -f \"$$1\" ]; then\n  echo \"Error: Cannot find module '$$1'\" >&2\n  exit 1\nfi\n")?
+        std.sys.Fs.write_all(fd, "#!/bin/sh\nif [ \"$$1\" = \"-e\" ]; then\n  test \"$$(cat ./app.cjs)\" = \"module.exports = 1\"\n  exit $$?\nfi\nif [ \"$$1\" = \"--test\" ]; then\n  shift\n  if [ \"$$1\" = \"--\" ]; then shift; fi\n  if [ ! -f \"$$1\" ]; then\n    echo \"Could not find '$$1'\" >&2\n    exit 1\n  fi\n  exit 0\nfi\nif [ \"$$1\" = \"--\" ]; then shift; fi\nif [ ! -f \"$$1\" ]; then\n  echo \"Error: Cannot find module '$$1'\" >&2\n  exit 1\nfi\nif [ \"$$1\" = \"check.cjs\" ]; then\n  if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then\n    echo 'AssertionError [ERR_ASSERTION]: customer \"alice\" not found' >&2\n    echo \"    at Object.<anonymous> ($$PWD/check.cjs:1:25)\" >&2\n    exit 1\n  fi\nfi\n")?
     } catch { e => fail broken(e) }
     let orig_path = ""
     for kv in room.bin.vars {
@@ -502,10 +502,14 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
 
 fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
     let repo = "${room.dir}/astra8"
-    let _ = seeded(repo, [("sub/keep", "keep\n"), ("app.cjs", "module.exports = 0\n")])?
+    let _ = seeded(repo, [("sub/keep", "keep\n"), ("app.cjs", "module.exports = 0\n"), ("check.cjs", "require('node:assert').strictEqual(require('./app.cjs'), 1, 'customer \"alice\" not found')\n")])?
     put(repo, "-test.cjs", "console.log('ok')\n")?
     put(repo, "sub/test.cjs", "console.log('ok')\n")?
-    put(repo, "-test.sh", "exit 0\n")?
+    try {
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$repo/-test.sh"), .CreateNew, 493)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, "#!/bin/sh\nexit 0\n")?
+    } catch { e => fail broken(e) }
     let cases: Vec<(str, str, Vec<str>)> = [
         ("cd -- - OLDPWD swap", "-test.cjs", ["sh", "-c", "cd sub && cd -- - && node \"$$PWD/-test.cjs\""]),
         ("pushd -n && popd", "sub/test.cjs", ["bash", "-c", "pushd -n sub && popd && node \"$$PWD/test.cjs\""]),
@@ -518,6 +522,10 @@ fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, 
         ("dynamic var indirection", "-test.cjs", ["sh", "-c", "f=-test.cjs; node \"$$PWD/$$f\""]),
         ("dynamic eval indirection", "sub/test.cjs", ["sh", "-c", "eval \"node sub/test.cjs\""]),
         ("dynamic cd + var node", "sub/test.cjs", ["sh", "-c", "d=sub; cd \"$$d\" && f=test.cjs; node \"$$f\""]),
+        ("dynamic eval ./-test.sh", "-test.sh", ["sh", "-c", "eval \"./-test.sh\""]),
+        ("dynamic var ./-test.cjs", "-test.cjs", ["sh", "-c", "f=./-test.cjs; node \"$$f\""]),
+        ("dynamic eval node --test sub/test.cjs", "sub/test.cjs", ["sh", "-c", "eval \"node --test sub/test.cjs\""]),
+        ("dynamic var node --test ./sub/test.cjs", "sub/test.cjs", ["sh", "-c", "f=./sub/test.cjs; node --test \"$$f\""]),
     ]
     for (label, expected_carry, cmd) in cases {
         let cli_args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json", "--"]
@@ -533,14 +541,18 @@ fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, 
         let rec_c = std.json.decode<Receipt>(ran_c.out) catch { _ => fail Refusal { why: "$label carried receipt is not JSON" } }
         must(!rec_c.ok && rec_c.verdict == "BASE_ALREADY_GREEN", "$label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
     }
-    // Genuine red-to-green control with unrelated new files (`-e`, `file`, `notes.md`) and assertion prose.
+    // Genuine red-to-green control with unrelated new files (`-e`, `file`, `notes.md`, `alice`, `fixtures/alice`) and assertion prose.
     put(repo, "app.cjs", "module.exports = 1\n")?
     put(repo, "-e", "unrelated\n")?
     put(repo, "file", "unrelated\n")?
     put(repo, "notes.md", "unrelated\n")?
+    put(repo, "alice", "")?
+    put(repo, "fixtures/alice", "")?
     let ctl_cases: Vec<(str, Vec<str>)> = [
         ("env -- node -e with unrelated -e", ["env", "--", "node", "-e", "process.exit(1-require(\"./app.cjs\"))"]),
+        ("node check.cjs assertion prose with untracked alice", ["node", "check.cjs"]),
         ("assertion failure with not found prose", ["sh", "-c", "if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then echo 'AssertionError: expected key not found; record does not exist' >&2; exit 1; fi"]),
+        ("generic error with quoted bare alice not found", ["sh", "-c", "if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then echo 'Error: customer \"alice\" not found' >&2; exit 1; fi"]),
     ]
     for (label, gcmd) in ctl_cases {
         let cli_args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json", "--"]

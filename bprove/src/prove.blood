@@ -1005,7 +1005,7 @@ fn missing_on_base(o: Options, place: bgit.repo.Place, s: Survey, folder: str, o
 
 // ---- Layer 2: Dynamic fail-closed `--base` missing-file cross-check
 
-const MISSING_FILE_INDICATORS: [str; 14] = [
+const STRONG_MISSING_FILE_INDICATORS: [str; 17] = [
     "cannot find module",
     "enoent",
     "no such file or directory",
@@ -1013,13 +1013,23 @@ const MISSING_FILE_INDICATORS: [str; 14] = [
     "can't open file",
     "can't open",
     "cannot open",
-    "not found",
+    "unable to open",
+    "failed to open",
     "filenotfounderror",
     "modulenotfounderror",
     "cannot find file",
-    "does not exist",
     "file not found",
+    "file or directory not found",
     "module_not_found",
+    "command not found",
+    "could not find '",
+]
+
+const WEAK_MISSING_FILE_INDICATORS: [str; 4] = [
+    "could not find",
+    "cannot find",
+    "not found",
+    "does not exist",
 ]
 
 const DYNAMIC_LOG_EDGE: u64 = 65536
@@ -1043,11 +1053,53 @@ fn read_log_bounded(log: str) -> Option<str> needs { std.sys.Fs } {
     } catch { std.sys.IoError { .. } => .None }
 }
 
-fn has_missing_file_indicator(line_low: str) -> bool {
-    for ind in MISSING_FILE_INDICATORS {
+fn strip_leading_ws(s: str) -> str {
+    let bytes: [u8] = s
+    let i: u64 = 0
+    while i < bytes.len() && (bytes[i] == ' ' || bytes[i] == '\t') { i += 1 }
+    s[i..].clone()
+}
+
+fn has_strong_missing_indicator(line_low: str) -> bool {
+    for ind in STRONG_MISSING_FILE_INDICATORS {
         if line_low.contains(ind) { return true }
     }
     false
+}
+
+fn has_weak_missing_indicator(line_low: str) -> bool {
+    for ind in WEAK_MISSING_FILE_INDICATORS {
+        if line_low.contains(ind) { return true }
+    }
+    false
+}
+
+/// Recognizes POSIX shell loader diagnostics like `sh: 1: ./foo: not found` or `/bin/sh: foo: not found`.
+fn is_shell_not_found_line(line_low: str) -> bool {
+    let s = strip_leading_ws(line_low)
+    let .Ok(colon) = try s.find(":") else { return false }
+    if colon == 0 { return false }
+    let prog = s[..colon].clone()
+    if prog.contains(" ") || prog.contains("\t") || !is_shell_bin(prog) { return false }
+    s[colon + 1..].clone().contains(": not found")
+}
+
+/// Identifies test assertion failure lines whose prose often mentions domain values alongside `"not found"`.
+fn is_assertion_line(line_low: str) -> bool {
+    if line_low.contains("assertionerror")
+        || line_low.contains("err_assertion")
+        || line_low.contains("assertion failed")
+        || line_low.contains("assertion_failed")
+        || line_low.contains("assert_eq")
+        || line_low.contains("assert_ne")
+    {
+        return true
+    }
+    let s = strip_leading_ws(line_low)
+    if s.starts_with("e ") || s.starts_with("e\t") {
+        s = strip_leading_ws(s[1..].clone())
+    }
+    s.starts_with("assert ") || s.starts_with("assert(") || s.starts_with("assert.") || s.starts_with("assert:")
 }
 
 fn is_token_left_delim(b: u8) -> bool {
@@ -1080,19 +1132,22 @@ fn contains_delimited(text: str, needle: str, allow_uri_prefix: bool) -> bool {
     false
 }
 
+fn push_indicator_spans(line_low: str, ind: str, mut spans: Vec<(u64, u64)>) {
+    let bytes: [u8] = line_low
+    let ilen = ind.len()
+    let search: u64 = 0
+    while search < bytes.len() {
+        let .Ok(at) = try line_low.find_from(ind, search) else { break }
+        spans.push((at, at + ilen))
+        search = at + 1
+        while search < bytes.len() && !std.text.is_char_boundary(line_low, search) { search += 1 }
+    }
+}
+
 fn indicator_spans(line_low: str) -> Vec<(u64, u64)> {
     let spans: Vec<(u64, u64)> = []
-    let bytes: [u8] = line_low
-    for ind in MISSING_FILE_INDICATORS {
-        let ilen = ind.len()
-        let search: u64 = 0
-        while search < bytes.len() {
-            let .Ok(at) = try line_low.find_from(ind, search) else { break }
-            spans.push((at, at + ilen))
-            search = at + 1
-            while search < bytes.len() && !std.text.is_char_boundary(line_low, search) { search += 1 }
-        }
-    }
+    for ind in STRONG_MISSING_FILE_INDICATORS { push_indicator_spans(line_low, ind, mut spans) }
+    for ind in WEAK_MISSING_FILE_INDICATORS { push_indicator_spans(line_low, ind, mut spans) }
     spans
 }
 
@@ -1182,7 +1237,7 @@ fn extract_base_log_paths(
     }
 }
 
-struct ErrorLine { text: str, low: str, spans: Vec<(u64, u64)> }
+struct ErrorLine { text: str, low: str, spans: Vec<(u64, u64)>, strong: bool }
 
 /// Layer 2 dynamic cross-check: when `--base` fails with missing-file indicators and `--head` passed,
 /// inspects `--base` output for repo-relative paths present in HEAD/worktree but missing on `--base`.
@@ -1193,15 +1248,23 @@ fn dynamic_missing_on_base(
     let clean = san.sanitize(plain(raw))
     let err_lines: Vec<ErrorLine> = []
     let raw_err_lines: Vec<str> = []
+    let assertion_base_lines: Vec<str> = []
+    let has_strong_line = false
     for line in clean.lines() {
         let low = std.text.ascii_lower_str(line)
-        if has_missing_file_indicator(low) {
-            let spans = indicator_spans(low)
-            err_lines.push(ErrorLine { text: line.clone(), low, spans })
-            raw_err_lines.push(line.clone())
+        let strong = has_strong_missing_indicator(low) || is_shell_not_found_line(low)
+        let weak = !strong && has_weak_missing_indicator(low)
+        if !strong && !weak { continue }
+        if is_assertion_line(low) {
+            if line.contains("<base>/") { assertion_base_lines.push(line.clone()) }
+            continue
         }
+        if strong { has_strong_line = true }
+        let spans = indicator_spans(low)
+        err_lines.push(ErrorLine { text: line.clone(), low, spans, strong })
+        raw_err_lines.push(line.clone())
     }
-    if err_lines.is_empty() { return [] }
+    if err_lines.is_empty() && assertion_base_lines.is_empty() { return [] }
     let known = base_known_paths(s)
     let seen: Set<str> = Set.new()
     for m in existing { seen.insert(m.rel.clone()) }
@@ -1213,14 +1276,15 @@ fn dynamic_missing_on_base(
     let out: Vec<MissingOnBase> = []
     for rel in candidates {
         let carry = carry_for_rel(folder, rel)
-        let matched = contains_delimited(clean, "<base>/$rel", true)
+        let matched = has_strong_line && contains_delimited(clean, "<base>/$rel", true)
         if !matched {
             for el in err_lines {
-                if contains_delimited(el.text, "./$rel", false)
+                if contains_delimited(el.text, "<base>/$rel", true)
+                    || contains_delimited(el.text, "./$rel", false)
                     || (rel.contains("/") && contains_delimited(el.text, rel, false))
                     || (!folder.is_empty() && (contains_delimited(el.text, "./$carry", false) || (carry.contains("/") && contains_delimited(el.text, carry, false))))
-                    || (!rel.contains("/") && contains_bare_filename(el.text, el.low, el.spans, rel))
-                    || (!folder.is_empty() && !carry.contains("/") && contains_bare_filename(el.text, el.low, el.spans, carry))
+                    || (el.strong && !rel.contains("/") && contains_bare_filename(el.text, el.low, el.spans, rel))
+                    || (el.strong && !folder.is_empty() && !carry.contains("/") && contains_bare_filename(el.text, el.low, el.spans, carry))
                 {
                     matched = true
                     break
@@ -1232,11 +1296,13 @@ fn dynamic_missing_on_base(
         }
     }
     extract_base_log_paths(raw_err_lines, place.top, folder, known, ov, mut seen, mut out)
-    if out.is_empty() && existing.is_empty() {
+    extract_base_log_paths(assertion_base_lines, place.top, folder, known, ov, mut seen, mut out)
+    if out.is_empty() && existing.is_empty() && has_strong_line {
         for rel in candidates {
             if !rel.contains("/") { continue }
             let base_name = path_basename(rel)
             for el in err_lines {
+                if !el.strong { continue }
                 if contains_bare_filename(el.text, el.low, el.spans, base_name) {
                     if seen.insert(rel.clone()) {
                         out.push(MissingOnBase { rel: rel.clone(), carry: carry_for_rel(folder, rel) })

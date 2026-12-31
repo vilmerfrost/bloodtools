@@ -535,6 +535,21 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
     assert !contains_bare_filename(err_line, err_low, err_spans, "file")
     assert !contains_bare_filename(err_line, err_low, err_spans, "or")
     assert !contains_bare_filename(err_line, err_low, err_spans, "-e")
+    assert has_strong_missing_indicator("could not find 'sub/test.cjs'")
+    assert has_strong_missing_indicator("unable to open foo.sh")
+    assert has_strong_missing_indicator("failed to open foo.sh")
+    assert has_strong_missing_indicator("file or directory not found: foo.sh")
+    assert !has_strong_missing_indicator("customer \"alice\" not found")
+    assert has_weak_missing_indicator("customer \"alice\" not found")
+    assert has_weak_missing_indicator("cannot find sub/test.cjs")
+    assert is_shell_not_found_line("sh: 1: ./-test.sh: not found")
+    assert is_shell_not_found_line("/bin/sh: 1: -test.sh: not found")
+    assert !is_shell_not_found_line("sh: customer \"alice\" not found")
+    assert !is_shell_not_found_line("assertionerror [err_assertion]: customer \"alice\" not found")
+    assert is_assertion_line("assertionerror [err_assertion]: customer \"alice\" not found")
+    assert is_assertion_line("e       assert \"alice\" not found")
+    assert !is_assertion_line("could not find 'tests/assert_test.cjs'")
+    assert !is_assertion_line("sh: 1: ./assert.sh: not found")
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
         let tmp = std.r#test.TempDir.with_prefix("bprove-two-layer")?
         defer std.r#test.TempDir.close(move tmp)?
@@ -575,6 +590,11 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             ("sub/test.cjs", ["sh", "-c", "eval \"sh sub/test.cjs\""]),
             ("sub/test.cjs", ["sh", "-c", "d=sub; cd \"$$d\" && f=test.cjs; sh \"$$f\""]),
             ("-test.cjs", ["sh", "-c", "f=-test.cjs; sh \"$$PWD/$$f\""]),
+            ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
+            ("sub/test.cjs", ["sh", "-c", "f=./sub/test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
+            ("-test.sh", ["sh", "-c", "f=./-test.sh; if [ ! -f \"$$f\" ]; then echo \"sh: 1: $$f: not found\" >&2; exit 1; fi"]),
+            ("-test.cjs", ["sh", "-c", "f=-test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
+            ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then echo \"AssertionError [ERR_ASSERTION]: missing $$PWD/$$f not found\" >&2; exit 1; fi"]),
         ]
         for (expected, cmd) in dyn_cases {
             // Confirm Layer 1 static scan misses it, proving Layer 2 catches it dynamically.
@@ -599,9 +619,14 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
         put(repo_ctl, "file", "unrelated\n")?
         put(repo_ctl, "or", "unrelated\n")?
         put(repo_ctl, "notes.md", "unrelated\n")?
+        put(repo_ctl, "alice", "")?
+        put(repo_ctl, "fixtures/alice", "")?
         let ctl_cmds: Vec<Vec<str>> = [
             ["env", "--", "sh", "-e", "-c", "test \"$$(sh ./app.sh)\" = 1"],
             ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'AssertionError: expected item not found; value does not exist' >&2; exit 1; fi"],
+            ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'AssertionError [ERR_ASSERTION]: customer \"alice\" not found' >&2; exit 1; fi"],
+            ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'Error: customer \"alice\" not found' >&2; exit 1; fi"],
+            ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'FAIL: user \"alice\" does not exist' >&2; exit 1; fi"],
             ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'Error: non-existent flag -e not found in No such file or directory' >&2; exit 1; fi"],
         ]
         for cmd in ctl_cmds {
