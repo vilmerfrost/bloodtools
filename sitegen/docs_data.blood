@@ -323,7 +323,7 @@ pub fn all_tool_docs() -> Vec<ToolDocEntry> {
         slug: "bbrain",
         name: "bbrain",
         category: "Code & Context",
-        summary: "v2.0.0 · Use cross-stack tracing to follow callers from UI to SQL. In the public explorer, pick a repository, press / to search and select a match to see its callers, tests and history. Warm queries took 28.8 ms at p95 with 0 SQLite locks. Index linked worktrees once and add task lists with --todos-dir. Use status to check the index age and --full to rebuild it.",
+        summary: "v2.0.0 · Use cross-stack tracing to follow callers from UI to SQL. In the public explorer, try an example or press / to search. Select a match to see its callers, tests and history. Warm queries took 28.8 ms at p95 with 0 SQLite locks. Index linked worktrees once and add task lists with --todos-dir. Use status to check the index age and --full to rebuild it.",
         commands: "bbrain trace discount_cents --direction both --json\nbbrain index --repo . --todos-dir tasks\nbbrain web\nbbrain query \"auth middleware\"\nbbrain status --json\nbbrain index --db /tmp/repo.bbrain.db --repo . --json\nbbrain query --db /tmp/repo.bbrain.db --workspace-config ./ws.json \"auth middleware\" --json\nbbrain index --db /tmp/repo.bbrain.db --jsonl notes.jsonl --json",
         flags_note: "--db PATH (~/ expanded), --repo PATH, --full (bypass < 50 ms git-watermark refresh), --workspace-config PATH, --jsonl PATH|-, --repo-filter, --max N, --budget-lines N, --json (top-level warnings + warnings_omitted), mcp --db PATH",
         exit_json: "Exit 0 ok · 1 error · 2 usage/DB error · BBRAIN_OFF=1 disables MCP only · --json includes top-level warnings, warnings_omitted & REMOVED status · 0.35 ms MCP",

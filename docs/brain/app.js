@@ -316,9 +316,11 @@ async function showBrief() {
   const b = r.brief;
   if (b.symbols[0]?.repo === 'bpython') $('credit').hidden = false;
   const at = TIERS.findIndex((t) => t[0] === b.tier);
+  const callGraph = part('Call graph', 0, 0, graph(b));
   work.replaceChildren(...[
     h('div', { class: 'head' }, h('h2', {}, b.target), h('button', { class: 'btn main', type: 'button', onclick: () => copy(r.text) }, 'Copy brief')),
     tabs(),
+    b.action === 'trace' ? callGraph : null,
     h('ol', { class: 'ladder', 'aria-label': 'Evidence: ' + b.tier }, TIERS.map(([id, cls, label], i) => h('li', { class: i <= at ? 'on ' + TIERS[at][1] : '', 'aria-current': i === at ? 'step' : null }, label))),
     h('p', { class: 'why' }, at < 0 ? 'Nothing found: ' + b.tier_reason + '.' : b.tier_reason[0].toUpperCase() + b.tier_reason.slice(1) + '.'),
     b.next ? h('p', { class: 'next' }, prose(b.next)) : null,
@@ -326,7 +328,7 @@ async function showBrief() {
     part('Contradictions and refusals', 0, 0, places(b.contradictions)),
     part('Subject', 0, 0, places(b.symbols, true)),
     b.diff ? diffReport(b.diff) : null,
-    part('Call graph', 0, 0, graph(b)),
+    b.action === 'trace' ? null : callGraph,
     part('Callers', b.callers_total, b.callers.length, places(b.callers, true)),
     part('Calls', b.callees_total, b.callees.length, places(b.callees, true)),
     part('Failure path', b.failures_total, b.failures.length, b.failures.length ? h('ul', { class: 'rows' }, b.failures.map((f) => h('li', {}, h('span', { class: 'plain' }, f.kind + ' in ' + f.name), h('span', { class: 'where' }, f.path + ':' + f.line), h('span', { class: 'note' }, f.text)))) : null),
