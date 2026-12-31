@@ -72,7 +72,7 @@ grep -q 'requires --sha256' "$tmp/log"
 sh install.sh --base-url "file://$tmp/releases/" --sha256 "$(digest)" --prefix "$tmp/mirror/bin" > /dev/null
 test -x "$tmp/mirror/bin/bloodtools"
 # Older archives have fewer tools and no bpython. They must still install.
-tar -czf "$ASSET" -C "$tmp/tools" bloodtools ${tools% bedit bjq bpython}
+tar -czf "$ASSET" -C "$tmp/tools" bloodtools ${tools%% bedit *}
 mkdir -p "$tmp/releases/download/v0.6.0" "$tmp/releases/download/v0.6.7"
 for platform in darwin-arm64 linux-x86_64; do
   cp "$ASSET" "$tmp/releases/download/v0.6.0/bloodtools-v0.6.0-$platform.tar.gz"
@@ -80,7 +80,7 @@ done
 sh install.sh --version v0.6.0 --base-url "file://$tmp/releases" --sha256 "$(digest)" --prefix "$tmp/v060/bin" > /dev/null
 test -x "$tmp/v060/bin/bsandbox"
 test ! -e "$tmp/v060/bin/bedit"
-tar -czf "$ASSET" -C "$tmp/tools" bloodtools ${tools% bpython}
+tar -czf "$ASSET" -C "$tmp/tools" bloodtools ${tools%% bpython *}
 for platform in darwin-arm64 linux-x86_64; do
   cp "$ASSET" "$tmp/releases/download/v0.6.7/bloodtools-v0.6.7-$platform.tar.gz"
 done

@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.6.9"
+    "0.7.0"
 }
 
 @derive(Copy, Eq, Show)
@@ -300,6 +300,19 @@ test "eight distinct speed races have matching tabs and ledger entries" {
     assert tools.contains("bsap") && tools.contains("bgit") && tools.contains("bguard")
 }
 
+test "each CLI has the same version and destination in both directories" {
+    let cards = all_tools()
+    let entries = all_tool_docs()
+    assert cards.len() == 23 && entries.len() == cards.len()
+    for i in 0u64..cards.len() {
+        let card = cards[i]
+        let entry = entries[i]
+        assert card.slug == entry.slug && card.repo_url == entry.repo_url
+        let badge = card.stat_secondary.split(" ")
+        assert badge[0].starts_with("v") && entry.summary.contains(badge[0])
+    }
+}
+
 test "build_site_end_to_end" {
     provide { std.sys.Host } {
         let tmp_dir = "/tmp/sitegen-test-${std.sys.Clock.now()}"
@@ -328,11 +341,12 @@ test "build_site_end_to_end" {
         for dir in ["Users", "home"] { assert !html.contains("/${dir}/") }
         assert(rep.docs_html_bytes > 10000u64)
         let docs_html = std.sys.Fs.read_text(rep.docs_path)?
-        assert all_tools().len() == 21 && all_tool_docs().len() == 21
         for card in all_tools() {
             assert html.contains(card.repo_url) && docs_html.contains(card.repo_url)
+            let label = "GitHub · ${card.name} source"
+            assert html.contains(label) && docs_html.contains(label)
         }
-        for label in ["brain/", "Python 3.12.12", "Copyright (c) 2026 Jeff Garzik", "jgarzik/bpython", "THIRD_PARTY_LICENSES.md", "v0.2.0", "v0.3.0", "v${version()}", "bedit", "bjq", "bloodtools shims enable", "vilmerfrost/btelemetry", "bproxy", "bsandbox", "bloodtools guide", "v3.4.0", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "Zero-Friction Hard-Denylist", "Group A", "bsafe.fence", "gh pr merge", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "23,884", "46/46", "89/89", "51/51", "bguard dispatch", "[[escalate]]", "52/52", "60/60", "28.8 ms", "0 SQLite locks", "--todos-dir", "17.8 MiB", "7.3 MiB", "500 MiB", "next_cursor", "files_only", "99.35%", "85.19%–85.71%", "undo receipt.json", "doctor --harness", "facts --json", "guide --for-task", "2.24 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
+        for label in ["brain/", "Python 3.12.12", "Copyright (c) 2026 Jeff Garzik", "jgarzik/bpython", "THIRD_PARTY_LICENSES.md", "v0.2.0", "v0.3.0", "v${version()}", "bedit", "bjq", "bloodtools shims enable", "vilmerfrost/btelemetry", "bproxy", "bsandbox", "bloodtools guide", "v3.5.0", "match_exec", "allow_secret_globs", "--policy-dir", "50/50", "Zero-Friction Hard-Denylist", "Group A", "bsafe.fence", "gh pr merge", "btest --version", "btest pytest --help", "blint review --diff -", "bguard hook --help", "Paste", "--background", "non-verbatim", "29,302", "19,301 of 21,365 Git calls", "47/47", "bprep", "bprove", "V06", "V07", "V09", "bsafe.index", "26 Pure-Blood packages", "10 µs", "Vitest 3/4/5", "migrated PostgreSQL templates", "v0.4.0", "bguard dispatch", "[[escalate]]", "28.8 ms", "0 SQLite locks", "--todos-dir", "17.8 MiB", "7.3 MiB", "500 MiB", "next_cursor", "files_only", "99.35%", "90.34%", "undo receipt.json", "doctor --harness", "facts --json", "guide --for-task", "2.24 ms", "broute quota --live", "pgvector", "Shared Libraries", "vilmerfrost/bsafe", "vilmerfrost/bcow", "bloodtools update --check"] {
             assert html.contains(label) && docs_html.contains(label)
         }
         assert docs_html.contains("id=\"whats-new\"") && docs_html.contains("STALE_ASYNC_RESPONSE") && docs_html.contains("<code>python3</code>")

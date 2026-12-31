@@ -59,6 +59,7 @@ fn run_once(l: Lane, race: Race, stop: std.sync.Atomic<bool>) -> Lap needs { std
     cmd.cwd = l.dir.clone()
     cmd.env = .Some(l.vars.clone())
     let from = std.sys.Clock.now()
+    // bsynth-ok: own_group: true + IoChild.abort reaps process group
     let child = match try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: l.log.clone() }, stderr: .MergeStdout, own_group: true, reset_sigpipe: true }) {
         .Ok(c) => move c,
         // The codes of a shell for a program that is not there and one that cannot run.

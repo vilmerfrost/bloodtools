@@ -218,6 +218,7 @@ fn wait_for(path: str) needs { std.sys.Clock, std.sys.Fs } fails { Refusal } {
 /// Starts a proof that hangs, sends it a signal once both sides run, and gives its end.
 fn struck(room: Room, signal: i32) -> std.sys.Exit needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { Refusal } {
     let cmd = command_for(room, ["--repo", room.repo.clone(), "--base", "HEAD", "--", "sh", "-c", HANG], [])
+    // bsynth-ok: own_group: true + IoChild.abort reaps process group
     let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }) catch { e => fail broken(e) }
     let end = try {
         wait_for("${room.out}/grandchild.base")?

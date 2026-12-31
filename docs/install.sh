@@ -2,8 +2,8 @@
 set -eu
 
 REPO="vilmerfrost/bloodtools"
-DEFAULT_VERSION="v0.6.9"
-ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython"
+DEFAULT_VERSION="v0.7.0"
+ALL_TOOLS="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython bprep bprove"
 
 PREFIX="${PREFIX:-$HOME/.local/bin}"
 SRC_DIR="${SRC_DIR:-$HOME/.local/share/bloodtools/src}"
@@ -19,18 +19,18 @@ SELECTED_TOOLS=""
 
 usage() {
   cat <<'EOF'
-bloodtools installer — pure-Blood 0.0.28 suite (21 CLIs including bloodtools)
+bloodtools installer — pure-Blood 0.0.28 suite (23 CLIs including bloodtools)
 
 Usage:
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- [OPTIONS] [TOOL...]
 
 Options:
-  --single-file       Install the 1-file BLDTLS02 bundle + symlinks for 20 tools
+  --single-file       Install the 1-file BLDTLS02 bundle + symlinks for 22 tools
   --uninstall         Remove unchanged suite files and links recorded in the prefix
-  --list-tools        Print the 21 release CLI names
+  --list-tools        Print the 23 release CLI names
   --prefix DIR        Install directory (default: ~/.local/bin, or $PREFIX)
-  --version TAG       Release tag to install (default: v0.6.9)
+  --version TAG       Release tag to install (default: v0.7.0)
   --base-url URL      HTTPS release mirror or file:/// fixture (requires a pin)
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
   --with-bpython      Accepted for older commands: bpython is part of the suite since v0.6.8
@@ -39,7 +39,7 @@ Options:
   -h, --help          Show this help message
 
 Tools (the bloodtools hub is always installed):
-  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython
+  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython bprep bprove
 Shared libraries: bsafe, bcow and btelemetry (source dependencies, no commands).
 
 bpython is a Python 3.12 runtime by Jeff Garzik (https://github.com/jgarzik/bpython, MIT license).
@@ -190,8 +190,9 @@ if [ -n "$SELECTED_TOOLS" ]; then
 else
   TOOLS="$ALL_TOOLS"
   case "$VERSION:$FROM_SOURCE" in
+    v0.6.[89]:0) TOOLS="${ALL_TOOLS%% bprep *}" ;;
     v0.6.[1-7]:0)
-      TOOLS="${ALL_TOOLS%% bpython}"
+      TOOLS="${ALL_TOOLS%% bpython *}"
       [ "$WITH_BPYTHON" -eq 0 ] || printf 'Note: %s has no bpython with its library. Install v0.6.8 or later.\n' "$VERSION" >&2 ;;
     v0.6.0:0) TOOLS="${ALL_TOOLS%% bedit *}" ;;
     v0.5.*:0) TOOLS="${ALL_TOOLS%% bproxy *}" ;;
@@ -381,7 +382,10 @@ verify_bpython() {
 build_tool() (
   _tool="$1"
   _repo_dir="$2/$_tool"
-  if [ -d "$_repo_dir/.git" ]; then
+  if [ "$_tool" = bprep ] || [ "$_tool" = bprove ]; then
+    _repo_dir="$_hub_dir/$_tool"
+    [ -f "$_repo_dir/package.blood" ] || die "missing $_tool package in bloodtools"
+  elif [ -d "$_repo_dir/.git" ]; then
     say "==> Updating $_tool"
     git -C "$_repo_dir" pull --ff-only
   else

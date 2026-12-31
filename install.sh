@@ -39,7 +39,7 @@ Options:
   -h, --help          Show this help message
 
 Tools (the bloodtools hub is always installed):
-  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython
+  btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython bprep bprove
 Shared libraries: bsafe, bcow and btelemetry (source dependencies, no commands).
 
 bpython is a Python 3.12 runtime by Jeff Garzik (https://github.com/jgarzik/bpython, MIT license).

@@ -27,7 +27,7 @@ priv fn push_head(mut h: std.bytes.Bytes) {
     h.push_str("<meta charset=\"utf-8\">\n")
     h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
     h.push_str("<title>bloodtools v${version()} — Developer &amp; Agent Tools at Native Speed</title>\n")
-    h.push_str("<meta name=\"description\" content=\"bloodtools v${version()} includes 21 native Blood CLIs and 3 shared libraries for Git, code search, testing, review and infrastructure.\">\n")
+    h.push_str("<meta name=\"description\" content=\"bloodtools v${version()} includes 23 native Blood CLIs and 3 shared libraries for Git, code search, testing, review and infrastructure.\">\n")
     h.push_str("<link rel=\"icon\" type=\"image/svg+xml\" href=\"assets/mark.svg\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n")
@@ -58,9 +58,9 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     let install_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
     let single_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     h.push_str("<main id=\"main\">\n<section class=\"hero-band\" id=\"top\">\n<div class=\"wrap hero-grid\">\n<div>\n")
-    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.28 · 21 CLIs · v${version()} · 23,884 shim parity checks</span></div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.28 · 23 CLIs · v${version()} · 29,302 shim parity checks</span></div>\n")
     h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
-    h.push_str("<p class=\"hero-sub\">Search code, prepare worktrees, run tests and review changes with <span class=\"hi\">21 Pure-Blood CLIs</span>. One install for macOS arm64 or Linux x86_64.</p>\n")
+    h.push_str("<p class=\"hero-sub\">Search code, prepare worktrees, run tests and review changes with <span class=\"hi\">23 CLIs</span> and 3 shared libraries. The suite spans 26 Pure-Blood packages for macOS arm64 or Linux x86_64.</p>\n")
     h.push_str("<p><a class=\"tool-repo-link\" href=\"brain/\">Explore all 24 repositories in bbrain →</a></p>\n")
     h.push_str("<div class=\"install-line\">\n")
     h.push_str("<div class=\"install-cmd-scroll\"><span class=\"install-prompt\" aria-hidden=\"true\">$</span>")
@@ -85,7 +85,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     h.push_str("</div>\n</div>\n")
     h.push_str("<div class=\"hero-art\">\n")
     h.push_str(render_hero_sculpture_svg())
-    h.push_str("<div class=\"hero-art-caption num\">01 // BLOOD 0.0.28 · 21 COMMANDS</div>\n")
+    h.push_str("<div class=\"hero-art-caption num\">01 // BLOOD 0.0.28 · 23 COMMANDS</div>\n")
     h.push_str("</div>\n</div>\n</section>\n")
 }
 
@@ -142,14 +142,14 @@ priv fn push_tools_band(mut h: std.bytes.Bytes) {
     h.push_str("<section class=\"bs-band\" id=\"tools\">\n<div class=\"wrap bs-band-grid\">\n")
     h.push_str("<aside class=\"bs-rail\">\n")
     h.push_str("<div class=\"rail-num\">02 / THE SUITE</div>\n")
-    h.push_str("<h2 class=\"rail-title\">21 native <mark class=\"stamp\">tools</mark></h2>\n")
-    h.push_str("<p class=\"rail-note\">The hub bundles 20 commands. Run <code>bloodtools guide</code> for examples. Filter by task or copy a command to try it locally.</p>\n")
+    h.push_str("<h2 class=\"rail-title\">23 native <mark class=\"stamp\">tools</mark></h2>\n")
+    h.push_str("<p class=\"rail-note\">Start with bprep to check an edit, then run bprove to show that it fixes a failing test. Run <code>bloodtools guide</code> for examples. Filter by task or copy a command to try it locally.</p>\n")
     h.push_str("<div class=\"filter-stack\" role=\"tablist\" aria-label=\"Filter tools by category\">\n")
-    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"true\" data-cat=\"all\"><span>All tools</span><span class=\"num\">21</span></button>\n")
-    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"testing\"><span>Testing &amp; QA</span><span class=\"num\">02</span></button>\n")
+    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"true\" data-cat=\"all\"><span>All tools</span><span class=\"num\">23</span></button>\n")
+    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"testing\"><span>Testing &amp; QA</span><span class=\"num\">03</span></button>\n")
     h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"remote\"><span>Remote &amp; Fleet</span><span class=\"num\">06</span></button>\n")
     h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"context\"><span>Code &amp; Context</span><span class=\"num\">08</span></button>\n")
-    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"hunting\"><span>Bug Hunting</span><span class=\"num\">04</span></button>\n")
+    h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"hunting\"><span>Bug Hunting</span><span class=\"num\">05</span></button>\n")
     h.push_str("<button class=\"filter-btn\" type=\"button\" role=\"tab\" aria-selected=\"false\" data-cat=\"runtime\"><span>Runtime &amp; VM</span><span class=\"num\">01</span></button>\n")
     h.push_str("</div>\n</aside>\n")
     h.push_str("<div class=\"tools-ledger\" id=\"tools-ledger\">\n")
@@ -170,7 +170,7 @@ priv fn push_tools_band(mut h: std.bytes.Bytes) {
         h.push_str("<div class=\"tool-actions\">")
         h.push_str("<div class=\"tool-cli-strip\"><code class=\"tool-cli-code\">${html_escape(t.cli)}</code>")
         h.push_str("<button class=\"btn-copy-inline\" type=\"button\" data-copy=\"${html_escape(t.cli)}\" aria-label=\"Copy ${html_escape(t.name)} command\">Copy</button></div>")
-        h.push_str("<a class=\"tool-repo-link\" href=\"${html_escape(t.repo_url)}\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"Open ${html_escape(t.name)} on GitHub\">github.com/vilmerfrost/${html_escape(t.slug)} →</a>")
+        h.push_str("<a class=\"tool-repo-link\" href=\"${html_escape(t.repo_url)}\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"Open ${html_escape(t.name)} on GitHub\">GitHub · ${html_escape(t.name)} source →</a>")
         h.push_str("</div>\n</div>\n</article>\n")
     }
     h.push_str("</div>\n</div>\n</section>\n")
@@ -184,9 +184,9 @@ fn push_libraries(mut h: std.bytes.Bytes, docs: bool) {
     }
     h.push_str("<p class=\"doc-p\">These three Pure-Blood packages ship as source dependencies. The installer adds no commands for them.</p>")
     h.push_str("<div class=\"tool-ref-list\">")
-    for (name, release) in [("bsafe", "0.3.0"), ("bcow", "0.2.0"), ("btelemetry", "0.3.0")] {
+    for (name, release) in [("bsafe", "0.4.0"), ("bcow", "0.3.0"), ("btelemetry", "0.4.0")] {
         let summary = if name == "bsafe" {
-            "Pin files between checks and reads, fence secrets and redact output. Use bsafe.fixture for disposable test data. Keep durable writes for production data."
+            "V06 · The shared Pure-Blood bsafe.index extracts symbols for bbrain, bcode, bedit, bsynth, blint, btest and bprep. Use bsafe.fixture for disposable test data. Keep durable writes for production data."
         } else if name == "bcow" {
             "Copy-on-write cloning for worktrees. A 38-line C11 shim calls clonefile on APFS and FICLONE on Linux."
         } else {

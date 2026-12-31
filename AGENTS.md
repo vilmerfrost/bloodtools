@@ -40,6 +40,7 @@ Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and 
 ## Public explorer
 - Build bbrain from the matching release and use a fresh database. Pass one `--repo` per clean checkout in `cli/boat_fleet.blood` to `bbrain index`. Export with `bbrain export-site --db DB --out EMPTY_DIR`. Confirm all 24 names and HEAD revisions in `data/site.json`. Count symbols from `packs[].symbols`, which excludes file nodes.
 - Before copying to `docs/brain/`, scan the decoded display fields for private paths, IPs, names and credentials. Replace unsafe excerpts with `[source excerpt withheld]`. Keep array positions, file IDs and edges intact. Preserve the explorer title, version metadata, Jeff Garzik credit, upstream and MIT links and footer styles when refreshing the exported shell. Scan all of `docs/` again and check `/brain/` on both viewports.
+- Include synthetic fixtures in the scan. In particular, check the signature in `syms[][5]` and the failure excerpt in `fails[][3]` in the bproxy pack. Use `bjq` on decoded strings, withhold the entire matching field and compare paths, edges and row counts with the raw export. Never print a match. Run `bprep --tier release --repo . --json` on the clean local commit before pushing.
 
 ## Hub Rules
 
