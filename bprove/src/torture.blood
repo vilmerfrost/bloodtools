@@ -404,7 +404,7 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
         std.sys.Fs.make_dir_all(shim_dir)?
         let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$shim_dir/node"), .CreateNew, 493)?
         defer std.sys.Fs.close_quiet(move fd)
-        std.sys.Fs.write_all(fd, "#!/bin/sh\nif [ \"$$1\" = \"-e\" ]; then\n  test \"$$(cat ./app.cjs)\" = \"module.exports = 1\"\n  exit $$?\nfi\nif [ \"$$1\" = \"--\" ]; then shift; fi\ntest -f \"$$1\"\n")?
+        std.sys.Fs.write_all(fd, "#!/bin/sh\nif [ \"$$1\" = \"-e\" ]; then\n  test \"$$(cat ./app.cjs)\" = \"module.exports = 1\"\n  exit $$?\nfi\nif [ \"$$1\" = \"--\" ]; then shift; fi\nif [ ! -f \"$$1\" ]; then\n  echo \"Error: Cannot find module '$$1'\" >&2\n  exit 1\nfi\n")?
     } catch { e => fail broken(e) }
     let orig_path = ""
     for kv in room.bin.vars {
@@ -495,7 +495,61 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     must(!r_sib.head_excerpt.contains("<repo>\u{e5}") && !r_sib.head_excerpt.contains("<repo>+plus"), "head sibling path was corrupted: ${r_sib.head_excerpt}")?
     must(!r_sib.command.contains("<repo>2"), "sibling command arg was corrupted: ${r_sib.command}")?
     must(!r_sib.warnings.any({ w => w.contains("full path") }), "sibling arg emitted false head-checkout warning: ${std.text.join(r_sib.warnings, "; ")}")?
-    "shell wrappers fail closed, attached -I flags scrub cleanly, and sibling paths stay intact without false warnings"
+    // 4. All 8 Astra 6.3 POSIX shell bypasses + Layer 2 dynamic catch + genuine red-to-green controls.
+    verify_two_layer_shell_proofs(room, path_env)?
+    "shell wrappers and dynamic base cross-check fail closed across all 8 POSIX bypasses, attached -I flags scrub cleanly, and sibling paths stay intact without false warnings"
+}
+
+fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let repo = "${room.dir}/astra8"
+    let _ = seeded(repo, [("sub/keep", "keep\n"), ("app.cjs", "module.exports = 0\n")])?
+    put(repo, "-test.cjs", "console.log('ok')\n")?
+    put(repo, "sub/test.cjs", "console.log('ok')\n")?
+    put(repo, "-test.sh", "exit 0\n")?
+    let cases: Vec<(str, str, Vec<str>)> = [
+        ("cd -- - OLDPWD swap", "-test.cjs", ["sh", "-c", "cd sub && cd -- - && node \"$$PWD/-test.cjs\""]),
+        ("pushd -n && popd", "sub/test.cjs", ["bash", "-c", "pushd -n sub && popd && node \"$$PWD/test.cjs\""]),
+        ("pushd && popd +1", "sub/test.cjs", ["bash", "-c", "pushd sub && popd +1 && node \"$$PWD/test.cjs\""]),
+        ("pushd && pushd +1", "-test.cjs", ["bash", "-c", "pushd sub && pushd +1 && node \"$$PWD/-test.cjs\""]),
+        ("cd in pipeline", "-test.cjs", ["sh", "-c", "cd sub | cat && node \"$$PWD/-test.cjs\""]),
+        ("OLDPWD expansion", "-test.cjs", ["sh", "-c", "cd sub && node \"$$OLDPWD/-test.cjs\""]),
+        ("cd nonexistent target", "-test.cjs", ["sh", "-c", "cd nope || node \"$$PWD/-test.cjs\""]),
+        ("env -- sh - -test.sh", "-test.sh", ["env", "--", "sh", "-", "-test.sh"]),
+        ("dynamic var indirection", "-test.cjs", ["sh", "-c", "f=-test.cjs; node \"$$PWD/$$f\""]),
+        ("dynamic eval indirection", "sub/test.cjs", ["sh", "-c", "eval \"node sub/test.cjs\""]),
+        ("dynamic cd + var node", "sub/test.cjs", ["sh", "-c", "d=sub; cd \"$$d\" && f=test.cjs; node \"$$f\""]),
+    ]
+    for (label, expected_carry, cmd) in cases {
+        let cli_args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json", "--"]
+        for tok in cmd { cli_args.push(tok.clone()) }
+        let ran = call(room, cli_args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran.code == 1, "$label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests $expected_carry") }), "$label did not fail closed with --carry-tests $expected_carry: ${ran.out}")?
+        let carried_args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", "./-test.cjs,sub/test.cjs,./-test.sh", "--json", "--"]
+        for tok in cmd { carried_args.push(tok.clone()) }
+        let ran_c = call(room, carried_args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran_c.code == 1, "$label carried exit ${ran_c.code} in place of 1: ${ran_c.err}${ran_c.out}")?
+        let rec_c = std.json.decode<Receipt>(ran_c.out) catch { _ => fail Refusal { why: "$label carried receipt is not JSON" } }
+        must(!rec_c.ok && rec_c.verdict == "BASE_ALREADY_GREEN", "$label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+    // Genuine red-to-green control with unrelated new files (`-e`, `file`, `notes.md`) and assertion prose.
+    put(repo, "app.cjs", "module.exports = 1\n")?
+    put(repo, "-e", "unrelated\n")?
+    put(repo, "file", "unrelated\n")?
+    put(repo, "notes.md", "unrelated\n")?
+    let ctl_cases: Vec<(str, Vec<str>)> = [
+        ("env -- node -e with unrelated -e", ["env", "--", "node", "-e", "process.exit(1-require(\"./app.cjs\"))"]),
+        ("assertion failure with not found prose", ["sh", "-c", "if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then echo 'AssertionError: expected key not found; record does not exist' >&2; exit 1; fi"]),
+    ]
+    for (label, gcmd) in ctl_cases {
+        let cli_args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json", "--"]
+        for tok in gcmd { cli_args.push(tok.clone()) }
+        let ran_g = call(room, cli_args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran_g.code == 0, "$label exit ${ran_g.code} in place of 0: ${ran_g.err}${ran_g.out}")?
+        let rg = std.json.decode<Receipt>(ran_g.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
+        must(rg.ok && rg.verdict == "PROVEN_RED_TO_GREEN" && rg.warnings.is_empty(), "$label did not prove red-to-green cleanly: ${ran_g.out}")?
+    }
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

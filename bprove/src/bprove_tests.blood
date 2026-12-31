@@ -464,14 +464,18 @@ test "cd OLDPWD swap, pushd/popd, and scoped -- across env, command, and exec" {
         put(repo, "-sub/in_dash.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
         put(repo, "-/in_dash.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
         let _ = commit_all(repo, "add tests only")?
-        // Direct scanner check for literal `cd -- -` (resolved as directory `-`, not OLDPWD).
+        // Direct scanner check for POSIX `cd -- -` (OLDPWD swap) vs `cd -- ./-` (literal `-` dir).
         let place = bgit.repo.find(repo)?
         let s = survey(place, "HEAD~1", "")?
         let ctx = MissingScan { top: place.top.clone(), base_dir: ".", known: base_known_paths(s), ov: Overlays {} }
         let seen_dash: Set<str> = Set.new()
         let out_dash: Vec<MissingOnBase> = []
-        scan_missing_script("cd -- - && node \"$$PWD/in_dash.cjs\"", ctx, ".", 0, mut seen_dash, mut out_dash)
+        scan_missing_script("cd -- ./- && node \"$$PWD/in_dash.cjs\"", ctx, ".", ".", 0, mut seen_dash, mut out_dash)
         assert out_dash.len() == 1 && out_dash[0].rel == "-/in_dash.cjs" && out_dash[0].carry == "-/in_dash.cjs"
+        let seen_old: Set<str> = Set.new()
+        let out_old: Vec<MissingOnBase> = []
+        scan_missing_script("cd sub && cd -- - && node \"$$PWD/-test.cjs\"", ctx, ".", ".", 0, mut seen_old, mut out_old)
+        assert out_old.len() == 1 && out_old[0].rel == "-test.cjs" && out_old[0].carry == "-test.cjs"
         let cases: Vec<(str, Vec<str>)> = [
             ("-test.cjs", ["sh", "-c", "cd -- sub && cd - && sh \"$$PWD/-test.cjs\""]),
             ("-test.cjs", ["sh", "-c", "cd -L sub && cd -P - && sh \"$$PWD/-test.cjs\""]),
@@ -509,6 +513,99 @@ test "cd OLDPWD swap, pushd/popd, and scoped -- across env, command, and exec" {
         ]
         for cmd in green_cmds {
             let r = prove(Options { repo: repo_fix.clone(), base: "HEAD~1", command: cmd.clone() }, std.sys.Clock.now())?
+            assert r.ok && r.exit_code == 0 && r.verdict == "PROVEN_RED_TO_GREEN"
+            assert r.warnings.is_empty()
+        }
+    }
+}
+
+test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, and zero-false-positive controls" {
+    assert strip_oldpwd_prefix("$$OLDPWD/-test.cjs") == .Some("-test.cjs")
+    assert strip_oldpwd_prefix("$${OLDPWD}//sub/test.cjs") == .Some("sub/test.cjs")
+    assert strip_oldpwd_prefix("$$OLDPWD_EXTRA/test.cjs") is .None
+    assert parse_stack_idx("+0", 3) == .Some(0)
+    assert parse_stack_idx("+1", 3) == .Some(1)
+    assert parse_stack_idx("-0", 3) == .Some(2)
+    assert parse_stack_idx("-1", 3) == .Some(1)
+    assert parse_stack_idx("+3", 3) is .None
+    let err_line = "sh: -test.sh: No such file or directory"
+    let err_low = std.text.ascii_lower_str(err_line)
+    let err_spans = indicator_spans(err_low)
+    assert contains_bare_filename(err_line, err_low, err_spans, "-test.sh")
+    assert !contains_bare_filename(err_line, err_low, err_spans, "file")
+    assert !contains_bare_filename(err_line, err_low, err_spans, "or")
+    assert !contains_bare_filename(err_line, err_low, err_spans, "-e")
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-two-layer")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        // Exact Astra 6.3 fixture: base has `sub/keep`, worktree adds `./-test.cjs`, `sub/test.cjs`, `./-test.sh`.
+        let repo = "$dir/astra8"
+        let _ = seeded(repo, [("sub/keep", "keep\n")])?
+        put(repo, "-test.cjs", "exit 0\n")?
+        put(repo, "sub/test.cjs", "exit 0\n")?
+        put(repo, "-test.sh", "exit 0\n")?
+        let all_eight: Vec<(str, Vec<str>)> = [
+            ("-test.cjs", ["sh", "-c", "cd sub && cd -- - && sh \"$$PWD/-test.cjs\""]),
+            ("sub/test.cjs", ["bash", "-c", "pushd -n sub >/dev/null && popd >/dev/null && sh \"$$PWD/test.cjs\""]),
+            ("sub/test.cjs", ["bash", "-c", "pushd sub >/dev/null && popd +1 >/dev/null && sh \"$$PWD/test.cjs\""]),
+            ("-test.cjs", ["bash", "-c", "pushd sub >/dev/null && pushd +1 >/dev/null && sh \"$$PWD/-test.cjs\""]),
+            ("-test.cjs", ["sh", "-c", "cd sub | cat && sh \"$$PWD/-test.cjs\""]),
+            ("-test.cjs", ["sh", "-c", "cd sub && sh \"$$OLDPWD/-test.cjs\""]),
+            ("-test.cjs", ["sh", "-c", "cd nope 2>/dev/null || sh \"$$PWD/-test.cjs\""]),
+            ("-test.sh", ["env", "--", "sh", "-", "-test.sh"]),
+        ]
+        for (expected, cmd) in all_eight {
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("does not have $expected") && w.contains("--carry-tests $expected") })
+            let rc = prove(Options {
+                repo: repo.clone(),
+                base: "HEAD",
+                carry_tests: ["./-test.cjs", "sub/test.cjs", "./-test.sh"],
+                command: cmd.clone(),
+            }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+        // Layer 2 dynamic catch: variable indirection / eval invisible to static scanning.
+        let place = bgit.repo.find(repo)?
+        let s = survey(place, "HEAD", "")?
+        let dyn_cases: Vec<(str, Vec<str>)> = [
+            ("-test.cjs", ["sh", "-c", "f=./-test.cjs; sh \"$$f\""]),
+            ("sub/test.cjs", ["sh", "-c", "eval \"sh sub/test.cjs\""]),
+            ("sub/test.cjs", ["sh", "-c", "d=sub; cd \"$$d\" && f=test.cjs; sh \"$$f\""]),
+            ("-test.cjs", ["sh", "-c", "f=-test.cjs; sh \"$$PWD/$$f\""]),
+        ]
+        for (expected, cmd) in dyn_cases {
+            // Confirm Layer 1 static scan misses it, proving Layer 2 catches it dynamically.
+            let static_missing = missing_on_base(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, place, s, "", Overlays {})
+            assert static_missing.is_empty()
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("does not have $expected") && w.contains("--carry-tests $expected") })
+            let rc = prove(Options {
+                repo: repo.clone(),
+                base: "HEAD",
+                carry_tests: ["./-test.cjs", "sub/test.cjs", "./-test.sh"],
+                command: cmd.clone(),
+            }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+        // Genuine red-to-green controls must NOT trigger false positives even with unrelated files and assertion prose.
+        let repo_ctl = "$dir/controls"
+        let _ = seeded(repo_ctl, [("app.sh", "echo 0\n")])?
+        put(repo_ctl, "app.sh", "echo 1\n")?
+        put(repo_ctl, "-e", "unrelated\n")?
+        put(repo_ctl, "file", "unrelated\n")?
+        put(repo_ctl, "or", "unrelated\n")?
+        put(repo_ctl, "notes.md", "unrelated\n")?
+        let ctl_cmds: Vec<Vec<str>> = [
+            ["env", "--", "sh", "-e", "-c", "test \"$$(sh ./app.sh)\" = 1"],
+            ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'AssertionError: expected item not found; value does not exist' >&2; exit 1; fi"],
+            ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'Error: non-existent flag -e not found in No such file or directory' >&2; exit 1; fi"],
+        ]
+        for cmd in ctl_cmds {
+            let r = prove(Options { repo: repo_ctl.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
             assert r.ok && r.exit_code == 0 && r.verdict == "PROVEN_RED_TO_GREEN"
             assert r.warnings.is_empty()
         }

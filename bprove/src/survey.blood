@@ -46,7 +46,7 @@ struct BaseFile { path: str, mode: u32, oid: bgit.util.Oid, same: bool }
 /// The base: `files` in the order of the index, with links and submodules, and `folders` parents first.
 struct Base { oid: bgit.util.Oid, sha: str, tree: str, trees: Vec<bgit.util.Oid>, files: Vec<BaseFile>, folders: Vec<str>, modules: u64 }
 
-struct Survey { head: Head, base: Base }
+struct Survey { head: Head, base: Base, head_only: Vec<str> = [] }
 
 fn survey(place: bgit.repo.Place, base_ref: str, settings: str) -> Survey needs { std.sys.Fs, std.tasks.Tasks } fails { Refusal } {
     let r = bgit.open_at(place.clone(), bgit.Options { settings: settings.clone() }) catch { e => fail git_refusal(e) }
@@ -58,10 +58,21 @@ fn survey(place: bgit.repo.Place, base_ref: str, settings: str) -> Survey needs 
     list_tree(mut r.store, tree, "", mut base, 0)?
     let edited: Set<str> = Set.new()
     for p in head.dirty { edited.insert(p.clone()) }
+    let base_paths: Set<str> = Set.new()
     for i in 0..base.files.len() {
+        base_paths.insert(base.files[i].path.clone())
         if r.index.find(base.files[i].path) is .Some(row) { base.files[i].same = r.index.rows[row].ent.oid == base.files[i].oid && !edited.contains(base.files[i].path) }
     }
-    Survey { head, base }
+    let head_only_seen: Set<str> = Set.new()
+    let head_only: Vec<str> = []
+    for i in 0..r.index.rows.len() {
+        let p = r.index.path(i).to_owned()
+        if !base_paths.contains(p) && head_only_seen.insert(p.clone()) { head_only.push(p) }
+    }
+    for p in head.dirty {
+        if !base_paths.contains(p) && head_only_seen.insert(p.clone()) { head_only.push(p.clone()) }
+    }
+    Survey { head, base, head_only }
 }
 
 /// Git refuses these names too. A tree that has one was made to write outside of its checkout.
