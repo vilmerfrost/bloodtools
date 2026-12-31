@@ -510,6 +510,8 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_astra_qa_counterfactual_refinements(room, path_env)?
     // 10. All 4 Astra 6.3 QA #16 counterfactual edge fixes (src/helper.sh + unrelated test, src/spectrum.sh, data/+notes edit, truncated <=8 warning).
     verify_astra_qa16_counterfactual_fixes(room, path_env)?
+    // 11. Astra 6.3 Stress #6 finisher (ci/qa/integration head-only tests, QA-17 edges, guarded stdout logging, pinned controls).
+    verify_astra_stress6_finisher(room, path_env)?
     "shell wrappers, recursive eval, counterfactual verification, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
@@ -999,6 +1001,102 @@ fn verify_astra_qa16_counterfactual_fixes(room: Room, path_env: str) needs { std
     must(ran_t.code == 1, "qa16 trunc exit ${ran_t.code} in place of 1: ${ran_t.err}${ran_t.out}")?
     let rec_t = std.json.decode<Receipt>(ran_t.out) catch { _ => fail Refusal { why: "qa16 trunc receipt is not JSON" } }
     must(!rec_t.ok && rec_t.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_t.warnings.any({ w => w.contains("bisection hit its time/run limit") && w.contains("superset") && w.contains("non-minimal") }) && rec_t.warnings.any({ w => w.contains("--carry-tests tests/z.sh") }), "qa16 trunc did not emit truncation superset warning: ${ran_t.out}")?
+}
+
+fn verify_astra_stress6_finisher(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base_env: Vec<str> = ["BLOODTOOLS_TELEMETRY=0", path_env.clone()]
+    let py_probe = std.sys.command("python3")
+    py_probe.args = ["--version"]
+    let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+
+    // 1. P1: Head-only `ci/regression.py`, `qa/pricing.py`, `integration/pricing.py` (uncommitted + committed, with & without pool).
+    if has_py {
+        let py_test = "import unittest\nfrom calc import add\nclass Cost(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(3, 4), 7)\n"
+        for (slug, mod_name, rel) in [
+            ("s6-ci", "ci.regression", "ci/regression.py"),
+            ("s6-qa", "qa.pricing", "qa/pricing.py"),
+            ("s6-int", "integration.pricing", "integration/pricing.py"),
+        ] {
+            let repo = "${room.dir}/$slug"
+            let _ = seeded(repo, [
+                (".gitignore", "__pycache__/\n"),
+                ("calc.py", "def add(a, b):\n    return a + b\n"),
+                ("run.sh", "python3 -m unittest $mod_name\n"),
+            ])?
+            put(repo, rel, py_test)?
+            for extra_flag in ["", "--no-cow-pool"] {
+                let args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json"]
+                if !extra_flag.is_empty() { args.push(extra_flag.clone()) }
+                args.push("--")
+                args.push("sh")
+                args.push("run.sh")
+                let ran = call(room, args, base_env)?
+                must(ran.code == 1, "$slug uncommitted ($extra_flag) exit ${ran.code}: ${ran.err}${ran.out}")?
+                let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug uncommitted receipt not JSON" } }
+                must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1 && rec.warnings.any({ w => w.contains("--carry-tests $rel") }), "$slug uncommitted did not isolate $rel: ${ran.out}")?
+            }
+            let ran_uc = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", rel.clone(), "--json", "--", "sh", "run.sh"], base_env)?
+            must(ran_uc.code == 1 && ran_uc.out.contains("BASE_ALREADY_GREEN"), "$slug uncommitted carried did not return BASE_ALREADY_GREEN: ${ran_uc.out}")?
+
+            let _ = commit_all(repo, "add $rel")?
+            for extra_flag in ["", "--no-cow-pool"] {
+                let args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD~1", "--json"]
+                if !extra_flag.is_empty() { args.push(extra_flag.clone()) }
+                args.push("--")
+                args.push("sh")
+                args.push("run.sh")
+                let ran = call(room, args, base_env)?
+                must(ran.code == 1, "$slug committed ($extra_flag) exit ${ran.code}: ${ran.err}${ran.out}")?
+                let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug committed receipt not JSON" } }
+                must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1 && rec.warnings.any({ w => w.contains("--carry-tests $rel") }), "$slug committed did not isolate $rel: ${ran.out}")?
+            }
+            let ran_cc = call(room, ["--repo", repo.clone(), "--base", "HEAD~1", "--carry-tests", rel.clone(), "--json", "--", "sh", "run.sh"], base_env)?
+            must(ran_cc.code == 1 && ran_cc.out.contains("BASE_ALREADY_GREEN"), "$slug committed carried did not return BASE_ALREADY_GREEN: ${ran_cc.out}")?
+        }
+
+        // 2. P2: Guarded conditional logging (`echo coverage` and `wc -l test_cost.py`) MUST prove `PROVEN_RED_TO_GREEN`.
+        let repo_p2 = "${room.dir}/s6-p2-guarded"
+        let _ = seeded(repo_p2, [
+            (".gitignore", "__pycache__/\n"),
+            ("calc.py", "def add(a, b):\n    return a - b\n"),
+            ("check.py", "from calc import add\nassert add(3, 4) == 7\n"),
+        ])?
+        put(repo_p2, "calc.py", "def add(a, b):\n    return a + b\n")?
+        put(repo_p2, "test_cost.py", "import unittest\nfrom calc import add\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(3, 4), 7)\n")?
+        for (label, script) in [
+            ("s6-p2-echo", "if [ -f test_cost.py ]; then echo coverage; fi; python3 check.py"),
+            ("s6-p2-wc", "if [ -f test_cost.py ]; then wc -l test_cost.py; fi; python3 check.py"),
+        ] {
+            let ran = call(room, ["--repo", repo_p2.clone(), "--base", "HEAD", "--json", "--", "sh", "-c", script.clone()], base_env)?
+            must(ran.code == 0, "$label exit ${ran.code} in place of 0: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$label receipt not JSON" } }
+            must(rec.ok && rec.verdict == "PROVEN_RED_TO_GREEN" && rec.warnings.is_empty(), "$label did not prove cleanly: ${ran.out}")?
+        }
+    }
+
+    // 3. QA-17 edges & genuine controls: `src/data/helper.sh` (+ `tests/unrelated.sh` + `notes.txt` edit) proves cleanly,
+    //    while carrying ONLY `tests/new.sh` still catches uncarried `data/expected.txt`.
+    let repo_sd = "${room.dir}/s6-src-data"
+    let _ = seeded(repo_sd, [
+        ("tests/existing.sh", "test \"$$(sh src/data/helper.sh 2>/dev/null)\" = 42\n"),
+        ("notes.txt", "v1\n"),
+    ])?
+    put(repo_sd, "src/data/helper.sh", "echo 42\n")?
+    put(repo_sd, "tests/unrelated.sh", "exit 0\n")?
+    put(repo_sd, "notes.txt", "v2\n")?
+    let ran_sd = call(room, ["--repo", repo_sd.clone(), "--base", "HEAD", "--json", "--", "sh", "tests/existing.sh"], base_env)?
+    must(ran_sd.code == 0, "s6 src/data/helper.sh exit ${ran_sd.code}: ${ran_sd.err}${ran_sd.out}")?
+    let rec_sd = std.json.decode<Receipt>(ran_sd.out) catch { _ => fail Refusal { why: "s6 src/data/helper.sh receipt not JSON" } }
+    must(rec_sd.ok && rec_sd.verdict == "PROVEN_RED_TO_GREEN" && rec_sd.warnings.is_empty(), "s6 src/data/helper.sh did not prove cleanly: ${ran_sd.out}")?
+
+    let repo_cf = "${room.dir}/s6-carry-only-test"
+    let _ = seeded(repo_cf, [("wrapper.sh", "sh tests/new.sh 2>/dev/null || exit 1\n")])?
+    put(repo_cf, "data/expected.txt", "ok\n")?
+    put(repo_cf, "tests/new.sh", "test \"$$(cat data/expected.txt 2>/dev/null)\" = ok\n")?
+    let ran_cf = call(room, ["--repo", repo_cf.clone(), "--base", "HEAD", "--carry-tests", "tests/new.sh", "--json", "--", "sh", "wrapper.sh"], base_env)?
+    must(ran_cf.code == 1, "s6 carry-only-test exit ${ran_cf.code}: ${ran_cf.err}${ran_cf.out}")?
+    let rec_cf = std.json.decode<Receipt>(ran_cf.out) catch { _ => fail Refusal { why: "s6 carry-only-test receipt not JSON" } }
+    must(!rec_cf.ok && rec_cf.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_cf.warnings.any({ w => w.contains("--carry-tests data/expected.txt") }), "s6 carry-only-test missed data/expected.txt: ${ran_cf.out}")?
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

@@ -172,10 +172,10 @@ pub fn prove(o: Options, started: u64) -> Receipt
         Refusal { why } => { unlink_overlays("$dir/base", ov); let _ = close_desk(move desk, false); fail Refusal { why } },
     }
     if !o.expect_base_pass && !done.base.timed_out && !done.head.timed_out && done.head.code == 0 && done.base.code != 0 {
-        let dyn_missing = dynamic_missing_on_base(o.command, place, s, folder, ov, "$dir/base.log", done.san, missing)
+        let dyn_missing = dynamic_missing_on_base(o.command, place, s, folder, ov, "$dir/base.log", "$dir/base.err.log", done.san, missing)
         for m in dyn_missing { missing.push(m.clone()) }
         let cf = CfCtx { o: o.clone(), place: place.clone(), s: s.clone(), folder: folder.clone(), ov: ov.clone(), vars: vars.clone(), home: home.clone(), root: root.clone(), dir: dir.clone() }
-        missing = empirical_verify(cf, done.base.code, "$dir/base.log", done.san, move missing)
+        missing = empirical_verify(cf, done.base.code, "$dir/base.log", "$dir/base.err.log", done.san, move missing)
     }
     let verdict = decide(o.expect_base_pass, done.base, done.head, !missing.is_empty())
     let keep = o.keep_base && verdict.exit() != 0
@@ -220,7 +220,7 @@ fn on_desk(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overl
     let built = build_base(place, s.base, root, checkout, o.pool, now_ms())?
     apply_overlays(place.top, checkout, ov)?
     let san = path_sanitizer(SanitizeRoots { base_root: checkout.clone(), head_root: place.top.clone(), repo_arg: o.repo.clone(), folder: folder.clone(), home: home.clone() })
-    let lanes = [lane(.Base, below(checkout, folder), "$dir/base.log", vars), lane(.Head, below(place.top, folder), "$dir/head.log", vars)]
+    let lanes = [lane_split(.Base, below(checkout, folder), "$dir/base.log", "$dir/base.err.log", vars), lane(.Head, below(place.top, folder), "$dir/head.log", vars)]
     let race = Race { command: o.command.clone(), timeout_ns: o.timeout_ns, repeat: o.repeat, expect_base_pass: o.expect_base_pass }
     let stop = std.sync.Atomic.new(false)
     let setup_ns = std.sys.Clock.now() - started
@@ -229,7 +229,7 @@ fn on_desk(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overl
     let (base, head) = (laps[0].ended, laps[1].ended)
     // Without a program on the head there is no test at all.
     if head.runs == 1 && head.ns == 0 && (head.code == 127 || head.code == 126) { fail Refusal { why: "the command does not start: ${san.sanitize(o.command[0])} is ${if head.code == 127 { "not there" } else { "no program" }}" } }
-    let base_excerpt = if base.code == 0 { "" } else { excerpt("$dir/base.log", san) }
+    let base_excerpt = if base.code == 0 { "" } else { excerpt_streams("$dir/base.log", "$dir/base.err.log", san) }
     let head_excerpt = if head.code == 0 { "" } else { excerpt("$dir/head.log", san) }
     Done { base, head, built, setup_ns, base_excerpt, head_excerpt, san }
 }
@@ -1826,13 +1826,17 @@ fn scan_missing_script_state(
 ) needs { std.sys.Fs } {
     if depth > MAX_SHELL_DEPTH { return }
     let sub_stack: Vec<DirState> = []
+    let if_stack: Vec<u64> = []
+    let if_depth: u64 = 0
     for item in parse_shell_items(script) {
         match item {
             .EnterSub => {
                 sub_stack.push(DirState { cur: st.cur.clone(), prev: st.prev.clone(), stack: st.stack.clone(), vars: clone_vars(st.vars), pos_args: st.pos_args.clone() })
+                if_stack.push(if_depth)
             },
             .LeaveSub => {
                 if (try sub_stack.pop()) is .Ok(saved) { st = saved }
+                if (try if_stack.pop()) is .Ok(saved_if) { if_depth = saved_if }
             },
             .Cmd { words, in_pipe, or_guarded } => {
                 let wi: u64 = 0
@@ -1841,7 +1845,9 @@ fn scan_missing_script_state(
                 while wi < words.len() && is_unquoted_keyword(words[wi]) {
                     let kw = words[wi].segs[0].text
                     if kw == "!" { cmd_negated = !cmd_negated }
-                    else if kw == "if" || kw == "elif" || kw == "while" || kw == "until" { cond_guarded = true }
+                    else if kw == "if" { cond_guarded = true; if_depth += 1 }
+                    else if kw == "elif" || kw == "while" || kw == "until" || kw == "then" || kw == "else" { cond_guarded = true }
+                    else if kw == "fi" { if if_depth > 0 { if_depth -= 1 } }
                     wi += 1
                 }
                 if wi >= words.len() { continue }
@@ -1899,13 +1905,15 @@ fn scan_missing_script_state(
                 let start = skip_shell_prefixes(expanded)
                 for p in 0..start {
                     if expanded[p] == "!" { cmd_negated = !cmd_negated }
-                    else if expanded[p] == "if" || expanded[p] == "elif" || expanded[p] == "while" || expanded[p] == "until" { cond_guarded = true }
+                    else if expanded[p] == "if" { cond_guarded = true; if_depth += 1 }
+                    else if expanded[p] == "elif" || expanded[p] == "while" || expanded[p] == "until" || expanded[p] == "then" || expanded[p] == "else" { cond_guarded = true }
+                    else if expanded[p] == "fi" { if if_depth > 0 { if_depth -= 1 } }
                 }
                 if start >= expanded.len() { continue }
                 let sub = expanded[start..].to_vec()
                 let sub_globs = glob_flags[start..].to_vec()
                 let cmd = sub[0].clone()
-                let item_guarded = or_guarded || cond_guarded || is_passive_builtin(cmd)
+                let item_guarded = or_guarded || cond_guarded || if_depth > 0 || is_passive_builtin(cmd)
                 if cmd == "eval" {
                     let (eval_sub, eval_globs) = if prefix_new_keys.is_empty() {
                         (sub, sub_globs)
@@ -2737,12 +2745,21 @@ fn extract_base_log_paths(
 
 struct ErrorLine { text: str, low: str, spans: Vec<(u64, u64)>, norm_paths: Set<str>, strong: bool }
 
+fn read_streams_bounded(out_log: str, err_log: str) -> Option<str> needs { std.sys.Fs } {
+    let out = read_log_bounded(out_log) ?? ""
+    let err = if err_log.is_empty() { "" } else { read_log_bounded(err_log) ?? "" }
+    if out.is_empty() && err.is_empty() { return .None }
+    if out.is_empty() { return .Some(err) }
+    if err.is_empty() { return .Some(out) }
+    .Some("$out\n$err")
+}
+
 /// Layer 2 dynamic cross-check: when `--base` fails with missing-file indicators and `--head` passed,
 /// inspects `--base` output for repo-relative paths present in HEAD/worktree but missing on `--base`.
 fn dynamic_missing_on_base(
-    command: [str], place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, log_path: str, san: PathSanitizer, existing: [MissingOnBase],
+    command: [str], place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, log_path: str, err_log_path: str, san: PathSanitizer, existing: [MissingOnBase],
 ) -> Vec<MissingOnBase> needs { std.sys.Fs } {
-    let .Some(raw) = read_log_bounded(log_path) else { return [] }
+    let .Some(raw) = read_streams_bounded(log_path, err_log_path) else { return [] }
     let clean = san.sanitize(plain(raw))
     let lines: Vec<str> = [l.clone() for l in clean.lines()]
     let tap_assertion = mark_tap_assertion_lines(lines)

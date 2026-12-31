@@ -16,18 +16,22 @@ const DROPPED_VARS: [str; 13] = [
 ]
 
 /// One side: where the command runs, where its output goes, and its variables.
-struct Lane { side: Side, dir: str, log: str, vars: Vec<str> }
+struct Lane { side: Side, dir: str, log: str, err_log: str = "", vars: Vec<str> }
 
 struct Race { command: Vec<str>, timeout_ns: u64, repeat: u64, expect_base_pass: bool }
 
 fn lane(side: Side, dir: str, log: str, vars: [(str, str)]) -> Lane {
+    lane_split(side, dir, log, "", vars)
+}
+
+fn lane_split(side: Side, dir: str, log: str, err_log: str, vars: [(str, str)]) -> Lane {
     let own: Vec<str> = ["PWD=$dir", "BPROVE_SIDE=${side.label()}", "BLOODTOOLS_PARENT_TOOL=bprove"]
     for (k, v) in vars {
         let dropped = false
         for name in DROPPED_VARS { if k == name { dropped = true } }
         if !dropped { own.push("$k=$v") }
     }
-    Lane { side, dir: dir.clone(), log: log.clone(), vars: own }
+    Lane { side, dir: dir.clone(), log: log.clone(), err_log: err_log.clone(), vars: own }
 }
 
 /// `trouble` is why nothing can be said about this side.
@@ -59,8 +63,9 @@ fn run_once(l: Lane, race: Race, stop: std.sync.Atomic<bool>) -> Lap needs { std
     cmd.cwd = l.dir.clone()
     cmd.env = .Some(l.vars.clone())
     let from = std.sys.Clock.now()
+    let stderr_stream = if l.err_log.is_empty() { std.sys.Stream.MergeStdout } else { std.sys.Stream.File { path: l.err_log.clone() } }
     // bsynth-ok: own_group: true + IoChild.abort reaps process group
-    let child = match try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: l.log.clone() }, stderr: .MergeStdout, own_group: true, reset_sigpipe: true }) {
+    let child = match try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: l.log.clone() }, stderr: stderr_stream, own_group: true, reset_sigpipe: true }) {
         .Ok(c) => move c,
         // The codes of a shell for a program that is not there and one that cannot run.
         .Err(e) => {
@@ -80,7 +85,9 @@ fn run_once(l: Lane, race: Race, stop: std.sync.Atomic<bool>) -> Lap needs { std
         }
         match try std.sys.IoChild.wait_within(mut child, std.num.min(TURN_NS, race.timeout_ns - used)) {
             .Ok(.None) => {
-                if (try std.sys.Fs.lstat(l.log)) is .Ok(st) && st.len > MAX_LOG {
+                let out_len = if (try std.sys.Fs.lstat(l.log)) is .Ok(st) { st.len } else { 0 }
+                let err_len = if !l.err_log.is_empty() && (try std.sys.Fs.lstat(l.err_log)) is .Ok(st) { st.len } else { 0 }
+                if out_len + err_len > MAX_LOG {
                     std.sys.IoChild.abort(move child)
                     return Lap { ended: Ended { ns: used }, trouble: "the command printed more than 1 GiB on the ${l.side.label()}" }
                 }
@@ -266,17 +273,36 @@ fn PathSanitizer.sanitize(san: PathSanitizer, text: str) -> str {
     shown(out)
 }
 
-/// The end of a log without secrets, colours, checkout paths or personal paths.
-fn excerpt(log: str, san: PathSanitizer) -> str needs { std.sys.Fs } {
-    let raw = try {
+fn read_tail_text(log: str) -> Option<str> needs { std.sys.Fs } {
+    if log.is_empty() { return .None }
+    try {
         let fd = std.sys.Fs.open(log, .Read)?
         defer std.sys.Fs.close_quiet(move fd)
         let size = std.sys.Fs.size(fd)?
         let from = size - std.num.min(size, 65536)
         let tail = std.bytes.Bytes.new()
         let _ = std.sys.Fs.read_at(fd, from, 65536, mut tail)?
-        std.text.from_utf8_lossy(tail.view_of())
-    } catch { std.sys.IoError { .. } => return "" }
+        .Some(std.text.from_utf8_lossy(tail.view_of()))
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+/// The end of a log without secrets, colours, checkout paths or personal paths.
+fn excerpt(log: str, san: PathSanitizer) -> str needs { std.sys.Fs } {
+    excerpt_streams(log, "", san)
+}
+
+/// The end of stdout and optional separate stderr logs without secrets, colours, checkout paths or personal paths.
+fn excerpt_streams(out_log: str, err_log: str, san: PathSanitizer) -> str needs { std.sys.Fs } {
+    let out_raw = read_tail_text(out_log) ?? ""
+    let err_raw = read_tail_text(err_log) ?? ""
+    let raw = if out_raw.is_empty() {
+        err_raw
+    } else if err_raw.is_empty() {
+        out_raw
+    } else {
+        "$out_raw\n$err_raw"
+    }
+    if raw.is_empty() { return "" }
     let safe = san.sanitize(plain(raw))
     let lines: Vec<str> = [l.trim_end() for l in safe.lines() if !l.trim().is_empty()]
     let first = lines.len() - std.num.min(lines.len(), EXCERPT_LINES)

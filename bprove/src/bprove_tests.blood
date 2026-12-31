@@ -1475,3 +1475,165 @@ test "counterfactual QA #16: prod isolation, spectrum boundary, data+edit Case A
         assert !rc_de.ok && rc_de.exit_code == 1 && rc_de.verdict == "BASE_ALREADY_GREEN"
     }
 }
+
+test "counterfactual Stress #6 finisher: ci/qa/integration dirs, content peek, missing pkg, QA-17 edges, and guarded stdout logging" {
+    // 1. Pure path, content, and stdout-failure-preservation checks.
+    for p in [
+        "ci/regression.py", "qa/pricing.py", "integration/pricing.py",
+        "e2e/flow.ts", "acceptance/smoke.sh", "regression/bug42.py",
+        "test1.sh", "test42.py", "test01_login.sh", "scripts/test9.js",
+    ] {
+        assert is_test_like_path(p)
+    }
+    for p in [
+        "src/ci/helper.py", "src/qa/metrics.py", "src/integration/client.py",
+        "lib/e2e/transport.ts", "src/regression/linear.py", "src/data/helper.sh",
+        "lib/data/seed.sh", "src/helper.sh", "src/spectrum.sh", "testimony.sh",
+    ] {
+        assert !is_test_like_path(p)
+    }
+    for p in ["src/data/helper.sh", "lib/data/seed.sh", "src/cases/runner.sh", "src/helper.sh", "src/spectrum.sh"] {
+        assert !is_case_a_fixture_or_data_path(p)
+    }
+    for p in ["data/expected.txt", "cases/input.bin", "fixtures/a.bin"] {
+        assert is_case_a_fixture_or_data_path(p)
+    }
+    assert has_test_content_markers("import unittest\nclass T(unittest.TestCase):\n def test_add(self): pass\n", false)
+    assert has_test_content_markers("import pytest\ndef test_cost(): assert True\n", false)
+    assert has_test_content_markers("import test from 'node:test'\ndescribe('x', () => {})\n", false)
+    assert has_test_content_markers("import { expect } from 'vitest'\n", false)
+    assert has_test_content_markers("#[test]\nfn works() {}\n", false)
+    assert has_test_content_markers("func TestCost(t *testing.T) {}\n", false)
+    assert has_test_content_markers("test \"works\" {\n    assert true\n}\n", true)
+    assert !has_test_content_markers("echo 42\ntest \"42\" = \"42\"\n", false)
+    assert !has_test_content_markers("def add(a, b):\n    return a + b\n", false)
+    assert stdout_preserves_base_failure("FAIL: expected 7", "coverage\nFAIL: expected 7")
+    assert stdout_preserves_base_failure("FAIL: expected 7", "coverage\nFAIL: expected 7\ndone")
+    assert !stdout_preserves_base_failure("1", "11")
+    assert !stdout_preserves_base_failure("FAIL: expected 7", "other output")
+
+    let san = PathSanitizer {}
+    let pkgs = extract_missing_pkg_dirs("ModuleNotFoundError: No module named 'ci'\nError: Cannot find module './qa/pricing.js'\n", san, "")
+    assert pkgs.contains("ci") && pkgs.contains("qa")
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-cf-stress6")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        let py_probe = std.sys.command("python3")
+        py_probe.args = ["--version"]
+        let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+
+        // 2. P1: Head-only tests in `ci/regression.py`, `qa/pricing.py`, `integration/pricing.py`,
+        //    plus arbitrary `checks/pricing.py` + `checks/helper.py` (content peek + parent-pkg ModuleNotFoundError),
+        //    both uncommitted and committed, with and without CoW pool.
+        if has_py {
+            let py_test_src = "import unittest\nfrom calc import add\nclass Cost(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(3, 4), 7)\n"
+            for (slug, mod_name, rel_path) in [
+                ("ci-reg", "ci.regression", "ci/regression.py"),
+                ("qa-price", "qa.pricing", "qa/pricing.py"),
+                ("int-price", "integration.pricing", "integration/pricing.py"),
+            ] {
+                let repo = "$dir/$slug"
+                let _ = seeded(repo, [
+                    (".gitignore", "__pycache__/\n"),
+                    ("calc.py", "def add(a, b):\n    return a + b\n"),
+                    ("run.sh", "python3 -m unittest $mod_name\n"),
+                ])?
+                put(repo, rel_path, py_test_src)?
+                for use_pool in [true, false] {
+                    let r_u = prove(Options { repo: repo.clone(), base: "HEAD", pool: use_pool, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+                    assert !r_u.ok && r_u.exit_code == 1 && r_u.verdict == "UNPROVEN_MISSING_ON_BASE"
+                    assert r_u.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1
+                    assert r_u.warnings.any({ w => w.contains("--carry-tests $rel_path") })
+                }
+                let rc_u = prove(Options { repo: repo.clone(), base: "HEAD", carry_tests: [rel_path.clone()], command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+                assert !rc_u.ok && rc_u.exit_code == 1 && rc_u.verdict == "BASE_ALREADY_GREEN"
+
+                let _ = commit_all(repo, "add $rel_path")?
+                for use_pool in [true, false] {
+                    let r_c = prove(Options { repo: repo.clone(), base: "HEAD~1", pool: use_pool, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+                    assert !r_c.ok && r_c.exit_code == 1 && r_c.verdict == "UNPROVEN_MISSING_ON_BASE"
+                    assert r_c.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1
+                    assert r_c.warnings.any({ w => w.contains("--carry-tests $rel_path") })
+                }
+                let rc_c = prove(Options { repo: repo.clone(), base: "HEAD~1", carry_tests: [rel_path.clone()], command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+                assert !rc_c.ok && rc_c.exit_code == 1 && rc_c.verdict == "BASE_ALREADY_GREEN"
+            }
+
+            // Arbitrary non-standard package dir `checks/` with sibling helper (`checks/helper.py` + `checks/pricing.py`).
+            let repo_pkg = "$dir/custom-pkg"
+            let _ = seeded(repo_pkg, [
+                (".gitignore", "__pycache__/\n"),
+                ("calc.py", "def add(a, b):\n    return a + b\n"),
+                ("run.sh", "python3 -m unittest checks.pricing\n"),
+            ])?
+            put(repo_pkg, "checks/helper.py", "EXPECTED = 7\n")?
+            put(repo_pkg, "checks/pricing.py", "import unittest\nfrom calc import add\nfrom checks.helper import EXPECTED\nclass Cost(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(3, 4), EXPECTED)\n")?
+            let r_pkg = prove(Options { repo: repo_pkg.clone(), base: "HEAD", command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r_pkg.ok && r_pkg.exit_code == 1 && r_pkg.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_pkg.warnings.any({ w => w.contains("--carry-tests checks/helper.py") })
+            assert r_pkg.warnings.any({ w => w.contains("--carry-tests checks/pricing.py") })
+            let rc_pkg = prove(Options { repo: repo_pkg.clone(), base: "HEAD", carry_tests: ["checks/helper.py", "checks/pricing.py"], command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !rc_pkg.ok && rc_pkg.exit_code == 1 && rc_pkg.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // Numeric test filename `test1.sh` outside test dirs.
+        let repo_num = "$dir/numeric-test"
+        let _ = seeded(repo_num, [("run.sh", "sh test1.sh 2>/dev/null\n")])?
+        put(repo_num, "test1.sh", "exit 0\n")?
+        let r_num = prove(Options { repo: repo_num.clone(), base: "HEAD", command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert !r_num.ok && r_num.exit_code == 1 && r_num.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_num.warnings.any({ w => w.contains("--carry-tests test1.sh") })
+
+        // 3. QA-17 edge #1: `src/data/helper.sh` (+ `tests/unrelated.sh` + `notes.txt` edit) MUST prove `PROVEN_RED_TO_GREEN`.
+        let repo_src_data = "$dir/src-data-helper"
+        let _ = seeded(repo_src_data, [
+            ("tests/existing.sh", "test \"$$(sh src/data/helper.sh 2>/dev/null)\" = 42\n"),
+            ("notes.txt", "v1\n"),
+        ])?
+        put(repo_src_data, "src/data/helper.sh", "echo 42\n")?
+        put(repo_src_data, "tests/unrelated.sh", "exit 0\n")?
+        put(repo_src_data, "notes.txt", "v2\n")?
+        let r_sd = prove(Options { repo: repo_src_data.clone(), base: "HEAD", command: ["sh", "tests/existing.sh"] }, std.sys.Clock.now())?
+        assert r_sd.ok && r_sd.exit_code == 0 && r_sd.verdict == "PROVEN_RED_TO_GREEN" && r_sd.warnings.is_empty()
+
+        // 4. QA-17 edge #2: Carrying ONLY `tests/new.sh` still catches uncarried `data/expected.txt` and `cases/input.bin`.
+        let repo_carry_fix = "$dir/carry-only-test"
+        let _ = seeded(repo_carry_fix, [("wrapper.sh", "sh tests/new.sh 2>/dev/null || exit 1\n")])?
+        put(repo_carry_fix, "data/expected.txt", "ok\n")?
+        put(repo_carry_fix, "cases/input.bin", "ok\n")?
+        put(repo_carry_fix, "tests/new.sh", "test \"$$(cat data/expected.txt 2>/dev/null)\" = ok && test \"$$(cat cases/input.bin 2>/dev/null)\" = ok\n")?
+        let r_cf = prove(Options { repo: repo_carry_fix.clone(), base: "HEAD", carry_tests: ["tests/new.sh"], command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !r_cf.ok && r_cf.exit_code == 1 && r_cf.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_cf.warnings.any({ w => w.contains("--carry-tests data/expected.txt") })
+        assert r_cf.warnings.any({ w => w.contains("--carry-tests cases/input.bin") })
+
+        // 5. P2: Guarded conditional logging (`echo coverage` and `wc -l test_cost.py`) with genuine fix MUST prove `PROVEN_RED_TO_GREEN`.
+        if has_py {
+            let repo_p2 = "$dir/p2-guarded-log"
+            let _ = seeded(repo_p2, [
+                (".gitignore", "__pycache__/\n"),
+                ("calc.py", "def add(a, b):\n    return a - b\n"),
+                ("check.py", "from calc import add\nassert add(3, 4) == 7\n"),
+                ("check_stdout.py", "import sys\nfrom calc import add\nif add(3, 4) != 7:\n    print('FAIL: expected 7')\n    sys.exit(1)\n"),
+            ])?
+            put(repo_p2, "calc.py", "def add(a, b):\n    return a + b\n")?
+            put(repo_p2, "test_cost.py", "import unittest\nfrom calc import add\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(3, 4), 7)\n")?
+            for script in [
+                "if [ -f test_cost.py ]; then echo coverage; fi; python3 check.py",
+                "if [ -f test_cost.py ]; then wc -l test_cost.py; fi; python3 check.py",
+                "if [ -f test_cost.py ]; then echo coverage; fi; python3 check_stdout.py",
+            ] {
+                let r_p2 = prove(Options { repo: repo_p2.clone(), base: "HEAD", command: ["sh", "-c", script.clone()] }, std.sys.Clock.now())?
+                assert r_p2.ok && r_p2.exit_code == 0 && r_p2.verdict == "PROVEN_RED_TO_GREEN" && r_p2.warnings.is_empty()
+            }
+            // Guarded command that alters exit code (early exit 0) or stderr MUST still be refused.
+            let r_p2_bad_exit = prove(Options { repo: repo_p2.clone(), base: "HEAD", command: ["sh", "-c", "if [ -f test_cost.py ]; then echo coverage; exit 0; fi; python3 check.py"] }, std.sys.Clock.now())?
+            assert !r_p2_bad_exit.ok && r_p2_bad_exit.verdict == "UNPROVEN_MISSING_ON_BASE"
+            let r_p2_bad_err = prove(Options { repo: repo_p2.clone(), base: "HEAD", command: ["sh", "-c", "if [ -f test_cost.py ]; then echo other >&2; fi; python3 check.py"] }, std.sys.Clock.now())?
+            assert !r_p2_bad_err.ok && r_p2_bad_err.verdict == "UNPROVEN_MISSING_ON_BASE"
+        }
+    }
+}
