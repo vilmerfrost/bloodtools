@@ -1,6 +1,6 @@
 #!/bin/sh
-# Build the hub first. Needs git, rg, jq, grep, python3 with pytest, and the suite on PATH: bgit 2.7.0, bcode, btest 1.7.0,
-# bjq 1.2.0 and bpython 0.1.1 with its library.
+# Build the hub first. Needs git, rg, jq, grep, python3 with pytest, and the suite on PATH: bgit 2.8.0, bcode, btest 2.0.0,
+# bjq 1.3.0 and bpython 0.2.0 with its library.
 # Compares every shim call with the real tool, in a temporary directory. Nothing outside it changes.
 set -eu
 cd "$(dirname "$0")"
@@ -309,7 +309,7 @@ git add a; echo 5 >> a; echo n > new; echo m > d/m; mkdir u; echo u > u/f; git a
 for f in "status" "status --porcelain" "status --porcelain=v1 -b" "status -s" "status -sb" "status --short --branch -uno" "status -s -uall" \
   "status --porcelain --no-renames" "diff --name-only" "diff --name-only --cached" "diff --staged --name-only" "diff --name-only HEAD~1" \
   "diff --name-only HEAD~2 HEAD" "diff --name-only HEAD~2..HEAD" "diff --name-only origin/main" "status -z" "status -sz" "status --porcelain -z -b" "-c core.quotepath=false status --porcelain" \
-  "config user.name" "config --get --bool core.bare" "config --get no.such" "remote -v" "remote get-url origin" "ls-files" "ls-files -z" "for-each-ref --format=%(refname:short) refs/heads" "symbolic-ref --short HEAD"; do
+  "config user.name" "config --get --bool core.bare" "config --get no.such" "remote -v" "remote get-url origin" "worktree list" "worktree list --porcelain" "ls-files" "ls-files -z" "ls-files -o --exclude-standard" "ls-files -m" "ls-files -s" "status -su" "status -suno" "for-each-ref --format=%(refname:short) refs/heads" "symbolic-ref --short HEAD"; do
   # shellcheck disable=SC2086
   same bgit git $f
 done
@@ -320,7 +320,7 @@ same bgit git diff --name-only HEAD~1...HEAD
 same bgit git diff --name-only
 for f in "status --ignored" "status --porcelain=v2" "status --renames" "status -- a" "log -n 2" "log --oneline -n 2" "log --format=%H" \
   "log --stat" "log --graph --oneline" "log -p -1" "diff" "diff --cached" "diff --name-only -z" \
-  "diff --name-only no-such-rev" "rev-parse HEAD~1..HEAD" "rev-parse --unknown-option" "rev-parse --" "worktree list" "stash list" "config demo.written yes" "-c user.name=X config user.name" "remote show" "symbolic-ref demo refs/heads/main" "no-such-command" "--version" "push --help-me"; do
+  "diff --name-only no-such-rev" "rev-parse HEAD~1..HEAD" "rev-parse --unknown-option" "rev-parse --" "worktree list -v" "stash list" "config demo.written yes" "-c user.name=X config user.name" "remote show" "symbolic-ref demo refs/heads/main" "no-such-command" "--version" "push --help-me"; do
   # shellcheck disable=SC2086
   same git git $f
 done
@@ -576,12 +576,12 @@ export PYTEST_ADDOPTS=-x; py pytest 0 test_ok.py; unset PYTEST_ADDOPTS
 mv "$tmp/bin/btest" "$tmp/btest.kept"
 py pytest 0 test_ok.py
 printf '#!/bin/sh\necho btest >> "%s"\nexit 78\n' "$log" > "$tmp/bin/btest"; chmod +x "$tmp/bin/btest"
-py pytest 0 test_ok.py
-[ "$(head -1 "$log")" = btest ] || die "78 did not come from btest"; ok
+py btest 78 test_ok.py
+[ "$(cat "$log")" = btest ] || die "exit 78 replayed a test"; ok
 printf '#!/bin/sh\necho btest >> "%s"\necho rejected >&2\necho junk\nexit 2\n' "$log" > "$tmp/bin/btest"
 for flag in -k -x --exitfirst; do
-  same pytest pytest "$flag" login
-  [ "$(head -1 "$log")" = btest ] || die "missing btest retry"; ok
+  py btest 2 "$flag" login
+  [ "$(cat "$log")" = btest ] || die "exit 2 replayed a test"; ok
 done
 # The child of the shim sees no shims.
 printf '#!/bin/sh\necho btest >> "%s"\ncommand -v git\n' "$log" > "$tmp/bin/btest"
@@ -629,6 +629,15 @@ export VIRTUAL_ENV="$PWD/.venv"
 for depth in 0 2 3; do
   exe=$(BLOODTOOLS_SHIM_DEPTH="$depth" PATH="$shims:$VIRTUAL_ENV/bin:$plain" python3 -c 'import sys; print(sys.executable)')
   [ "$exe" = "$VIRTUAL_ENV/bin/python3" ] || die "venv depth $depth: $exe"; ok
+done
+# No program should run during explanation. Test both entry points without
+# following the interpreter symlink or running an imported module twice.
+ln -s "$tmp/real/pytest" "$VIRTUAL_ENV/bin/pytest"
+for tool in pytest python3; do
+  if [ "$tool" = pytest ]; then set -- pytest -q test_ok.py; else set -- python3 -m unittest tests/test_good.py; fi
+  PATH="$shims:$VIRTUAL_ENV/bin:$plain" "$hub" shim explain --json -- "$@" |
+    jq -e --arg v "$VIRTUAL_ENV/bin/" '(.logged|endswith("-venv")) and (.argv[-1]|startswith($v)) and (.may_retry==false)' >/dev/null || die "venv route $tool"
+  ok
 done
 rm -r .venv
 unset VIRTUAL_ENV
@@ -735,11 +744,8 @@ export BCODE_OFF=1; falls rg src 0 needle sub/f.txt; unset BCODE_OFF
 cd "$tmp/py"
 falls pytest py 0 --tb=short -k PRIVATE; export BTEST_OFF=1; falls pytest py 0 test_ok.py; unset BTEST_OFF
 printf '[pytest]\naddopts = -q\n' > pytest.ini; falls pytest py 0 test_ok.py; rm pytest.ini
-mv "$tmp/bin/btest" "$tmp/btest.kept"; printf '#!/bin/sh\nexit 78\n' > "$tmp/bin/btest"; chmod +x "$tmp/bin/btest"
-falls pytest py 0 test_ok.py
-printf '#!/bin/sh\necho rejected >&2\nexit 2\n' > "$tmp/bin/btest"
-falls pytest py 0 -k PRIVATE -x
-mv "$tmp/btest.kept" "$tmp/bin/btest"
+falls python3 py 0 -m pytest --version
+falls python3 py 0 -m unittest --help
 cd "$tmp/json"
 falls jq json 0 -C --arg x PRIVATE . one.json
 falls jq json 0 --stream . one.json

@@ -39,7 +39,7 @@ test "sync refuses invalid pins before any local install, including check and eq
     }
 }
 
-test "sync checks all 21 executables and the library without consulting a mirror" {
+test "sync checks all 23 executables and the library without consulting a mirror" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("sync-current-")?
         defer std.r#test.TempDir.close(move tmp)?

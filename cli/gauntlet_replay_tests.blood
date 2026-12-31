@@ -2,7 +2,7 @@ namespace bloodtools
 
 test "gauntlet task cards and advertised flags round-trip through the dispatcher" {
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks } {
-        for (task, first) in [("test", "btest run --plan"), ("edit", "bcode pack"), ("blood", "blood guide"), ("pr", "blint review"), ("all", "bgit status")] {
+        for (task, first) in [("test", "btest run --plan"), ("edit", "bcode pack"), ("blood", "blood guide"), ("pr", "blint review"), ("preflight", "bprep"), ("prove", "bprove"), ("all", "bgit status")] {
             provide { std.sys.Stdio.Capture } {
                 assert run_cli("bloodtools", ["guide", "--json", "--for-task", task.clone()], "") == 0
                 let card = std.json.decode<Guide>(std.sys.Stdio.Capture.stdout_text()?)?

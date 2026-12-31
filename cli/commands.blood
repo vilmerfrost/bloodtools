@@ -434,7 +434,8 @@ pub fn run_install_links(
     let tools = suite_tools()
     let manifest = read_bundle_manifest(self_path)?
     for t in tools {
-        let bin_path = std.path.join(std.path.join(src_root, t.name), t.name)
+        let folder = if t.name == "bprep" || t.name == "bprove" { std.path.join(src_root, "bloodtools/${t.name}") } else { std.path.join(src_root, t.name) }
+        let bin_path = std.path.join(folder, t.name)
         let st_res: Result<std.sys.Stat, std.sys.IoError> = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(bin_path))? }
         if st_res is .Ok(st) {
             if st.kind == .File {

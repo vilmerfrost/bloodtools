@@ -128,7 +128,7 @@ priv fn native_words(g: GitArgs) -> bool {
                     if i >= g.words.len() || g.words[i].is_empty() || g.words[i].starts_with("-") { return false }
                     i += 1
                 },
-                "--show-superproject-working-tree" | "--symbolic" | "--show-prefix" | "--show-cdup" | "--is-inside-git-dir" | "--path-format=absolute" | "--abbrev-ref=loose" |
+                "--show-superproject-working-tree" | "--symbolic" | "--show-prefix" | "--show-cdup" | "--is-inside-git-dir" | "--path-format=absolute" | "--abbrev-ref=loose" | "--abbrev-ref=strict" |
                 "--is-bare-repository" | "--abbrev-ref" | "--symbolic-full-name" | "--short" | "--verify" | "-q" | "--quiet" => (),
                 _ => if !a.starts_with("--short=") || (std.num.parse_u64(a[8..]) ?? 0) == 0 { return false },
             }
@@ -208,7 +208,7 @@ priv struct GitPlan {
     form: GitForm, argv: Vec<str>,
     renames: bool = true, untracked: bool = false, revs: Vec<str> = [],
     /// Exit 1 without a word is an answer: no such setting, no ancestor.
-    may_deny: bool = false,
+    may_deny: bool = false, patch: bool = false,
 }
 
 priv fn status_plan(args: Vec<str>) -> Option<GitPlan> {
@@ -233,6 +233,10 @@ priv fn status_plan(args: Vec<str>) -> Option<GitPlan> {
                 let a = args[i]
                 if a.len() < 3 || a.byte(0) != '-' { return .None }
                 for k in 1..a.len() {
+                    if a.byte(k) == 'u' {
+                        untracked = match a[k + 1..] { "" | "all" => "-uall", "normal" => "-unormal", "no" => "-uno", _ => return .None }
+                        break
+                    }
                     match a.byte(k) { 's' => short = true, 'b' => { let _ = words.insert("-b") }, 'z' => { let _ = words.insert("-z") }, _ => return .None }
                 }
             },
@@ -261,7 +265,7 @@ priv fn config_plan(args: Vec<str>) -> Option<GitPlan> {
         i += 1
         if a == "--type" && i < args.len() { a = "--type=${args[i]}"; i += 1 }
         match a {
-            "--local" | "--global" | "--system" => { if !seen.insert("file") { return .None }; plan.argv.push(a) },
+            "--local" | "--global" | "--system" | "--worktree" => { if !seen.insert("file") { return .None }; plan.argv.push(a) },
             "-z" | "--null" => { if !seen.insert("-z") { return .None }; plan.argv.push("-z") },
             "--bool" | "--type=bool" => { if !seen.insert("type") { return .None }; plan.argv.push("--bool") },
             "--int" | "--type=int" => { if !seen.insert("type") { return .None }; plan.argv.push("--int") },
@@ -300,7 +304,7 @@ priv fn refs_plan(args: Vec<str>) -> Option<GitPlan> {
         }
         if (a == "--format" || a == "--sort" || a == "--count") && i < args.len() { a = "$a=${args[i]}"; i += 1 }
         let key = a[..a.find("=") ?? return .None].clone()
-        if key != "--format" && key != "--sort" && key != "--count" || !seen.insert(key) { return .None }
+        if key != "--format" && key != "--sort" && key != "--count" || key != "--sort" && !seen.insert(key) { return .None }
         plan.argv.push(a)
     }
     .Some(move plan)
@@ -315,7 +319,16 @@ priv fn files_plan(args: Vec<str>) -> Option<GitPlan> {
         if open && a == "--" { open = false; continue }
         if open && a.starts_with("-") {
             let flag = if a == "-c" { "--cached" } else { a.clone() }
-            if flag != "-z" && flag != "--cached" && flag != "--error-unmatch" { return .None }
+            match flag {
+                "--cached" | "--others" | "--modified" | "--deleted" | "--ignored" | "--exclude-standard" |
+                "--stage" | "--unmerged" | "--full-name" | "--error-unmatch" => (),
+                _ => {
+                    if flag.len() < 2 { return .None }
+                    for j in 1..flag.len() {
+                        match flag.byte(j) { 'c' | 'o' | 'm' | 'd' | 'i' | 's' | 'u' | 'z' => (), _ => return .None }
+                    }
+                },
+            }
             if !plan.argv.contains(flag) { plan.argv.push(flag) }
             continue
         }
@@ -383,6 +396,13 @@ priv fn names_plan(args: Vec<str>) -> Option<GitPlan> {
             },
         }
     }
+    // bgit resolves these words itself, including ambiguity with branch names.
+    // Keep options and revisions out of the patch path.
+    if mode.is_empty() && args.len() == 3 && plan.revs.len() == 2 {
+        plan.argv = args.clone()
+        plan.patch = true
+        return .Some(move plan)
+    }
     if mode.is_empty() || plan.revs.len() > 2 || staged && plan.revs.len() > 1 { return .None }
     for r in plan.revs { if r.contains("..") && (staged || plan.revs.len() != 1) { return .None } }
     if mode == "--name-only" || mode == "--name-status" { plan.form = .Names }
@@ -427,6 +447,8 @@ priv fn git_plan(args: Vec<str>) -> Option<GitPlan> { words_plan(git_args(args)?
 
 priv fn words_plan(g: GitArgs) -> Option<GitPlan> {
     let plan = match g.words[0] {
+        "worktree" if g.words == ["worktree", "list"] || g.words == ["worktree", "list", "--porcelain"] =>
+            GitPlan { form: .Reader, argv: ["worktree", "list", "--json"] },
         "config" => config_plan(g.words)?,
         "for-each-ref" => refs_plan(g.words)?,
         "ls-files" => files_plan(g.words)?,
@@ -671,18 +693,28 @@ priv fn prepare_git(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, 
     if g.quotepath != "" && (std.sys.Env.var("GIT_CONFIG_PARAMETERS").is_some() || std.sys.Env.var("GIT_CONFIG_COUNT").is_some()) { fail NoRoute { why: "env" } }
     if !git_env_plain(plan.form, plan.form == .Reader) { fail NoRoute { why: "env" } }
     let cwd = std.sys.Fs.resolve(g.dir) ?? { fail NoRoute { why: "repo" } }
-    let root = checkout_root(cwd) ?? { if verb == "config" { "" } else { fail NoRoute { why: "repo" } } }
+    // These plumbing commands also work inside the Git directory and in bare repositories.
+    let metadata = verb == "config" || verb == "for-each-ref" || verb == "symbolic-ref" || verb == "remote" || verb == "branch" || verb == "merge-base"
+    let root = checkout_root(cwd) ?? { if metadata && mine(cwd) { "" } else { fail NoRoute { why: "repo" } } }
     let gitdir = ""
     // Git config also works outside of a repository.
     if !root.is_empty() { gitdir = git_directory(root) ?? { fail NoRoute { why: "repo" } } }
-    else if verb != "config" { fail NoRoute { why: "repo" } }
+    else if !metadata { fail NoRoute { why: "repo" } }
+    if verb == "config" && plan.argv.contains("--worktree") &&
+        (gitdir.is_empty() || !is_missing("$gitdir/worktrees") || !is_missing("$gitdir/commondir")) { fail NoRoute { why: "config" } }
     if plan.form == .Long && root != cwd { fail NoRoute { why: "repo" } }
     if plan.form != .Branch && plan.form != .Base && plan.form != .Reader {
         let scope = GitScope { form: plan.form, tty: call.tty, quoting: g.quotepath == "false" || plan.argv.contains("-z"), renames: !plan.renames, untracked: plan.untracked }
         if !git_repo_plain(root, gitdir, scope) { fail NoRoute { why: "config" } }
         if (verb == "diff" || verb == "show") && (!is_missing("$root/.gitattributes") || !is_missing("$gitdir/info/attributes")) { fail NoRoute { why: "config" } }
     }
-    for r in plan.revs { if !is_missing(std.path.join(cwd, r)) { fail NoRoute { why: "flags" } } }
+    for r in plan.revs {
+        if plan.patch {
+            if r.starts_with("/") || r.contains("..") || r.contains("*") || r.contains("?") || r.contains("[") { fail NoRoute { why: "flags" } }
+            let st = std.sys.Fs.lstat(std.path.join(cwd, r)) ?? { fail NoRoute { why: "flags" } }
+            if st.kind != .File { fail NoRoute { why: "flags" } }
+        } else if !is_missing(std.path.join(cwd, r)) { fail NoRoute { why: "flags" } }
+    }
     let bgit = find_blood("bgit", call.self_path) ?? { fail NoRoute { why: "missing" } }
     .Git { job: GitJob { verb, bgit, plan, words: g.words.clone(), root, gitdir, quotepath: g.quotepath.clone() } }
 }
@@ -744,7 +776,8 @@ priv fn verify_diff(job: GitJob, env: std.sys.EnvMap) needs { std.sys.Process } 
         names = git_probe(job, ["diff", "--name-status", parents, ids[0].clone()], env)?
     } else {
         let args = plan.argv.slice(at, plan.argv.len())
-        args[1] = "--name-status"
+        if plan.patch { args = ["diff", "--name-status", args[1].clone(), args[2].clone()] }
+        else { args[1] = "--name-status" }
         names = git_probe(job, args, env)?
     }
     if names_text(names, plan.renames).is_none() || job.quotepath == "false" && names.contains("\"") {
@@ -794,8 +827,38 @@ priv fn run_git(call: ShimCall, job: GitJob) -> u8 needs { std.sys.Fs, std.sys.E
         write_stdout(short_colours(rows) ?? { fail NoRoute { why: "retry" } })
         return 0
     }
+    // get-url reports an absent remote as exit 2 in both tools. Translate
+    // only the exact not-found diagnostic, never a usage or fence refusal.
+    if job.verb == "remote" && code == 2 && !got.truncated && got.stdout.is_empty() && job.words.len() >= 3 && job.words[1] == "get-url" {
+        let name = job.words[job.words.len() - 1]
+        let err = std.text.from_utf8_slice(got.stderr.view_of()) ?? { fail NoRoute { why: "retry" } }
+        if err == "bgit: not_found: No such remote '$name'. Try: bgit remote --help\n" {
+            for key in ["LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES"] {
+                if !plain_language(std.sys.Env.var(key) ?? "") { fail NoRoute { why: "retry" } }
+            }
+            std.sys.Stdio.eprintln("error: No such remote '$name'")
+            return 2
+        }
+    }
+    // These two documented diagnostics are Git's own English messages.
+    if !got.truncated && plan.form == .Reader && ((job.verb == "ls-files" && code == 1 && job.words.contains("--error-unmatch")) ||
+        (job.verb == "symbolic-ref" && code == 128)) {
+        for key in ["LANG", "LANGUAGE", "LC_ALL", "LC_MESSAGES"] {
+            if !plain_language(std.sys.Env.var(key) ?? "") { fail NoRoute { why: "retry" } }
+        }
+        let err = std.text.from_utf8_slice(got.stderr.view_of()) ?? { fail NoRoute { why: "retry" } }
+        if err.starts_with("error: pathspec '") && err.ends_with("Did you forget to 'git add'?\n") ||
+            err.starts_with("fatal: ref ") && err.ends_with(" is not a symbolic ref\n") { return print_captured(got, code) }
+    }
     // bgit says with exit 2 or 4 that it does not know. Git also words its own errors.
     if got.truncated || !got.stderr.is_empty() || code > 1 { fail NoRoute { why: "retry" } }
+    if job.verb == "worktree" {
+        if code != 0 { fail NoRoute { why: "retry" } }
+        let raw = std.text.from_utf8_slice(got.stdout.view_of()) ?? { fail NoRoute { why: "retry" } }
+        let text = tree_listing(job, raw, env) ?? { fail NoRoute { why: "retry" } }
+        write_stdout(text)
+        return 0
+    }
     if plan.form == .Reader || plan.form == .Short || plan.form == .Porcelain {
         if code == 1 && !(plan.may_deny && got.stdout.is_empty()) { fail NoRoute { why: "retry" } }
         return print_captured(got, code)

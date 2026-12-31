@@ -16,7 +16,7 @@ priv fn safe_reason(tool: str, reason: str) -> str {
         "rg" | "grep" => "regex stdin dir flags tty file env missing off nested retry",
         "pytest" => "flags config missing off nested retry",
         "jq" => "tty flags retry file missing off nested",
-        "python3" => "script inline module version",
+        "python3" => "script inline module version unittest pytest",
         _ => "",
     }
     for word in allowed.split(" ") { if word == reason { return word.clone() } }
@@ -35,29 +35,35 @@ priv fn append_fallback(path: str, line: str) needs { std.sys.Fs, std.os.Libc } 
     let flags = std.os.O_WRONLY | std.os.O_CREAT | std.os.O_APPEND | std.os.o_nofollow() | std.os.O_NONBLOCK
     let parent = std.path.parent(path) ?? ""
     if is_missing(path) && !parent.is_empty() { std.sys.Fs.make_dir_all(parent)? }
-    for attempt in 0..2 {
-        let fd = std.os.open(path, flags, 384u32)?
-        defer std.os.close_quiet(move fd)
-        let st = std.sys.Fs.stat_fd(fd)?
-        if st.kind != .File || st.nlink != 1 { return }
-        let raw = fd.borrow().raw_fd()
-        if (st.mode & 4095u16) != 384u16 { std.os.fchmod(raw, 384u32)? }
-        if st.len <= 10485760 - line.len() {
-            let _ = std.os.Libc.write(raw, line)?
-            return
-        }
-        if attempt != 0 { return }
-        let backup = "$path.1"
-        if !is_missing(backup) {
-            let old = std.sys.Fs.lstat(backup)?
-            if old.kind != .File || old.nlink != 1 { return }
-        }
-        // Flush only at the rotation boundary, never on a normal passthrough.
-        let _ = std.os.Libc.fsync(raw)?
-        let current = std.sys.Fs.lstat(path)?
-        if current.dev != st.dev || current.inode != st.inode { return }
-        std.sys.Fs.rename(path, backup)?
+    if append_or_rotate(path, line, flags, true)? {
+        let _ = append_or_rotate(path, line, flags, false)?
     }
+}
+
+// Return true only after a rotation. At most one flush is needed per call.
+priv fn append_or_rotate(path: str, line: str, flags: i32, rotate: bool) -> bool needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let fd = std.os.open(path, flags, 384u32)?
+    defer std.os.close_quiet(move fd)
+    let st = std.sys.Fs.stat_fd(fd)?
+    if st.kind != .File || st.nlink != 1 { return false }
+    let raw = fd.borrow().raw_fd()
+    if (st.mode & 4095u16) != 384u16 { std.os.fchmod(raw, 384u32)? }
+    if st.len <= 10485760 - line.len() {
+        let _ = std.os.Libc.write(raw, line)?
+        return false
+    }
+    if !rotate { return false }
+    let backup = "$path.1"
+    if !is_missing(backup) {
+        let old = std.sys.Fs.lstat(backup)?
+        if old.kind != .File || old.nlink != 1 { return false }
+    }
+    // Flush only at the rotation boundary, never on a normal passthrough.
+    let _ = std.os.Libc.fsync(raw)?
+    let current = std.sys.Fs.lstat(path)?
+    if current.dev != st.dev || current.inode != st.inode { return false }
+    std.sys.Fs.rename(path, backup)?
+    true
 }
 
 priv fn finish_fallback(span: btelemetry.Span, code: u8)
@@ -73,6 +79,7 @@ priv fn finish_fallback(span: btelemetry.Span, code: u8)
         ts: std.sys.Clock.wall().ns / 1000000000, tool: "bshim", cmd: span.cmd.clone(), project,
         us: std.sys.Clock.now().saturating_sub(std.num.max(span.start_ns, 0).to_u64()) / 1000,
         rss_kb: btelemetry.peak_rss_kb(), out_bytes: 0, est_tokens: 0, exit: code,
+        trace_id: btelemetry.trace_id_label(std.sys.Env.var("BLOODTOOLS_TRACE_ID") ?? ""),
         model: who.model, account: who.account, provider: who.provider, session: who.session, worktree: who.worktree,
     }
     // Constant reasons and checked labels always fit. Should that change, the project goes first.

@@ -1,0 +1,70 @@
+namespace bloodtools
+
+test "trace filters, expected misses and the strict cold deadline" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("trace-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let path = tmp.join("events")?
+        let log = ""
+        for (state, us, outcome) in [("cold", 999999u64, "expected_miss"), ("cold", 1000000, "error"), ("warm", 100, "ok")] {
+            let e = btelemetry.TelemetryEvent { ts: 100, tool: "bcode", cmd: "search", project: "demo", trace_id: "run-42", cache_state: state.clone(),
+                us, rss_kb: 10, exit: if outcome == "ok" { 0 } else { 1 }, outcome: outcome.clone(), out_bytes: 0, est_tokens: 0 }
+            log.push("${std.json.encode(e)}\n")
+        }
+        std.sys.write_text(path, log)?
+        let r = stats_json(path, "--trace-id run-42 --by-trace --cold-only")?
+        assert r.sla_threshold_ms == 1000 && r.total_calls == 2 && r.total_errors == 1
+        assert r.by_tool[0].cold_under_pct == 50.0 && r.by_tool[0].cold_over == 1
+        assert r.by_trace is .Some(rows) && rows.len() == 1 && rows[0].expected_miss == 1 && rows[0].errors == 1
+        assert stats_json(path, "--sla-ms 1001")?.by_tool[0].cold_under == 2
+        assert stats_json(path, "--warm-only")?.total_calls == 1
+        assert stats_json(path, "--outcome expected_miss --errors-only")?.total_calls == 0
+        assert stats_json(path, "--trace-id other")?.total_calls == 0
+    }
+}
+
+test "Python routes stay separate from ordinary scripts and legacy probes" {
+    let tallies: Vec<ShimTally> = [ShimTally {} for _ in SHIM_TOOLS]
+    for cmd in ["python3-unittest-venv", "python3-pytest", "pytest-venv", "pytest-direct", "python3-fallback:script", "python3-fallback:module", "python3-fallback:inline"] {
+        let row = log_row(if cmd.contains("fallback") { "bshim" } else { "btest" }, cmd, "demo", 100, 100)
+        tally_event(std.json.decode<btelemetry.TelemetryEvent>(row)?, mut tallies)
+    }
+    let rates = finish_rates(tallies)
+    assert rates.len() == 2 && rates[0].python_calls.len() == 2 && rates[1].python_calls.len() == 5
+    assert python_reason(["-B", "-m", "unittest"]) == "unittest" && python_reason(["-m", "pytest"]) == "pytest"
+    assert python_reason(["-m", "other"]) == "module" && python_reason(["thing.py"]) == "script"
+}
+
+test "package gates cover nested workspaces and ignore vendored packages" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("gate-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = tmp.path()
+        for d in ["packages/core", "api", "web", "node_modules/other", "unit"] { std.sys.Fs.make_dir_all("$root/$d")? }
+        for f in ["workspace.blood", "packages/core/package.blood", "api/pytest.ini", "unit/setup.py", "node_modules/other/package.blood"] {
+            std.sys.write_text("$root/$f", "")?
+        }
+        std.sys.write_text("$root/web/package.json", r#"{"devDependencies":{"vitest":"4"}}"#)?
+        let p = gate_packages(root)?
+        assert [x.kind.clone() for x in p] == ["pytest", "blood", "unittest", "vitest"]
+        assert gate_commands("vitest", "commit")[0].contains("--vitest")
+        assert gate_commands("blood", "edit").len() == 1 && gate_commands("blood", "release").len() == 4
+    }
+}
+
+test "renamed checkouts keep their canonical fleet identity" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("renamed-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = std.sys.Fs.resolve(tmp.path())?
+        let _ = boat_fixture(root, ["btest", "bjq"])?
+        std.sys.Fs.rename("$root/repos/btest", "$root/repos/my-btest-fork")?
+        let opts = fleet_options(["upgrade-check", "--boat", "--dry-run", "--repos-dir", "$root/repos", "--only", "btest,bjq",
+            "--map", "my-btest-fork=btest", "--map", "bjq=bjq"])?
+        let roots = fleet_roots(opts)
+        assert roots.len() == 2 && roots[0].name == "btest" && roots[0].why.is_empty() && roots[1].why.is_empty()
+        for bad in ["../dir=btest", "x=unknown", "x=btest", "dir=bjq", "x"] {
+            assert (try fleet_options(["upgrade-check", "--boat", "--map", "dir=btest", "--map", bad.clone()])) is .Err(_)
+        }
+    }
+}

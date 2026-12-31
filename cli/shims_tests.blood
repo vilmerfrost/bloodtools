@@ -6,7 +6,7 @@ test "git init, rev-parse and add pass only compatible words to bgit" {
     for line in ["init", "-C dir init -q -b main", "init --bare --initial-branch=main d", "init --initial-branch main",
         "-C d -C e init", "--no-pager -C d -P -C e rev-parse --git-path HEAD --git-path index",
         "rev-parse --path-format=absolute --git-dir --show-prefix --show-cdup --is-inside-git-dir",
-        "rev-parse @{upstream}", "rev-parse --abbrev-ref=loose HEAD", "rev-parse HEAD", "-C d rev-parse --short=9 HEAD", "rev-parse --verify -q ref", "rev-parse HEAD:file", "rev-parse @{u}",
+        "rev-parse --abbrev-ref=strict HEAD", "rev-parse @{upstream}", "rev-parse --abbrev-ref=loose HEAD", "rev-parse HEAD", "-C d rev-parse --short=9 HEAD", "rev-parse --verify -q ref", "rev-parse HEAD:file", "rev-parse @{u}",
         "add file", "add -A", "add --update", "-C dir add -u .", "add -f -- --no-fence"] {
         assert git_native(line.split(" "))
     }
@@ -43,7 +43,7 @@ test "shim explain uses constant labels when pytest and git commit replace the s
             for name in ["bloodtools", "btest", "bgit"] { std.sys.write_text("/bin/$name", "#!/bin/sh\nexit 1\n")? }
             std.sys.Env.Test.set("PATH", "/empty")
             std.sys.Env.Test.set("BLOODTOOLS_SHIM_GIT_COMMIT", "1")
-            for (line, label) in [("pytest", "btest/pytest"), ("pytest tests/test_a.py", "btest/pytest"),
+            for (line, label) in [("pytest", "btest/pytest-direct"), ("pytest tests/test_a.py", "btest/pytest-direct"),
                 ("git -C /some/dir commit -m hi", "bgit/commit")] {
                 provide { std.sys.Stdio.Capture } {
                     let args: Vec<str> = ["shim", "explain", "--json", "--"]
@@ -58,7 +58,7 @@ test "shim explain uses constant labels when pytest and git commit replace the s
 }
 
 test "git status and diff translation plans" {
-    for line in ["status", "-C dir -C d status", "-C dir status", "status --porcelain", "status --porcelain=v1 -b", "status -sb -uall", "status --short --no-renames",
+    for line in ["status", "-C dir -C d status", "-C dir status", "status --porcelain", "status --porcelain=v1 -b", "status -sb -uall", "status -su", "status -sbz", "status -suno", "ls-files -coz --exclude-standard", "ls-files -m", "ls-files -s", "for-each-ref --sort=refname --sort=-committerdate", "worktree list --porcelain", "diff a b", "status --short --no-renames",
         "diff --name-only", "diff --staged --name-only HEAD", "diff --name-only main..topic", "diff --name-only a...b", "diff --name-only -- a"] {
         assert git_plan(line.split(" ")).is_some()
     }
@@ -103,7 +103,7 @@ test "git questions of scripts reach bgit only when they cannot write" {
     }
     for line in ["config user.name me", "config --add a.b c", "config --unset a.b", "config a", "config --get a.b value", "config --edit", "config list",
         "config --type=path --get a.b", "config --show-origin --get a.b", "config --default x a.b", "config --file f --get a.b", "config --replace-all a.b c",
-        "for-each-ref --contains HEAD", "for-each-ref --json", "for-each-ref --sort=refname --sort=refname", "ls-files -o", "ls-files -m", "ls-files --no-fence", "ls-files :/a",
+        "for-each-ref --contains HEAD", "for-each-ref --json", "ls-files -v", "ls-files -soX", "worktree list -v", "ls-files --no-fence", "ls-files :/a",
         "remote add o url", "remote get-url", "remote get-url --all origin", "remote show origin", "remote prune origin", "remote -v update",
         "symbolic-ref HEAD refs/heads/x", "symbolic-ref -d HEAD", "symbolic-ref -m why HEAD", "symbolic-ref", "merge-base --octopus a b", "merge-base --is-ancestor a"] {
         assert bgit_words(line).is_empty()

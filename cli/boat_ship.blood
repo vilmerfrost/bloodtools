@@ -1,6 +1,6 @@
 namespace bloodtools
 
-// `bloodtools ship --boat`: the Linux release, from commits to rehearsed archives. One sandbox builds the 21
+// `bloodtools ship --boat`: the Linux release, from commits to rehearsed archives. One sandbox builds the 23
 // commands and packs them. A second one, which never saw the sources of the tools, installs both archives as
 // a user would and runs the end-to-end scripts. Nothing is tagged and nothing is uploaded to a release.
 
@@ -9,7 +9,9 @@ priv const BUILD_LANES: u64 = 3
 priv const BUILD_STEPS: str = r#"
 mkdir -p "$HOME/ship/bin"
 case $repo in btest) set -- --opt s ;; bjq) set -- --opt s --lto full ;; *) set -- ;; esac
-step build blood build --release "$@" -o "$HOME/ship/bin/$repo"
+binary=$repo
+case $repo/$root in bloodtools/bprep|bloodtools/bprove) binary=$root ;; esac
+step build blood build --release "$@" -o "$HOME/ship/bin/$binary"
 "#
 priv const PACK_STEPS: str = r#"
 step package sh scripts/package.sh "$HOME/ship/bin" "$HOME/fleet/bpython" "$HOME/ship/out"
@@ -53,10 +55,15 @@ priv fn ship_step(plan: FleetPlan, box: str, hub: FleetRoot, root: str, mut repo
 priv fn ship_release(plan: FleetPlan, builder: str, guest: str, roots: Vec<FleetRoot>, out: str, mut report: CheckReport) -> str
     needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks }
 {
-    let hub = for r in roots { if r.name == "bloodtools" { break r.clone() } } else { return "no bloodtools checkout" }
+    let hub = for r in roots { if r.name == "bloodtools" && r.root == "cli" { break r.clone() } } else { return "no bloodtools checkout" }
     let lanes: Vec<str> = []
     for _ in 0..BUILD_LANES { lanes.push(builder.clone()) }
-    report.results.append_move(run_lanes(with_script(plan, BUILD_STEPS, 1), lanes, roots))
+    // Prepare the shared checkout once before two other lanes can enter it.
+    let build = with_script(plan, BUILD_STEPS, 1)
+    report.results.push(test_root(build, builder, hub))
+    if report.results[0].status != "pass" { return "the hub did not build" }
+    let rest = [r.clone() for r in roots if r.name != "bloodtools" || r.root != "cli"]
+    report.results.append_move(run_lanes(build, lanes, rest))
     for x in report.results { if x.status != "pass" { return "not every command was built, so nothing was packed" } }
     if !ship_step(with_script(plan, PACK_STEPS, 1), builder, hub, ".", mut report) { return "the release was not packed" }
 

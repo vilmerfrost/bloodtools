@@ -1,0 +1,57 @@
+namespace bloodtools
+
+@derive(std.Json)
+priv struct ListedTree { path: str, head: str, branch: Option<str>, bare: bool }
+@derive(std.Json)
+priv struct TreeList { worktrees: Vec<ListedTree>, count: u64 }
+
+// bgit omits lock and prune annotations. Require every linked checkout to be
+// present and unlocked before printing a single byte. Git handles other layouts.
+priv fn tree_listing(job: GitJob, raw: str, env: std.sys.EnvMap) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let list = std.json.decode<TreeList>(raw) ?? return .None
+    if list.count == 0 || list.count != list.worktrees.len() { return .None }
+    let main = list.worktrees[0].path
+    let links = "$main/.git/worktrees"
+    if is_missing(links) {
+        if list.count != 1 { return .None }
+    } else {
+        let entries = std.sys.Fs.list(links) ?? return .None
+        if entries.len() + 1 != list.count { return .None }
+        for entry in entries {
+            if !is_missing("$links/${entry.name}/locked") { return .None }
+        }
+    }
+    let porcelain = job.words.contains("--porcelain")
+    let width = 0u64
+    let previous = ""
+    for i in 0..list.count {
+        let t = list.worktrees[i]
+        if t.bare || t.head.len() != 40 || t.path.is_empty() || is_missing("${t.path}/.git") { return .None }
+        if i > 1 && t.path <= previous { return .None }
+        previous = t.path.clone()
+        for k in 0..t.path.len() { if t.path.byte(k) < 32 || t.path.byte(k) >= 127 || t.path.byte(k) == 34 || t.path.byte(k) == 92 { return .None } }
+        width = std.num.max(width, t.path.len())
+    }
+    let out = ""
+    let ids: Vec<str> = []
+    let longest = 0u64
+    if !porcelain {
+        for t in list.worktrees {
+            let id = (git_probe(job, ["rev-parse", "--short", t.head.clone()], env) ?? return .None).trim().clone()
+            if id.len() < 4 || !t.head.starts_with(id) { return .None }
+            longest = std.num.max(longest, id.len())
+            ids.push(id)
+        }
+    }
+    for i in 0..list.count {
+        let t = list.worktrees[i]
+        let label = if porcelain { "detached" } else { "(detached HEAD)" }
+        if t.branch is .Some(b) {
+            if !b.starts_with("refs/heads/") { return .None }
+            label = if porcelain { "branch $b" } else { "[${b[11..]}]" }
+        }
+        if porcelain { out.push("worktree ${t.path}\nHEAD ${t.head}\n$label\n\n") }
+        else { out.push("${pad_right(t.path, width)} ${pad_right(ids[i], longest)} $label\n") }
+    }
+    .Some(move out)
+}

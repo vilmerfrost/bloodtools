@@ -86,7 +86,7 @@ priv fn fleet_run(root: str, boat: str, words: str, mut code: u8) -> CheckReport
     std.json.decode<CheckReport>(text)?
 }
 
-test "the manifest has 24 repositories, 26 packages and every command once" {
+test "the manifest has 24 repositories, 28 build roots and every command once" {
     assert FLEET.len() == 24
     let packages = 0u64
     let names: Vec<str> = []
@@ -95,8 +95,8 @@ test "the manifest has 24 repositories, 26 packages and every command once" {
         names.push(r.name.clone())
         for root in r.roots { if !root.is_empty() { packages += 1 } }
     }
-    assert packages == 26
-    for t in suite_tools() { assert names.contains(t.name) }
+    assert packages == 28
+    for t in suite_tools() { assert names.contains(t.name) || t.name == "bprep" || t.name == "bprove" }
     for name in ["bloodtools", "bsafe", "bcow", "btelemetry"] { assert names.contains(name) }
 }
 
@@ -179,10 +179,10 @@ test "ship refuses an incomplete fleet and never packs after a failed build" {
         let code = 0u8
         let short = fleet_run(root, boat, "ship --out $root/dist", mut code)?
         assert code == 3 && short.error.contains("clean checkout") && short.blocked == 1 && is_missing("$root/calls") && is_missing("$root/dist")
-        // With every checkout the 21 builds run. This bloodtools has no package script, so that step fails.
+        // With every checkout the 23 builds run. This bloodtools has no package script, so that step fails.
         let _ = boat_fixture(root, ["bjq"])?
         let r = fleet_run(root, boat, "ship --out $root/dist", mut code)?
-        assert code == 1 && r.passed == 21 && r.failed == 1 && r.artifacts.is_empty() && r.error == "the release was not packed" && r.sandboxes_deleted && is_missing("$root/boxes")
+        assert code == 1 && r.passed == 23 && r.failed == 1 && r.artifacts.is_empty() && r.error == "the release was not packed" && r.sandboxes_deleted && is_missing("$root/boxes")
     }
 }
 

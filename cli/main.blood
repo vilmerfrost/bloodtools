@@ -12,19 +12,21 @@ Usage:
                   [--dir DIR] [--single-file | --tarball] [--check] [--force]
                   [--base-url URL] [--bssh-bin PATH] [--json]
                                                           Verify SHA-256 pins and sync locally or over bssh
+  bloodtools gate [--repo DIR] [--tier edit|commit|release] [--json]
   bloodtools versions [--json] [--no-cache]              Inventory installed versions and SHA-256
   bloodtools stats [--days N] [--since WHEN] [--until WHEN] [--tool NAME] [--project NAME]
                    [--model NAME] [--account NAME] [--provider NAME] [--session ID] [--worktree SLUG]
-                   [--kind tool|shim|fallback] [--outcome ok|error|expected_red|refused|timeout|fallback]
+                   [--kind tool|shim|fallback] [--outcome ok|error|expected_red|expected_miss|refused|timeout|fallback]
                    [--errors-only] [--exclude-tmp] [--by-project] [--by-cmd] [--by-error] [--by-model]
                    [--by-account] [--by-provider] [--by-session] [--by-day] [--by-outcome]
+                   [--trace-id ID] [--by-trace] [--cold-only | --warm-only] [--sla-ms N]
                    [--top N] [--json] [--file PATH]       Summarize local calls
   bloodtools stats --reset [--tool NAME | --before WHEN] [--file PATH] [--json]
                                                           Clear the log or a part of it
   bloodtools shims enable|disable|status [--dir DIR] [--bin-dir BIN_DIR] [--tools CSV] [--json]
                                                           Try Blood for git, pytest, rg, jq, grep and python3
   bloodtools shim explain [--json] -- COMMAND [ARGS...]   Show where a shim sends a call, without running it
-  bloodtools guide [--for-task test|edit|blood|pr|all] [--json]                               Show agent command alternatives
+  bloodtools guide [--for-task test|edit|blood|pr|preflight|prove|all] [--json]                               Show agent command alternatives
   bloodtools facts [--pin FILE] [--json]                 Inspect the harness
   bloodtools doctor [--harness] [--json] [--pin FILE]                Check PATH, versions and offline smoke probes
   bloodtools pack --bin-dir DIR --out FILE [--share-dir DIR] [--self PATH]
@@ -36,7 +38,7 @@ Usage:
                                                           Symlink bloodtools + built or bundled tools into prefix
   bloodtools mcp-config [bview|bbrain|bsynth|bcomp|bdiff-live|bssh|broute|bcode|bcloud|bedit|bproxy|bsandbox|all]
                                                           Print MCP servers by name or CSV (bproxy and bsandbox wrap bcode)
-  bloodtools upgrade-check --boat [--repos-dir DIR] [--snapshot NAME] [--jobs N] [--only CSV] [--dry-run] [--json]
+  bloodtools upgrade-check --boat [--repos-dir DIR] [--map DIR=REPO]... [--snapshot NAME] [--jobs N] [--only CSV] [--dry-run] [--json]
                                                           Check, lint and test all 24 repos in Boat Linux sandboxes
   bloodtools ship --boat --out DIR [--repos-dir DIR] [--snapshot NAME] [--dry-run] [--json]
                                                           Build, pack, compare and rehearse the Linux release in Boat
@@ -91,7 +93,7 @@ priv fn argv0_dir_from(raw_argv0: str) -> str {
 priv fn command_help(cmd: str) -> str {
     match cmd {
         "sync" => "Use this to check or install a pinned release locally or over bssh.\n  bloodtools sync --pin FILE [--all | --host NAME | --hosts CSV] [--remote-only]\n    [--dir DIR] [--single-file | --tarball] [--check] [--force]\n    [--base-url URL] [--bssh-bin PATH] [--json]\n  bloodtools sync --pin bloodtools-pin.json --check --json\n",
-        "update" => "Use this to check or install a verified release: 21 executables and the bpython library.\n  bloodtools update [--check] [--version vX.Y.Z] [--sha256 HEX]\n    [--single-file | --tarball] [--dir DIR] [--force] [--base-url URL] [--json]\n  bloodtools update --check --json\nReleases before v0.6.8 have another layout. Install those with install.sh --version.\n",
+        "update" => "Use this to check or install a verified release: 23 executables and the bpython library.\n  bloodtools update [--check] [--version vX.Y.Z] [--sha256 HEX]\n    [--single-file | --tarball] [--dir DIR] [--force] [--base-url URL] [--json]\n  bloodtools update --check --json\nReleases before v0.6.8 have another layout. Install those with install.sh --version.\n",
         "facts" => "Check CLI and MCP contracts, versions, pin, runtime and active shims.\n  bloodtools facts [--pin FILE] [--json]\n",
         "doctor" => "Use this to check PATH, versions and offline smoke tests.\n  bloodtools doctor [--harness] [--pin FILE] [--json]\n  bloodtools doctor --harness --json\nThe report includes executable paths and elapsed_ms. A pin mismatch prints a sync command.\n",
         "versions" => "Use this to inventory versions and SHA-256 without running the tools.\n  bloodtools versions [--no-cache] [--json]\n  bloodtools versions --no-cache --json\n",
@@ -100,11 +102,11 @@ priv fn command_help(cmd: str) -> str {
         "verify" => "Use this to check embedded files against their SHA-256 digests.\n  bloodtools verify [--file PATH]\n  bloodtools verify --file ./suite\n",
         "install-links" => "Use this to link built or bundled tools.\n  bloodtools install-links [--src-root DIR] [--prefix DIR] [--force]\n  bloodtools install-links --prefix ./bin\n",
         "mcp-config" => "Use this to print a JSON server configuration.\n  bloodtools mcp-config [all | NAME[,NAME...]]\n  bloodtools mcp-config bcode,bedit,bbrain\nName bproxy or bsandbox explicitly to wrap bcode.\n",
-        "guide" => "Use this to find Blood alternatives to common commands.\n  bloodtools guide [--for-task test|edit|blood|pr|all] [--json]\n  bloodtools guide --for-task edit --json\n",
+        "guide" => "Use this to find Blood alternatives to common commands.\n  bloodtools guide [--for-task test|edit|blood|pr|preflight|prove|all] [--json]\n  bloodtools guide --for-task edit --json\n",
         "list" => "Use this to list suite tools and installation status.\n  bloodtools list [--json]\n",
         "version" => "Use this to print the hub version.\n  bloodtools version\n",
-        "upgrade-check" => "Use this to run blood check, lint and test for all 26 packages of the 24 repositories in Boat Linux sandboxes.\n  bloodtools upgrade-check --boat [--repos-dir DIR] [--snapshot NAME] [--jobs N] [--only REPO,...] [--dry-run] [--json]\n  bloodtools upgrade-check --boat --only bjq,bedit --dry-run\n  --repos-dir DIR  folder with the checkouts side by side (default ..)\n  --snapshot NAME  Boat snapshot with Blood (default blood-linux-028)\n  --jobs N         sandboxes at the same time, 1 to 16 (default 4)\nIt tests commits only: a checkout with changes is blocked. A failure prints a replay recipe.\nEvery sandbox is deleted, and Boat has to confirm it. Sandboxes cost money, --dry-run starts none.\nExit 0 all passed, 1 a check failed, 2 wrong call, 3 no verdict or a sandbox is left.\n",
-        "ship" => "Use this to build and rehearse the Linux x86_64 release in Boat. It tags and publishes nothing.\n  bloodtools ship --boat --out DIR [--repos-dir DIR] [--snapshot NAME] [--dry-run] [--json]\n  bloodtools ship --boat --out ./dist --dry-run\nOne sandbox builds the 21 commands and packs the archive and the bundle. pack compare must find them equal.\nA second one installs both and runs shims_e2e.sh and sync_e2e.sh. Both are deleted, and Boat has to confirm it.\nExit 0 rehearsed, 1 a step failed, 2 wrong call, 3 no verdict or a sandbox is left.\n",
+        "upgrade-check" => "Use this to run blood check, lint and test for all 28 build roots of the 24 repositories in Boat Linux sandboxes.\n  bloodtools upgrade-check --boat [--repos-dir DIR] [--map DIR=REPO]... [--snapshot NAME] [--jobs N] [--only REPO,...] [--dry-run] [--json]\n  bloodtools upgrade-check --boat --only bjq,bedit --dry-run\n  --repos-dir DIR  folder with the checkouts side by side (default ..)\n  --map DIR=REPO   repeat for renamed checkouts, e.g. --map my-btest-fork=btest\n  --snapshot NAME  Boat snapshot with Blood (default blood-linux-028)\n  --jobs N         sandboxes at the same time, 1 to 16 (default 4)\nIt tests commits only: a checkout with changes is blocked. A failure prints a replay recipe.\nEvery sandbox is deleted, and Boat has to confirm it. Sandboxes cost money, --dry-run starts none.\nExit 0 all passed, 1 a check failed, 2 wrong call, 3 no verdict or a sandbox is left.\n",
+        "ship" => "Use this to build and rehearse the Linux x86_64 release in Boat. It tags and publishes nothing.\n  bloodtools ship --boat --out DIR [--repos-dir DIR] [--snapshot NAME] [--dry-run] [--json]\n  bloodtools ship --boat --out ./dist --dry-run\nOne sandbox builds the 23 commands and packs the archive and the bundle. pack compare must find them equal.\nA second one installs both and runs shims_e2e.sh and sync_e2e.sh. Both are deleted, and Boat has to confirm it.\nExit 0 rehearsed, 1 a step failed, 2 wrong call, 3 no verdict or a sandbox is left.\n",
         _ => usage_text(),
     }
 }
@@ -123,8 +125,8 @@ priv fn argument_problem(args: Vec<str>, mut pin: str) -> str {
         i += 1
         if cmd == "guide" && flag == "--for-task" {
             let task = take_flag_value(args, i - 1, flag) catch { e => return e.describe() }
-            let tasks: Vec<str> = ["test", "edit", "blood", "pr", "all"]
-            if !tasks.contains(task) { return "--for-task needs test, edit, blood, pr or all" }
+            let tasks: Vec<str> = ["test", "edit", "blood", "pr", "preflight", "prove", "all"]
+            if !tasks.contains(task) { return "--for-task needs test, edit, blood, pr, preflight, prove or all" }
             i += 1
         } else if (cmd == "doctor" || cmd == "facts") && flag == "--pin" {
             pin = take_flag_value(args, i - 1, flag) catch { e => return e.describe() }
@@ -186,6 +188,7 @@ pub fn run_cli(
     }
     // These read their own arguments.
     match cmd {
+        "gate" => return run_gate(args, self_path),
         "stats" => return run_stats_cmd(args),
         "shims" => return run_shims_cmd(args, self_path),
         "shim" => return run_explain_cmd(args, self_path),
@@ -248,7 +251,7 @@ priv fn telemetry_command(raw_argv0: str, args: Vec<str>) -> str {
     match args[0] {
         "--help" | "-h" | "help" => "help",
         "--version" | "-V" | "version" => "version",
-        "stats" => "stats", "shims" => "shims", "shim" => "shim", "upgrade-check" => "upgrade-check", "ship" => "ship",
+        "gate" => "gate", "stats" => "stats", "shims" => "shims", "shim" => "shim", "upgrade-check" => "upgrade-check", "ship" => "ship",
         _ => for name in PLAIN_COMMANDS { if args[0] == name { break name.clone() } } else { "" },
     }
 }

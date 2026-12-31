@@ -1,6 +1,6 @@
 #!/bin/sh
 # Stage a native release locally. No upload, tagging or source checkout.
-# BIN_DIR holds the 21 binaries. BPYTHON_DIR is a bpython checkout or a folder with its stdlib/.
+# BIN_DIR holds the 23 binaries. BPYTHON_DIR is a bpython checkout or a folder with its stdlib/.
 set -eu
 [ "$#" -eq 3 ] || { echo "usage: sh scripts/package.sh BIN_DIR BPYTHON_DIR OUT_DIR" >&2; exit 2; }
 root=$(CDPATH="" cd "$(dirname "$0")/.." && pwd)

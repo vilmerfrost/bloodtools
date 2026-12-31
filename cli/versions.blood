@@ -21,7 +21,7 @@ struct FleetReport {
     platform: str,
     install_dir: str,
     elapsed_ms: f64,
-    tools: Vec<FleetTool>,
+    tools: Vec<FleetTool>, release_sources: Vec<ReleaseSource>,
 }
 
 @derive(std.Json)
@@ -131,7 +131,7 @@ priv fn load_versions(path: str) -> Vec<CachedTool> needs { std.sys.Fs } {
 }
 
 priv fn version_key(name: str, path: str, st: std.sys.Stat) -> str {
-    "v8:${name}:${st.dev}:${st.inode}:${st.len}:${st.modified.ns}:${st.changed.ns}:${path}"
+    "v9:${name}:${st.dev}:${st.inode}:${st.len}:${st.modified.ns}:${st.changed.ns}:${path}"
 }
 
 // bjq prints its banner as jq does: "bjq-1.0.0".
@@ -150,6 +150,20 @@ priv fn known_versions(name: str) -> Vec<str> {
         _ => [],
     }
     let versions: Vec<str> = [expected_version(name)]
+    // Retain the last pre-0.7 banners when scanning older installations.
+    match name {
+        "bgit" | "bcode" | "blint" | "bcloud" | "bsap" => versions.push("2.7.0"),
+        "bbrain" => versions.push("1.8.0"),
+        "btest" | "bdiff-live" | "bsynth" | "bcomp" | "bview" => versions.push("1.7.0"),
+        "bguard" => versions.push("3.4.0"),
+        "bedit" | "bjq" => versions.push("1.2.0"),
+        "broute" | "bssh" | "bmerge" => versions.push("1.6.1"),
+        "bproxy" | "bsandbox" => versions.push("1.1.1"),
+        "bpython" => versions.push("0.1.1"),
+        "bsafe" | "btelemetry" => versions.push("0.3.0"),
+        "bcow" => versions.push("0.2.0"),
+        _ => (),
+    }
     versions.append_move(move previous)
     move versions
 }
@@ -259,6 +273,6 @@ fn fleet_versions(self_path: str, dir: str, fresh: bool) -> FleetReport
     }
     let os = match std.os.target() { .MacOs => "darwin", .Linux => "linux", .Windows => "windows", .Wasm => "wasm" }
     let arch = if std.os.host_cpu() == .Aarch64 { "arm64" } else { "x86_64" }
-    FleetReport { hub_version: VERSION, platform: "${os}-${arch}", install_dir,
+    FleetReport { release_sources: release_sources(), hub_version: VERSION, platform: "${os}-${arch}", install_dir,
         elapsed_ms: timer.elapsed_ns().to_f64() / 1000000.0, tools }
 }

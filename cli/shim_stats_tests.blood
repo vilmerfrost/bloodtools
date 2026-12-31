@@ -31,7 +31,7 @@ test "stats shows optional bpython beside the entire fleet and preserves rotatio
         provide { std.sys.Stdio.Capture } {
             assert run_stats_cmd(args) == 0
             let report = std.json.decode<StatsReport>(std.sys.Stdio.Capture.stdout_text()?)?
-            assert report.by_tool.len() == 21 && report.total_calls == 23 && report.malformed_lines == 0
+            assert report.by_tool.len() == 23 && report.total_calls == 25 && report.malformed_lines == 0
             let vm = [row.calls for row in report.by_tool if row.name == "bpython"]
             assert vm == [3u64] && report.shims.is_empty()
         }

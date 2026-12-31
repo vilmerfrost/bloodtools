@@ -1,0 +1,174 @@
+namespace bloodtools
+
+priv const GATE_HELP: str = r#"Use this to run the local checks for each package.
+  bloodtools gate --repo . --json
+  bloodtools gate --repo cli --tier edit
+  bloodtools gate --tier release
+Edit runs bprep, Blood checks and non-Blood tests. Commit adds Blood lint, tests and hazard checks.
+Release also checks documentation and uses the release preflight. Source archives
+without Git metadata report a skipped preflight. A failed step stops the gate.
+Exit 0 passed, 1 failed, 2 invalid request or no supported packages.
+"#
+
+@derive(std.Json)
+priv struct GatePackage { dir: str, kind: str }
+@derive(std.Json)
+priv struct GateStep { dir: str, argv: Vec<str>, exit: u8, elapsed_ms: u64, detail: str = "" }
+@derive(std.Json)
+priv struct GateReport {
+    ok: bool = false, tier: str, packages: Vec<GatePackage> = [], steps: Vec<GateStep> = [],
+    preflight: str = "", error: str = "",
+}
+
+priv fn gate_file(path: str) -> str needs { std.sys.Fs } fails { CliError } {
+    if is_missing(path) { return "" }
+    let bytes = std.sys.Fs.read_regular_bounded_nofollow(path, 2097152) ?? { fail CliError.InvalidArgs { detail: "cannot read $path" } }
+    std.text.from_utf8_slice(bytes.view_of()) ?? { fail CliError.InvalidArgs { detail: "invalid text in $path" } }
+}
+
+// Walk real directories only. Keep the package working directory for every command.
+// A workspace with members gets one gate per package, never a second workspace test.
+priv fn gate_packages(root: str) -> Vec<GatePackage> needs { std.sys.Fs } fails { CliError } {
+    let todo: Vec<str> = ["."]
+    let found: Vec<GatePackage> = []
+    let workspaces: Vec<str> = []
+    while !todo.is_empty() {
+        let dir = todo.pop() ?? break
+        let path = std.path.join(root, dir)
+        let entries = std.sys.Fs.list(path) ?? { fail CliError.InvalidArgs { detail: "cannot list $dir" } }
+        let blood = !is_missing("$path/package.blood")
+        if blood { found.push(GatePackage { dir: dir.clone(), kind: "blood" }) }
+        else if !is_missing("$path/workspace.blood") { workspaces.push(dir.clone()) }
+        if !is_missing("$path/package.json") {
+            let raw = gate_file("$path/package.json")?
+            let manifest = std.json.decode<std.json.Value>(raw) ?? { fail CliError.InvalidArgs { detail: "invalid $dir/package.json" } }
+            let scripts = json_find(manifest, "scripts")
+            let test_cmd: Option<std.json.Value> = if scripts is .Some(v) { json_find(v, "test") } else { .None }
+            let vitest = for key in ["dependencies", "devDependencies"] {
+                if json_find(manifest, key) is .Some(v) && json_find(v, "vitest").is_some() { break true }
+            } else { false }
+            if vitest || test_cmd.is_some() {
+                found.push(GatePackage { dir: dir.clone(), kind: if vitest { "vitest" } else { "node" } })
+            }
+        }
+        let py = !is_missing("$path/pyproject.toml") || !is_missing("$path/setup.py") || !is_missing("$path/setup.cfg")
+        let pytest = !is_missing("$path/pytest.ini") || !is_missing("$path/.pytest.ini") || !is_missing("$path/conftest.py") ||
+            gate_file("$path/pyproject.toml")?.contains("pytest") || gate_file("$path/setup.cfg")?.contains("[tool:pytest]")
+        let cases = false
+        for e in entries {
+            if e.kind is .File && (e.name.starts_with("test_") && e.name.ends_with(".py") || e.name.ends_with("_test.py")) { cases = true }
+            if !(e.kind is .Dir) || e.name.starts_with(".") { continue }
+            match e.name {
+                "node_modules" | "target" | "dist" | "build" | "vendor" | "venv" | "__pycache__" => continue,
+                "tests" | "test" => {
+                    let tests = "$path/${e.name}"
+                    if !is_missing("$tests/conftest.py") { pytest = true }
+                    if python_cases(tests)? { cases = true }
+                    continue
+                },
+                _ => (),
+            }
+            todo.push(if dir == "." { e.name.clone() } else { "$dir/${e.name}" })
+        }
+        if pytest || cases || py && !blood {
+            found.push(GatePackage { dir: dir.clone(), kind: if pytest { "pytest" } else { "unittest" } })
+        }
+    }
+    for dir in workspaces {
+        if !found.any(|p| p.kind == "blood" && (dir == "." || p.dir.starts_with("$dir/"))) {
+            found.push(GatePackage { dir: dir.clone(), kind: "blood" })
+        }
+    }
+    found.sort_by(|a, b| if a.dir == b.dir { a.kind.cmp(b.kind) } else { a.dir.cmp(b.dir) })
+    move found
+}
+
+priv fn python_cases(path: str) -> bool needs { std.sys.Fs } fails { CliError } {
+    let todo: Vec<str> = [path.clone()]
+    while !todo.is_empty() {
+        let dir = todo.pop() ?? break
+        let entries = std.sys.Fs.list(dir) ?? { fail CliError.InvalidArgs { detail: "cannot list tests" } }
+        for e in entries {
+            if e.kind is .File && (e.name.starts_with("test_") && e.name.ends_with(".py") || e.name.ends_with("_test.py")) { return true }
+            if e.kind is .Dir && !e.name.starts_with(".") && e.name != "node_modules" && e.name != "__pycache__" { todo.push("$dir/${e.name}") }
+        }
+    }
+    false
+}
+
+priv fn gate_commands(kind: str, tier: str) -> Vec<Vec<str>> {
+    if kind == "blood" {
+        if tier == "edit" { return [["blood", "check"]] }
+        return [["blood", "check"], ["blood", "lint"], ["blood", "test"], ["blint", "check", "--repo", ".", "--pack", "blood", "--json"]]
+    }
+    match kind {
+        "vitest" => [["btest", "run", "--vitest", "--jobs", "auto", "--compact"]],
+        "node" => [["npm", "test"]],
+        "pytest" => [["btest", "pytest", ".", "--jobs", "auto", "--compact"]],
+        _ => [["btest", "run", "--repo", ".", "--jobs", "auto", "--compact"]],
+    }
+}
+
+priv fn gate_step(self_path: str, root: str, dir: str, argv: Vec<str>, mut report: GateReport) -> bool
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
+{
+    let t = std.sys.Clock.now()
+    let program = if is_known_tool(argv[0]) { find_blood(argv[0], self_path) ?? "" } else { argv[0].clone() }
+    let step = GateStep { dir: dir.clone(), argv: argv.clone(), exit: 127, elapsed_ms: 0 }
+    let cmd = std.sys.command(program)
+    cmd.cwd = std.path.join(root, dir)
+    cmd.args = argv.slice(1, argv.len())
+    if !program.is_empty() && (try std.sys.Process.run_status(cmd)) is .Ok(r) {
+        step.exit = exit_byte(r.status)
+        if argv == ["blood", "lint"] && !r.stdout.lines().contains("ok: 0 lint findings") && !r.stderr.lines().contains("ok: 0 lint findings") { step.exit = 1 }
+        if step.exit != 0 { step.detail = clipped("${r.stderr}\n${r.stdout}".trim(), 1600) }
+    } else { step.detail = "could not start ${argv[0]}" }
+    step.elapsed_ms = std.sys.Clock.now().saturating_sub(t) / 1000000
+    let ok = step.exit == 0
+    if !ok { report.error = "$dir: ${std.text.join(argv, " ")} exited ${step.exit}" }
+    report.steps.push(move step)
+    ok
+}
+
+priv fn gate_checks(root: str, self_path: str, mut report: GateReport) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
+{
+    report.packages = gate_packages(root) catch { e => { report.error = e.describe(); return 2 } }
+    if report.packages.is_empty() { report.error = "no supported package or test suite"; return 2 }
+    let tier = report.tier.clone()
+    if (checkout_root(root) ?? "").is_empty() { report.preflight = "skipped: no Git metadata" }
+    else {
+        report.preflight = "bprep"
+        if !gate_step(self_path, root, ".", ["bprep", "--tier", tier.clone(), "--json"], mut report) { return 1 }
+    }
+    let packages = report.packages.clone()
+    for p in packages {
+        for argv in gate_commands(p.kind, tier) {
+            if !gate_step(self_path, root, p.dir, argv, mut report) { return 1 }
+        }
+    }
+    if tier != "edit" && !gate_step(self_path, root, ".", ["bsynth", "scan", "--repo", ".", "--subdir-only", "--json"], mut report) { return 1 }
+    if tier == "release" && !gate_step(self_path, root, ".", ["blint", "check", "--repo", ".", "--pack", "docs", "--json"], mut report) { return 1 }
+    report.ok = true
+    0
+}
+
+priv fn run_gate(args: Vec<str>, self_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    if args.len() == 2 && (args[1] == "--help" || args[1] == "-h") { write_stdout(GATE_HELP); return 0 }
+    let flags = command_flags(args, "gate", ["--repo", "--tier"], ["--json"]) catch {
+        e => { std.sys.Stdio.eprintln("bloodtools gate: ${e.describe()}\nTry bloodtools gate --repo . --json"); return 2 },
+    }
+    let tier = flags.lookup("--tier") ?? "commit"
+    let report = GateReport { tier: tier.clone() }
+    let code = 2u8
+    if tier != "edit" && tier != "commit" && tier != "release" { report.error = "--tier needs edit, commit or release" }
+    else if (try std.sys.Fs.resolve(flags.lookup("--repo") ?? ".")) is .Ok(root) { code = gate_checks(root, self_path, mut report) }
+    else { report.error = "invalid --repo directory" }
+    if flags.contains("--json") { write_stdout("${std.json.encode(report)}\n") }
+    else {
+        if !report.preflight.is_empty() { write_stdout("Preflight  ${report.preflight}\n") }
+        for step in report.steps { write_stdout("${step.dir}  ${std.text.join(step.argv, " ")}  exit ${step.exit}  ${step.elapsed_ms} ms\n") }
+        if !report.ok { std.sys.Stdio.eprintln("bloodtools gate: ${report.error}") }
+    }
+    code
+}

@@ -120,9 +120,9 @@ test "pack carries bpython with its library, and compare finds every kind of dri
             std.sys.write_text(at, "x")?
         }
         let packed = pack_bundle("$bins/bloodtools", bins, bundle)?
-        assert packed.entries.len() == 20 && packed.payload.len() == REQUIRED_PAYLOAD.len() + 1
+        assert packed.entries.len() == 22 && packed.payload.len() == REQUIRED_PAYLOAD.len() + 1
         let same = compare_release(bundle, tar)?
-        assert same.ok && same.drift.is_empty() && same.executables == 21 && same.payload_files == packed.payload.len()
+        assert same.ok && same.drift.is_empty() && same.executables == 23 && same.payload_files == packed.payload.len()
         provide { std.sys.Stdio.Capture } {
             assert run_cli("bloodtools", ["pack", "compare", bundle.clone(), tar.clone(), "--json"], "") == 0
             assert std.sys.Stdio.Capture.stdout_text()?.contains("\"ok\":true")
@@ -150,7 +150,7 @@ test "pack carries bpython with its library, and compare finds every kind of dri
         // Installing the bundle gives the same tree, below the folder beside `bin`.
         let hub = "$root/new/bin"
         let rows = unpack_bundle(bundle, hub, false)?
-        assert rows.len() == 20 && has_stdlib(hub) && std.sys.Fs.read_text("$root/new/$SHARE_ROOT/$STDLIB_DIR/os.py")? == "import sys\n"
+        assert rows.len() == 22 && has_stdlib(hub) && std.sys.Fs.read_text("$root/new/$SHARE_ROOT/$STDLIB_DIR/os.py")? == "import sys\n"
         assert (std.sys.Fs.lstat("$root/new/$SHARE_ROOT/$STDLIB_DIR/runner.py")?.mode & 0o777u16) == 0o755u16
         assert (std.sys.Fs.lstat("$root/new/$SHARE_ROOT/$STDLIB_DIR/os.py")?.mode & 0o777u16) == 0o644u16
         // A second time over an older library, which leaves nothing of it behind.
@@ -372,9 +372,9 @@ test "versions JSON follows links and invalidates equal-length replacements imme
             let cold = fleet_versions(hub, tmp.path(), false)
             let warm = fleet_versions(hub, tmp.path(), false)
             let report = std.json.decode<FleetReport>(std.json.encode(warm))?
-            assert report.hub_version == "0.6.9" && report.hub_version == VERSION && report.tools[20].attribution == BPYTHON_CREDIT && !report.platform.is_empty()
+            assert report.hub_version == "0.7.0" && report.hub_version == VERSION && report.tools[20].attribution == BPYTHON_CREDIT && !report.platform.is_empty()
             assert report.install_dir == std.sys.Fs.resolve(tmp.path())?
-            assert report.tools.len() == 21 && report.tools[0].name == "bloodtools"
+            assert report.tools.len() == 23 && report.tools[0].name == "bloodtools"
             assert report.tools[4].path == std.sys.Fs.resolve(target)?
             assert report.tools[4].version == "1.2.3" && report.tools[4].ok
             assert report.tools[4].sha256 == hex_encode(std.crypto.sha256(std.bytes.of_str("bsynth 1.2.3")))
@@ -430,9 +430,9 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
         let hub = tmp.join("hub")?
         let bundle = tmp.join("bloodtools")?
         write_fake_tool(hub, "hub")?
-        let names = ["bgit", "bcode", "bsap", "blint", "bguard", "bcloud", "bproxy", "bsandbox", "bedit", "bjq"]
-        let versions = ["2.7.0", "2.7.0", "2.7.0", "2.7.0", "3.4.0", "2.7.0", "1.1.1", "1.1.1", "1.2.0", "1.2.0"]
-        assert suite_tools().len() == 20 && is_known_tool("bpython")&& !is_known_tool("bsafe") && !is_known_tool("bcow") && !is_known_tool("btelemetry")
+        let names = ["bgit", "bcode", "bsap", "blint", "bguard", "bcloud", "bproxy", "bsandbox", "bedit", "bjq", "bprep", "bprove"]
+        let versions = ["2.8.0", "2.8.0", "2.8.0", "2.8.0", "3.5.0", "2.8.0", "1.2.0", "1.2.0", "1.3.0", "1.3.0", "0.1.0", "0.1.0"]
+        assert suite_tools().len() == 22 && is_known_tool("bpython") && !is_known_tool("bsafe") && !is_known_tool("bcow") && !is_known_tool("btelemetry")
         for i in 0..names.len() {
             let name = names[i]
             assert is_known_tool(name) && usage_text().contains(name)
@@ -447,17 +447,17 @@ test "release roster covers dispatch, help, MCP and packed inventory" {
             assert !mcp.contains(wrapper) && config.contains(wrapper) && config.contains("bcode")
         }
         let packed = pack_bundle(hub, tmp.path(), bundle)?
-        assert packed.entries.len() == 10
+        assert packed.entries.len() == 12
         let links = tmp.join("links")?
         let linked = run_install_links(tmp.join("absent")?, links, false, bundle)?
-        assert linked.linked == 11 && linked.missing == 10
+        assert linked.linked == 13 && linked.missing == 10
         assert std.sys.Fs.resolve(std.path.join(links, "bedit"))? == std.sys.Fs.resolve(bundle)?
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("PATH", tmp.path())
             std.sys.Env.Test.set("XDG_CACHE_HOME", tmp.path())
             let report = fleet_versions(bundle, tmp.path(), true)
             for i in 0..names.len() {
-                let t = report.tools[i + 10]
+                let t = report.tools[if i < 10 { i + 10 } else { i + 11 }]
                 let version = versions[i]
                 assert t.name == names[i] && t.version == version && t.ok
                 assert t.sha256 == packed.entries[i].sha256_hex && t.path.ends_with("#${t.name}")
@@ -481,7 +481,7 @@ test "guide covers all commands without lookup and list explains the source libr
     let text = render_guide(false)
     let card = std.json.decode<Guide>(render_guide(true))?
     assert card.libraries.contains("btelemetry") && BREAKDOWN.contains("btelemetry")
-    assert card.tools.len() == 20 && text.lines().len() == 21 && text.len() / 4 < 450 && text.contains("bloodtools shims enable")
+    assert card.tools.len() == 22 && text.lines().len() == 23 && text.len() / 4 < 550 && text.contains("bloodtools shims enable")
     for tool in suite_tools() {
         assert text.contains("${tool.name} ")
         let found = false
@@ -543,7 +543,7 @@ test "doctor passes a real suite install" {
                     if !t.ok { std.sys.Stdio.eprintln("${t.name} ${t.detail}") }
                     assert t.ok && t.smoke == "passed"
                 }
-                assert rep.healthy_tools == 20 && rep.total_tools == 20
+                assert rep.healthy_tools == 22 && rep.total_tools == 22
             }
         }
     }
@@ -566,7 +566,7 @@ test "doctor checks actual results after a valid banner, isolates probes and rep
                 std.sys.Env.Test.set("PATH", bin)
                 std.sys.Env.Test.set("TMPDIR", tmp.path())
                 let rep = run_doctor(hub, tmp.path())?
-                assert rep.total_tools == 20 && rep.tools.len() == 20 && rep.tools[19].status == "missing"
+                assert rep.total_tools == 22 && rep.tools.len() == 22 && rep.tools[19].status == "missing"
                 let t = rep.tools[18]
                 assert t.name == "bjq" && t.ok == reason.is_empty()
                 assert t.smoke == if t.ok { "passed" } else { "failed" }
@@ -591,7 +591,7 @@ test "doctor checks actual results after a valid banner, isolates probes and rep
         provide { std.sys.Env.Test } {
             std.sys.Env.Test.set("PATH", bin)
             let rep = run_doctor(hub, tmp.path())?
-            assert rep.total_tools == 20 && rep.tools[19].name == "bpython" && rep.tools[19].ok
+            assert rep.total_tools == 22 && rep.tools[19].name == "bpython" && rep.tools[19].ok
         }
     }
 }

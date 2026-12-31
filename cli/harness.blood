@@ -32,7 +32,7 @@ priv struct HarnessReport {
     hub_version: str, ok: bool, tools: Vec<HarnessTool>, healthy_tools: u64,
     pin_status: str, pin_warning: str, shims: ShimsState,
     bpython_capabilities: Option<RuntimeFacts>, stdlib_ok: bool,
-    cli_contract: bool, mcp_contract: bool,
+    cli_contract: bool, mcp_contract: bool, release_sources: Vec<ReleaseSource>,
 }
 
 @derive(std.Json)
@@ -62,7 +62,7 @@ priv fn cli_contract_ok() -> bool {
     for cmd in ["guide", "facts", "doctor", "versions"] {
         if !command_help(cmd).contains("bloodtools $cmd") { return false }
     }
-    seen.len() == 21
+    seen.len() == 23 && release_sources().len() == 26
 }
 
 priv fn report_harness(rep: DoctorReport, self_path: str, pin: str, json: bool) -> u8
@@ -75,7 +75,7 @@ priv fn report_harness(rep: DoctorReport, self_path: str, pin: str, json: bool) 
     let cli = cli_contract_ok()
     let mcp = mcp_contract_ok()
     let report = HarnessReport {
-        hub_version: VERSION, ok: cli && mcp && status != "mismatch", healthy_tools: 1,
+        release_sources: release_sources(), hub_version: VERSION, ok: cli && mcp && status != "mismatch", healthy_tools: 1,
         tools: [HarnessTool { name: "bloodtools", version: VERSION, expected: VERSION, ok: true, detail: "running" }],
         pin_status: status, pin_warning: rep.pin_warning.clone(), shims: state,
         bpython_capabilities: rep.runtime.clone(), stdlib_ok: false, cli_contract: cli, mcp_contract: mcp,
@@ -96,7 +96,7 @@ priv fn report_harness(rep: DoctorReport, self_path: str, pin: str, json: bool) 
     }
     if json { write_stdout("${std.json.encode(report)}\n") }
     else {
-        write_stdout("bloodtools $VERSION  ${report.healthy_tools}/21 healthy  pin ${report.pin_status}\n")
+        write_stdout("bloodtools $VERSION  ${report.healthy_tools}/23 healthy  pin ${report.pin_status}\n")
         if !rep.pin_warning.is_empty() { write_stdout("${rep.pin_warning}\n") }
         for t in report.tools {
             let result = if t.ok { "ok" } else { "expected ${t.expected}, ${t.detail}" }

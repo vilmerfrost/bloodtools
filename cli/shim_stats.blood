@@ -14,7 +14,9 @@ priv fn blood_tool(name: str) -> str { match name { "git" => "bgit", "pytest" | 
 priv struct FallbackCount { reason: str, calls: u64 }
 
 @derive(std.Json)
-priv struct ShimRate { name: str, blood_tool: str, blood_calls: u64, fallback_calls: u64, hit_rate_pct: f64, top_fallbacks: Vec<FallbackCount> }
+priv struct ShimRate { name: str, blood_tool: str, blood_calls: u64, fallback_calls: u64, hit_rate_pct: f64, top_fallbacks: Vec<FallbackCount>,
+    @std.Json(omit_empty) python_calls: Vec<FallbackCount> = [],
+}
 
 /// A Blood call of a kind that a shim makes. `source` is the project and who made the call.
 priv struct BloodCall { cmd: str, exit: u8, ts: i64, us: u64, source: str, previous: u64, rejected: bool = false }
@@ -24,7 +26,7 @@ priv struct ShimTally {
     latest: Map<str, u64> = Map.new(),
     other_calls: u64 = 0,
     fallbacks: u64 = 0,
-    reasons: Vec<FallbackCount> = [],
+    reasons: Vec<FallbackCount> = [], python_calls: Vec<FallbackCount> = [],
 }
 
 priv fn count_reason(mut reasons: Vec<FallbackCount>, reason: str) {
@@ -48,7 +50,7 @@ priv fn belongs_to(name: str, e: btelemetry.TelemetryEvent) -> bool {
     if name == "python3" && e.tool == "bpython" { return e.cmd == "python3" }
     if e.tool != blood_tool(name) { return false }
     if e.tool == "bcode" { return (name == "grep") == (e.cmd == "grep") }
-    if e.tool == "btest" { return (name == "python3") == (e.cmd == "python3") }
+    if e.tool == "btest" { return (name == "python3") == (e.cmd == "python3" || e.cmd.starts_with("python3-")) }
     true
 }
 
@@ -78,7 +80,7 @@ priv fn may_retry(name: str, code: u8) -> bool {
 }
 
 /// Two agents in one checkout must not take back each other's calls.
-priv fn event_source(e: btelemetry.TelemetryEvent) -> str { "${e.project} ${e.model} ${e.account} ${e.provider} ${e.session} ${e.worktree}" }
+priv fn event_source(e: btelemetry.TelemetryEvent) -> str { "${e.project} ${e.model} ${e.account} ${e.provider} ${e.session} ${e.worktree} ${e.trace_id}" }
 
 // Use one-based links per route and source. A burst of unrelated fallbacks in the
 // same second must not scan every earlier probe. Legacy rows still use log order.
@@ -125,11 +127,19 @@ priv fn tally_event(e: btelemetry.TelemetryEvent, mut tallies: Vec<ShimTally>) {
             let base = fallback_label(name)
             if e.cmd != base && !e.cmd.starts_with("$base:") { continue }
             let reason = if e.cmd == base { "legacy" } else { safe_reason(name, e.cmd[base.len() + 1..]) }
+            if name == "python3" || name == "pytest" { count_reason(mut tallies[i].python_calls, "$name-fallback:$reason") }
             count_reason(mut tallies[i].reasons, reason)
             tallies[i].fallbacks += 1
             reject_probe(mut tallies[i], e, reason)
             return
         } else if belongs_to(name, e) {
+            if e.tool == "btest" {
+                match e.cmd {
+                    "python3-pytest" | "python3-unittest" | "python3-pytest-venv" | "python3-unittest-venv" | "pytest-venv" | "pytest-direct" =>
+                        count_reason(mut tallies[i].python_calls, e.cmd),
+                    _ => (),
+                }
+            }
             if is_shim_probe(name, e) {
                 remember_probe(mut tallies[i], e)
             }
@@ -139,7 +149,7 @@ priv fn tally_event(e: btelemetry.TelemetryEvent, mut tallies: Vec<ShimTally>) {
     }
 }
 
-/// One row for each tool with calls. Empty without fallback rows in the window.
+/// One row for each tool with calls. Show tagged Python routes even in an all-hit window.
 priv fn finish_rates(tallies: Vec<ShimTally>) -> Vec<ShimRate> {
     let rows: Vec<ShimRate> = []
     let fallbacks: u64 = 0
@@ -151,10 +161,11 @@ priv fn finish_rates(tallies: Vec<ShimTally>) -> Vec<ShimRate> {
         if total == 0 { continue }
         rows.push(ShimRate {
             name: SHIM_TOOLS[i].clone(), blood_tool: blood_tool(SHIM_TOOLS[i]), blood_calls: blood,
+            python_calls: tallies[i].python_calls.clone(),
             fallback_calls: tallies[i].fallbacks, top_fallbacks: top_three(tallies[i].reasons), hit_rate_pct: blood.to_f64() * 100.0 / total.to_f64(),
         })
     }
-    if fallbacks == 0 { [] } else { move rows }
+    if fallbacks == 0 && !rows.any(|r| !r.python_calls.is_empty()) { [] } else { move rows }
 }
 
 priv fn shim_rates_text(rates: Vec<ShimRate>) -> str {
@@ -165,6 +176,7 @@ priv fn shim_rates_text(rates: Vec<ShimRate>) -> str {
     }
     let text = "Shims: ${std.text.join(parts, " · ")}\n"
     for r in rates {
+        for c in r.python_calls { text.push("  ${c.reason}  ${c.calls}\n") }
         if r.top_fallbacks.is_empty() { continue }
         let top = ["${f.reason} ${f.calls}" for f in r.top_fallbacks]
         text.push("  ${r.name} fallbacks: ${std.text.join(top, ", ")}\n")
@@ -209,6 +221,7 @@ priv fn stats_event(row: [u8]) -> Option<btelemetry.TelemetryEvent> {
 
 priv fn stats_query(opts: StatsOptions) -> btelemetry.StatsQuery {
     btelemetry.StatsQuery {
+        trace_id: opts.trace_id.clone(), cold_only: opts.cold_only, warm_only: opts.warm_only, sla_threshold_ms: opts.sla_ms,
         days: opts.days, since_ts: opts.since, until_ts: opts.until, tool: opts.tool.clone(), project: opts.project.clone(),
         model: opts.model.clone(), account: opts.account.clone(), provider: opts.provider.clone(),
         session: opts.session.clone(), worktree: opts.worktree.clone(), kind: opts.kind.clone(), outcome: opts.outcome.clone(),
@@ -237,6 +250,7 @@ priv fn read_shim_rates(opts: StatsOptions, now: i64) -> Vec<ShimRate> needs { s
             if !opts.model.is_empty() && e.model != opts.model || !opts.account.is_empty() && e.account != opts.account ||
                 !opts.provider.is_empty() && e.provider != opts.provider { continue }
             if !opts.session.is_empty() && e.session != opts.session || !opts.worktree.is_empty() && e.worktree != opts.worktree { continue }
+            if !opts.trace_id.is_empty() && e.trace_id != opts.trace_id || opts.cold_only && e.cache_state != "cold" || opts.warm_only && e.cache_state != "warm" { continue }
             tally_event(e, mut tallies)
         }
     }

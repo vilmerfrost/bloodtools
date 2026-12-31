@@ -9,14 +9,18 @@ WHEN is a span before now (30m, 6h, 7d, 2w), Unix seconds, or a UTC date (2026-1
 Filters, which all apply together:
   --tool NAME  --project NAME  --model NAME  --account NAME  --provider NAME
   --session ID  --worktree SLUG  --kind tool|shim|fallback
-  --outcome ok|error|expected_red|refused|timeout|fallback
+  --outcome ok|error|expected_red|expected_miss|refused|timeout|fallback
+  --trace-id ID  --cold-only | --warm-only  --sla-ms N (default 1000)
+  Only marked cold calls strictly below the threshold meet the SLA. Expected misses are excluded from errors.
   --errors-only   count failed calls only
   --exclude-tmp   leave out scratch projects such as tmp.Ab12
 Groups. The tool table is always there, and JSON always has by_tool and by_project:
   --by-project  --by-cmd  --by-error  --by-model  --by-account
-  --by-provider  --by-session  --by-day  --by-outcome
+  --by-provider  --by-session  --by-trace  --by-day  --by-outcome
 --top N keeps the N busiest rows (most recent UTC days for --by-day). The totals still cover every call.
 See Blood calls and the three most frequent fallback reasons per shim (JSON: shims[].top_fallbacks).
+Python routes are listed in shims[].python_calls. Venv test labels end in -venv.
+Script, inline and non-test module fallbacks use separate labels. No arguments are logged.
 Model, account and provider come from BLOODTOOLS_TELEMETRY_MODEL, _ACCOUNT and _PROVIDER at the time of a call.
 --file overrides BLOODTOOLS_TELEMETRY_FILE and the default cache path.
 --reset removes the entire log and its .1 backup. With --tool or --before it removes only those rows.
@@ -27,6 +31,7 @@ Examples:
 "#
 
 priv struct StatsOptions {
+    trace_id: str = "", cold_only: bool = false, warm_only: bool = false, by_trace: bool = false, sla_ms: u64 = 1000,
     days: u64 = 7,
     since: Option<i64> = .None,
     until: Option<i64> = .None,
@@ -79,7 +84,10 @@ priv fn stats_options(args: Vec<str>, now: i64) -> StatsOptions fails { CliError
             "--by-session" => { opts.by_session = true; continue },
             "--by-day" => { opts.by_day = true; continue },
             "--by-outcome" => { opts.by_outcome = true; continue },
-            "--session" | "--kind" | "--outcome" | "--worktree" | "--days" | "--since" | "--until" | "--before" | "--tool" | "--project" | "--model" | "--account" | "--provider" | "--top" | "--file" => (),
+            "--cold-only" => { opts.cold_only = true; continue },
+            "--warm-only" => { opts.warm_only = true; continue },
+            "--by-trace" => { opts.by_trace = true; continue },
+            "--trace-id" | "--sla-ms" | "--session" | "--kind" | "--outcome" | "--worktree" | "--days" | "--since" | "--until" | "--before" | "--tool" | "--project" | "--model" | "--account" | "--provider" | "--top" | "--file" => (),
             _ => {
                 let name = flag[..flag.find("=") ?? flag.len()]
                 fail CliError.InvalidArgs { detail: "unknown flag $name" }
@@ -95,6 +103,14 @@ priv fn stats_options(args: Vec<str>, now: i64) -> StatsOptions fails { CliError
             },
             "--since" => since = move value,
             "--until" => until = move value,
+            "--trace-id" => {
+                opts.trace_id = btelemetry.trace_id_label(value)
+                if opts.trace_id.is_empty() { fail CliError.InvalidArgs { detail: "invalid --trace-id" } }
+            },
+            "--sla-ms" => {
+                opts.sla_ms = std.num.parse_u64(value) ?? 0
+                if opts.sla_ms == 0 { fail CliError.InvalidArgs { detail: "--sla-ms needs a positive integer" } }
+            },
             "--session" => opts.session = move value,
             "--worktree" => opts.worktree = move value,
             "--kind" => {
@@ -114,6 +130,7 @@ priv fn stats_options(args: Vec<str>, now: i64) -> StatsOptions fails { CliError
             _ => opts.path = move value,
         }
     }
+    if opts.cold_only && opts.warm_only { fail CliError.InvalidArgs { detail: "--cold-only conflicts with --warm-only" } }
     if opts.reset {
         for flag in seen.items_view() {
             if flag != "--reset" && flag != "--json" && flag != "--file" && flag != "--tool" && flag != "--before" {
@@ -131,7 +148,11 @@ priv fn stats_options(args: Vec<str>, now: i64) -> StatsOptions fails { CliError
 }
 
 @derive(std.Json)
+priv struct TraceRow { trace_id: str, tools: Vec<str>, calls: u64, errors: u64, expected_miss: u64, total_us: u64, total_ms: f64 }
+
+@derive(std.Json)
 priv struct StatsRow {
+    cold_under: u64, cold_over: u64, cold_under_pct: f64, cold_over_pct: f64,
     name: str, calls: u64, errors: u64,
     p50_ms: f64, p95_ms: f64, p50_rss_mib: f64, max_rss_mib: f64,
     total_out_bytes: u64, total_est_tokens: u64,
@@ -165,6 +186,8 @@ priv struct OutcomeRow { outcome: str, calls: u64, share_pct: f64, total_us: u64
 
 @derive(std.Json)
 priv struct StatsReport {
+    sla_threshold_ms: u64,
+    @std.Json(omit_empty) by_trace: Option<Vec<TraceRow>> = .None,
     window_since_ts: Option<i64>, window_until_ts: i64, top_n: u64, reconciliation: str,
     total_us: u64, log_bytes: u64,
     @std.Json(omit_empty) by_provider: Option<Vec<SourceRow>> = .None,
@@ -178,7 +201,7 @@ priv struct StatsReport {
     @std.Json(omit_empty) by_error: Option<Vec<ErrorRow>> = .None,
     @std.Json(omit_empty) by_model: Option<Vec<SourceRow>> = .None,
     @std.Json(omit_empty) by_account: Option<Vec<SourceRow>> = .None,
-    // Left out when no shim passed a call on.
+    // Present for explicit Python routes or any fallback.
     @std.Json(omit_empty)
     shims: Vec<ShimRate> = [],
 }
@@ -187,6 +210,7 @@ priv fn to_ms(us: u64) -> f64 { us.to_f64() / 1000.0 }
 
 priv fn stats_rows(groups: Vec<btelemetry.ToolStats>) -> Vec<StatsRow> {
     [StatsRow {
+        cold_under: g.cold_under, cold_over: g.cold_over, cold_under_pct: g.cold_under_pct, cold_over_pct: g.cold_over_pct,
         name: g.name.clone(), calls: g.calls, errors: g.errors, p50_ms: to_ms(g.p50_us), p95_ms: to_ms(g.p95_us),
         p50_rss_mib: g.p50_rss_kb.to_f64() / 1024.0, max_rss_mib: g.max_rss_kb.to_f64() / 1024.0,
         total_out_bytes: g.total_out_bytes, total_est_tokens: g.total_est_tokens,
@@ -278,12 +302,17 @@ priv fn render_stats(s: btelemetry.StatsSummary, rates: Vec<ShimRate>, opts: Sta
         else { "Bounded groups (--top ${opts.top}) may omit rows. Totals cover all matching calls." }
     if opts.json {
         let report = StatsReport {
+            sla_threshold_ms: s.sla_threshold_ms,
             window_since_ts: s.window_since_ts, window_until_ts: s.window_until_ts, top_n: opts.top, reconciliation: note,
             total_us: s.total_us, log_bytes: s.log_bytes,
             total_calls: s.total_calls, total_errors: s.total_errors,
             total_out_bytes: s.total_out_bytes, total_est_tokens: s.total_est_tokens,
             malformed_lines: s.malformed_lines, by_tool: stats_rows(s.by_tool), by_project: stats_rows(s.by_project),
             shims: rates.clone(),
+        }
+        if opts.by_trace {
+            report.by_trace = .Some([TraceRow { trace_id: g.trace_id.clone(), tools: g.tools.clone(), calls: g.calls, errors: g.errors,
+                expected_miss: g.expected_miss, total_us: g.total_us, total_ms: g.total_ms } for g in s.by_trace])
         }
         if opts.by_cmd { report.by_cmd = .Some(cmd_rows(s.by_cmd)) }
         if opts.by_error { report.by_error = .Some(error_rows(s.by_error)) }
@@ -309,6 +338,18 @@ priv fn render_stats(s: btelemetry.StatsSummary, rates: Vec<ShimRate>, opts: Sta
     text.push("Window [$start, ${s.window_until_ts}] inclusive (Unix seconds). $note\n")
     if s.malformed_lines > 0 { text.push("Skipped ${s.malformed_lines} malformed log lines.\n") }
     text.push("\n${stats_table("Tool", s.by_tool)}")
+    text.push("\nCold SLA < ${opts.sla_ms} ms   Met / Total   Compliance\n")
+    for g in s.by_tool {
+        let n = g.cold_under + g.cold_over
+        let pct = if n == 0 { "n/a" } else { percent_text(g.cold_under_pct) }
+        text.push("${g.name}  ${g.cold_under}/$n  $pct\n")
+    }
+    if opts.by_trace {
+        text.push("\nTrace  Calls  Errors  expected_miss  Total ms  Tools\n")
+        for g in s.by_trace {
+            text.push("${g.trace_id}  ${g.calls}  ${g.errors}  ${g.expected_miss}  ${stats_decimal(g.total_us, 1000)}  ${std.text.join(g.tools, ", ")}\n")
+        }
+    }
     if opts.by_project { text.push("\n${stats_table("Project", s.by_project)}") }
     if opts.by_cmd { text.push("\n${cmd_table(s.by_cmd)}") }
     if opts.by_error { text.push("\n${error_table(s.by_error)}") }
@@ -372,7 +413,7 @@ test "stats flags" {
     assert stats_options(["stats", "--since", "1970-01-01T00:01:00Z"], 1000)?.since == .Some(60)
     assert stats_options(["stats", "--reset", "--before", "1h"], 4000)?.before == .Some(400)
     assert stats_options(["stats", "--reset", "--tool", "bgit", "--json"], 1000)?.tool == "bgit"
-    for line in ["--days bad", "--file --reset", "--tool one --tool two", "--reset --project demo", "--reset --tool a --before 1h", "--reset --by-cmd", "--reset --days 3",
+    for line in ["--cold-only --warm-only", "--sla-ms 0", "--sla-ms bad", "--trace-id ../bad", "--days bad", "--file --reset", "--tool one --tool two", "--reset --project demo", "--reset --tool a --before 1h", "--reset --by-cmd", "--reset --days 3",
         "--before 1h", "--since yesterday", "--since 1.5h", "--until", "--top 0", "--top x", "--since 1h --until 2h", "--by-cmd=1", "--errors-only --errors-only"] {
         let args: Vec<str> = ["stats"]
         for word in line.split(" ") { args.push(word.clone()) }

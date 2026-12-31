@@ -4,11 +4,11 @@ namespace bloodtools
 // The checkouts lie side by side in one folder. Each sandbox takes the next package until none is left.
 
 /// A repository and the folders in it that hold a package. `cost` is a rough share of the work: heavy ones start first.
-priv struct FleetRepo { name: str, roots: [str; 2] = [".", ""], cost: u64 = 1 }
+priv struct FleetRepo { name: str, roots: [str; 4] = [".", "", "", ""], cost: u64 = 1 }
 
 priv const FLEET: [FleetRepo; 24] = [
-    FleetRepo { name: "bloodtools", roots: ["cli", "sitegen"], cost: 6 },
-    FleetRepo { name: "btest", cost: 20 }, FleetRepo { name: "bguard", cost: 4 }, FleetRepo { name: "bgit", roots: [".", "cli"], cost: 6 },
+    FleetRepo { name: "bloodtools", roots: ["cli", "sitegen", "bprep", "bprove"], cost: 6 },
+    FleetRepo { name: "btest", cost: 20 }, FleetRepo { name: "bguard", cost: 4 }, FleetRepo { name: "bgit", roots: [".", "cli", "", ""], cost: 6 },
     FleetRepo { name: "bcode", cost: 4 }, FleetRepo { name: "bsap", cost: 3 }, FleetRepo { name: "blint", cost: 3 }, FleetRepo { name: "bcloud", cost: 3 },
     FleetRepo { name: "bssh", cost: 5 }, FleetRepo { name: "broute", cost: 3 }, FleetRepo { name: "bview", cost: 4 }, FleetRepo { name: "bbrain", cost: 4 },
     FleetRepo { name: "bsynth", cost: 4 }, FleetRepo { name: "bcomp", cost: 4 }, FleetRepo { name: "bdiff-live", cost: 3 }, FleetRepo { name: "bmerge", cost: 3 },
@@ -253,16 +253,33 @@ priv fn run_lanes(plan: FleetPlan, boxes: Vec<str>, roots: Vec<FleetRoot>) -> Ve
     out
 }
 
-priv struct FleetOptions { repos_dir: str = "..", snapshot: str = "blood-linux-028", jobs: u64 = 4, only: Vec<str> = [], json: bool = false, dry_run: bool = false, out: str = "" }
+priv struct FleetOptions { aliases: Map<str, str> = Map.new(), repos_dir: str = "..", snapshot: str = "blood-linux-028", jobs: u64 = 4, only: Vec<str> = [], json: bool = false, dry_run: bool = false, out: str = "" }
 
 /// The options of `upgrade-check` and `ship`. `--boat` has to be there: these commands start machines that cost money.
 priv fn fleet_options(args: Vec<str>) -> FleetOptions fails { CliError } {
     let cmd = args[0]
     let ship = cmd == "ship"
     let valued: Vec<str> = if ship { ["--repos-dir", "--snapshot", "--out"] } else { ["--repos-dir", "--snapshot", "--jobs", "--only"] }
-    let flags = command_flags(args, cmd, valued, ["--boat", "--json", "--dry-run"])?
+    let clean: Vec<str> = [cmd.clone()]
+    let aliases = Map.new<str, str>()
+    let dirs = Set.new<str>()
+    let i = 1u64
+    while i < args.len() {
+        let word = args[i]
+        i += 1
+        if ship || word != "--map" { clean.push(word.clone()); continue }
+        let pair = take_flag_value(args, i - 1, word)?.split("=")
+        i += 1
+        if pair.len() != 2 || pair[0].is_empty() || pair[0] == "." || pair[0] == ".." || pair[0].contains("/") || pair[0].contains("\\") ||
+            !(for r in FLEET { if r.name == pair[1] { break true } } else { false }) {
+            fail CliError.InvalidArgs { detail: "--map needs DIR=REPO, for example --map my-btest-fork=btest" }
+        }
+        if aliases.contains(pair[1]) || !dirs.insert(pair[0].clone()) { fail CliError.InvalidArgs { detail: "duplicate --map directory or repository" } }
+        aliases.insert(pair[1].clone(), pair[0].clone())
+    }
+    let flags = command_flags(clean, cmd, valued, ["--boat", "--json", "--dry-run"])?
     if !flags.contains("--boat") { fail CliError.InvalidArgs { detail: "needs --boat: it runs in Boat Linux sandboxes" } }
-    let o = FleetOptions { json: flags.contains("--json"), dry_run: flags.contains("--dry-run") }
+    let o = FleetOptions { aliases: move aliases, json: flags.contains("--json"), dry_run: flags.contains("--dry-run") }
     if flags.lookup("--repos-dir") is .Some(dir) { o.repos_dir = dir.clone() }
     if flags.lookup("--out") is .Some(dir) { o.out = dir.clone() }
     if flags.lookup("--snapshot") is .Some(name) {
@@ -275,7 +292,7 @@ priv fn fleet_options(args: Vec<str>) -> FleetOptions fails { CliError } {
     }
     if flags.lookup("--only") is .Some(csv) {
         for name in csv.split(",") {
-            if !(for r in FLEET { if r.name == name { break true } } else { false }) { fail CliError.InvalidArgs { detail: "no repository '$name' in the fleet" } }
+            if name != "bprep" && name != "bprove" && !(for r in FLEET { if r.name == name { break true } } else { false }) { fail CliError.InvalidArgs { detail: "no repository '$name' in the fleet" } }
             if !o.only.contains(name) { o.only.push(name.clone()) }
         }
     }
@@ -286,10 +303,12 @@ priv fn fleet_options(args: Vec<str>) -> FleetOptions fails { CliError } {
 priv fn fleet_roots(o: FleetOptions) -> Vec<FleetRoot> needs { std.sys.Process, std.sys.Fs } {
     let out: Vec<FleetRoot> = []
     for r in FLEET {
-        if !o.only.is_empty() && !o.only.contains(r.name) { continue }
-        let c = read_checkout(r.name, std.path.join(o.repos_dir, r.name))
+        let all = o.only.is_empty() || o.only.contains(r.name)
+        if !all && !(r.name == "bloodtools" && (o.only.contains("bprep") || o.only.contains("bprove"))) { continue }
+        let dir = o.aliases.lookup(r.name) ?? r.name.clone()
+        let c = read_checkout(r.name, std.path.join(o.repos_dir, dir))
         for root in r.roots {
-            if root.is_empty() { continue }
+            if root.is_empty() || !all && !o.only.contains(root) { continue }
             let why = c.why.clone()
             if why.is_empty() && is_missing("${c.dir}/$root/package.blood") { why = "no package in $root" }
             out.push(FleetRoot { name: r.name.clone(), root: root.clone(), sha: c.sha.clone(), url: if c.pushed { c.url.clone() } else { "" }, dir: c.dir.clone(), why, cost: r.cost })
@@ -340,7 +359,7 @@ priv fn run_fleet_cmd(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Env, std
     let ready: Vec<FleetRoot> = []
     let results: Vec<RootResult> = []
     for r in fleet_roots(o) {
-        // A release holds the 21 commands. The libraries are in them.
+        // A release holds the 23 commands. The libraries are in them.
         if ship && (r.root == "sitegen" || r.name == "bgit" && r.root == "cli" || r.name == "bsafe" || r.name == "bcow" || r.name == "btelemetry") { continue }
         let _ = names.insert(r.name.clone())
         if !r.why.is_empty() { results.push(blocked(r, r.why)) } else { ready.push(r.clone()) }

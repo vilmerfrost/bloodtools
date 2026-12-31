@@ -5,6 +5,13 @@ namespace bloodtools
 @derive(Copy)
 priv struct JqFilter { reads: bool = false, halt: bool = false }
 
+// The depth stack is independent of the byte cursor in the input.
+priv fn resumes_string(mut depths: Vec<u64>, depth: u64) -> bool {
+    if depths.is_empty() || depths[depths.len() - 1] != depth { return false }
+    let _ = depths.pop() ?? return false
+    true
+}
+
 priv fn shared_filter(filter: str) -> Option<JqFilter> {
     let info = JqFilter {}
     let strings: Vec<u64> = []
@@ -42,10 +49,7 @@ priv fn shared_filter(filter: str) -> Option<JqFilter> {
         if c == ')' {
             if depth == 0 { return .None }
             depth -= 1
-            if !strings.is_empty() && strings[strings.len() - 1] == depth {
-                let _ = strings.pop() ?? return .None
-                quoted = true
-            }
+            quoted = resumes_string(mut strings, depth)
             continue
         }
         if c == '@' {

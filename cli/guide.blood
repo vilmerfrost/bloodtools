@@ -1,6 +1,6 @@
 namespace bloodtools
 
-priv const BREAKDOWN: str = "20 bundled Blood CLIs + bloodtools hub = 21 CLIs, + 3 shared libraries (bsafe, bcow, btelemetry — source deps, not CLIs) = 24 repos. bpython is by Jeff Garzik (jgarzik/bpython, MIT)"
+priv const BREAKDOWN: str = "23 CLIs including the hub, bprep and bprove + 3 shared libraries (bsafe, bcow, btelemetry) = 26 packages in 24 repos. bpython is by Jeff Garzik (jgarzik/bpython, MIT)"
 
 @derive(std.Json)
 priv struct Tip {
@@ -39,14 +39,27 @@ priv fn render_guide(json: bool, task: str = "") -> str {
             Tip { instead_of: "sed -i", command: "bedit replace a.txt --old x --new y" },
             Tip { instead_of: "jq", command: "bjq .name package.json" },
             Tip { instead_of: "guessing runtime support (Jeff Garzik, jgarzik/bpython, MIT)", command: "bpython --capabilities --json" },
+            Tip { instead_of: "manual preflight", command: "bprep --json" },
+            Tip { instead_of: "two checkouts", command: "bprove --base HEAD -- blood test" },
         ],
         libraries: "bsafe, bcow and btelemetry are Blood source libraries. Run bloodtools stats for top fallbacks, bloodtools shims enable for git, pytest, rg, jq, grep and python3, and bloodtools shim explain -- git status for one routing decision.",
     }
     if !task.is_empty() {
         card.task = task.clone()
         if task != "all" { card.tools.clear(); card.libraries = "" }
+        if task == "preflight" || task == "all" {
+            card.tools.push(Tip { command: "bprep --tier edit --json", instead_of: "check changed files after an edit" })
+            card.tools.push(Tip { command: "bprep --base main --tier commit --json", instead_of: "include branch changes" })
+            card.tools.push(Tip { command: "bloodtools gate --repo . --json", instead_of: "select checks by package" })
+        }
+        if task == "prove" || task == "all" {
+            card.tools.push(Tip { command: "bprove --base HEAD --json -- blood test", instead_of: "prove an uncommitted fix against HEAD" })
+            card.tools.push(Tip { command: "bprove --base main --expect-base-pass -- blood check", instead_of: "check that both revisions pass" })
+        }
         if task == "test" || task == "all" {
             card.tools.push(Tip { command: "btest run --plan --max-modules 40 --json", instead_of: "preview and limit module selection" })
+            card.tools.push(Tip { command: "btest run --blood-pkg . --jobs auto --compact", instead_of: "use the 1536 MiB Blood pool, exit 78 means the stock runner is unavailable" })
+            card.tools.push(Tip { command: "btest run --vitest --jobs auto --compact", instead_of: "run local Vitest 3, 4 or 5" })
             card.tools.push(Tip { command: "btest run --lf-only", instead_of: "rerun recorded failures only" })
             card.tools.push(Tip { command: "btest pytest tests --baseline main", instead_of: "compare a trusted baseline" })
             card.tools.push(Tip { command: "btest status --json", instead_of: "inspect a live run" })
@@ -59,6 +72,7 @@ priv fn render_guide(json: bool, task: str = "") -> str {
         }
         if task == "edit" || task == "all" {
             card.tools.push(Tip { command: "bcode pack --repo . --task 'retry handling' --budget 1200 --json", instead_of: "collect context with code_pack over MCP" })
+            card.tools.push(Tip { command: "bprep --tier edit --json", instead_of: "check the edit before committing" })
             card.tools.push(Tip { command: "bbrain index --todos-dir todos", instead_of: "index source and task cards" })
             card.tools.push(Tip { command: "bbrain query --no-refresh 'retry handling'", instead_of: "read the saved index" })
             card.tools.push(Tip { command: "bbrain dupes 'Add retry handling'", instead_of: "check existing work" })
@@ -73,16 +87,18 @@ priv fn render_guide(json: bool, task: str = "") -> str {
         }
         if task == "blood" || task == "all" {
             card.tools.push(Tip { command: "blood guide", instead_of: "check syntax before editing" })
-            card.tools.push(Tip { command: "blood map --hotspots", instead_of: "inspect function size" })
+            card.tools.push(Tip { command: "blood map --hotspots --in .", instead_of: "inspect local package hotspots from its directory" })
             card.tools.push(Tip { command: "blood check && blood lint && blood test", instead_of: "check the package and read all compiler advice" })
             card.tools.push(Tip { command: "blint check --repo . --pack blood", instead_of: "gate compiler advice even on exit 0" })
             card.tools.push(Tip { command: "bsynth scan --repo . --json", instead_of: "inspect T1741 lock-file races" })
             card.tools.push(Tip { command: "bloodtools doctor --harness --json", instead_of: "verify the installed suite" })
             card.tools.push(Tip { command: "bloodtools shim explain -- git status", instead_of: "inspect routing without running Git" })
-            card.tools.push(Tip { command: "bloodtools stats --since 1d --by-outcome", instead_of: "inspect outcomes" })
+            card.tools.push(Tip { command: "bloodtools stats --since 1d --by-outcome --by-trace --sla-ms 1000", instead_of: "inspect cold compliance and expected misses" })
+            card.tools.push(Tip { command: "btest run --blood-pkg . --plan --json", instead_of: "check runner selection. Exit 78 means no stock runner, never a pass" })
         }
         if task == "pr" || task == "all" {
             card.tools.push(Tip { command: "blint review --base main", instead_of: "review changed files" })
+            card.tools.push(Tip { command: "bprove --base main -- blood test", instead_of: "attach a red-to-green proof" })
             card.tools.push(Tip { command: "blint check --repo . --pack docs", instead_of: "check Markdown" })
             card.tools.push(Tip { command: "bsynth pr-check --base main --baseline .bsynth-baseline.json", instead_of: "compare hazards with a saved baseline" })
             card.tools.push(Tip { command: "bguard explain --cmd 'git status'", instead_of: "explain a policy decision" })

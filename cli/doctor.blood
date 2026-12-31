@@ -55,6 +55,7 @@ priv struct SmokeStep {
 
 priv fn smoke_steps(name: str) -> Vec<SmokeStep> {
     match name {
+        "bprep" | "bprove" => [SmokeStep { args: ["--help"], contains: "Usage: $name" }],
         "btest" => [SmokeStep { args: ["graph", "--repo", ".", "--json"], expect: "[]" }],
         "bsynth" => [SmokeStep { args: ["scan", "--repo", "src", "--json"], contains: "files_scanned" }],
         "bcomp" => [SmokeStep { args: ["filter", "--file", "probe.txt"], expect: "doctor_marker" }],

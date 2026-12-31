@@ -8,7 +8,10 @@ priv fn python_reason(args: Vec<str>) -> str {
         if a == "--" { return if i < args.len() { "script" } else { "other" } }
         if a == "-V" || a == "-VV" || a == "--version" { return "version" }
         if a.starts_with("-c") { return "inline" }
-        if a.starts_with("-m") { return "module" }
+        if a.starts_with("-m") {
+            let name = if a == "-m" && i < args.len() { args[i].clone() } else { a[2..].clone() }
+            return match name { "pytest" => "pytest", "unittest" => "unittest", _ => "module" }
+        }
         if !a.starts_with("-") { return "script" }
         if a == "-W" || a == "-X" || a == "--check-hash-based-pycs" { i += 1; continue }
         if a.starts_with("-W") || a.starts_with("-X") { continue }
@@ -143,6 +146,12 @@ priv fn prepare_python(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.En
     prepare_bpython(call)?
 }
 
+// Look beside the launcher, never through its symlink.
+priv fn in_venv(launcher: str) -> bool needs { std.sys.Fs } {
+    let bin = std.path.parent(launcher) ?? return false
+    !is_missing(std.path.join(std.path.parent(bin) ?? return false, "pyvenv.cfg"))
+}
+
 /// `python3 -m pytest` and `python3 -m unittest`, for btest.
 priv fn python_tests(call: ShimCall) -> Option<ProbeJob> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let i = 0u64
@@ -178,10 +187,10 @@ priv fn python_tests(call: ShimCall) -> Option<ProbeJob> needs { std.sys.Fs, std
     let python = find_real("python3", call.self_path, call.depth)?
     let runner = find_blood("btest", call.self_path)?
     argv.push("--python")
+    let logged = if in_venv(python) { "python3-$module-venv" } else { "python3-$module" }
     argv.push(python)
-    // Record the result as btest/python3, so it cannot also count as a pytest hit.
     let env = std.sys.EnvMap.set(quiet_env(call), "PATH", path_without_shims(call.self_path)) ?? return .None
     if unbuffered { env = std.sys.EnvMap.set(move env, "PYTHONUNBUFFERED", "1") ?? return .None }
     if no_bytecode { env = std.sys.EnvMap.set(move env, "PYTHONDONTWRITEBYTECODE", "1") ?? return .None }
-    .Some(ProbeJob { tool: "btest", logged: "python3", log_in_shim: true, path: runner, argv, env: move env })
+    .Some(ProbeJob { tool: "btest", logged, halt: true, log_in_shim: true, path: runner, argv, env: move env })
 }

@@ -10,7 +10,7 @@ export PATH="$tmp/mock:$PATH"
 unset BLOODTOOLS_SHA256 BLOODTOOLS_VERSION
 version=$(sed -n 's/^DEFAULT_VERSION="\(.*\)"$/\1/p' install.sh)
 export version
-tools="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython"
+tools="btest bview bbrain bsynth bcomp bdiff-live bmerge broute bssh bgit bcode bsap blint bguard bcloud bproxy bsandbox bedit bjq bpython bprep bprove"
 test "$(sh install.sh --list-tools)" = "bloodtools $tools"
 for name in $tools; do
   printf '#!/bin/sh\necho %s\n' "$name" > "$tmp/tools/$name"
@@ -190,7 +190,8 @@ set -eu
 for dest in "$@"; do :; done
 mkdir -p "$dest/.git"
 case "$dest" in
-  */bloodtools) mkdir -p "$dest/cli" && touch "$dest/cli/package.blood" && cp "$MOCK_SHARE/THIRD_PARTY_LICENSES.md" "$dest/" ;;
+  */bloodtools) mkdir -p "$dest/cli" "$dest/bprep" "$dest/bprove" && touch "$dest/cli/package.blood" "$dest/bprep/package.blood" "$dest/bprove/package.blood" && cp "$MOCK_SHARE/THIRD_PARTY_LICENSES.md" "$dest/" ;;
+  */bprep|*/bprove) exit 1 ;;
   */bpython) cp -R "$MOCK_SHARE/bpython/stdlib" "$dest/stdlib" ;;
 esac
 EOF
@@ -226,7 +227,7 @@ for name in $tools; do
   test -x "$tmp/source/bin/$name"
   test -L "$tmp/source-bundle/bin/$name"
 done
-echo 'PASS 21 CLIs, bpython library, pinning, source, bundle, uninstall and older releases'
+echo 'PASS 23 CLIs, bpython library, pinning, source, bundle, uninstall and older releases'
 
 # The site serves a copy.
 cmp install.sh docs/install.sh || { echo 'docs/install.sh is not the current install.sh: copy it before the release' >&2; exit 1; }

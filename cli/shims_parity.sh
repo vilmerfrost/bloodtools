@@ -1,8 +1,9 @@
 #!/bin/sh
 # Compares grep, rg and git behind the shims with the real tools over a matrix of flags, patterns and files.
 # shims_e2e.sh calls it. Alone: BLOODTOOLS_BIN=./bloodtools ./shims_parity.sh [grep|rg|git [SHARD/COUNT]]
+# With 'live', replay read-only agent queries in the bloodtools checkout, keeping HOME and Git settings.
 # Without arguments the parts run side by side. PARITY_LOG=FILE lists the calls that Blood left.
-# Needs bgit 2.7.0 for git, and rg for rg. Everything happens in a temporary directory.
+# Needs bgit 2.8.0 for git, and rg for rg. Everything happens in a temporary directory.
 set -eu
 cd "$(dirname "$0")"
 here=$(pwd -P)
@@ -30,7 +31,7 @@ if [ "$#" = 0 ]; then
          END {
            if (!calls || total < 13000) exit 1
            printf "Parity: %d calls equal. Git: %d/%d answered by Blood (%.2f%%)\n", total, answered, calls, 100*answered/calls
-           if (100*answered < 85*calls) exit 1
+           if (100*answered < 90*calls) exit 1
          }' "$tmp"/*-* || code=1
   fi
   exit "$code"
@@ -39,11 +40,17 @@ mkdir "$tmp/bin" "$tmp/home" "$tmp/t"
 cp "$hub" "$tmp/bin/bloodtools"
 if command -v bgit > /dev/null; then ln -s "$(command -v bgit)" "$tmp/bin/bgit"; fi
 "$tmp/bin/bloodtools" shims enable --dir "$tmp/shims" > /dev/null
+if [ "$1" = live ]; then
+  stock=$PATH
+  export BLOODTOOLS_TELEMETRY=1 BLOODTOOLS_TELEMETRY_FILE="$tmp/events"
+  unset BLOODTOOLS_NO_TELEMETRY BLOODTOOLS_SHIM_RECEIPT
+else
 unset BLOODTOOLS_SHIM_RECEIPT GREP_OPTIONS GREP_COLORS RIPGREP_CONFIG_PATH BLOODTOOLS_SHIMS_OFF BGIT_OFF BCODE_OFF BLOODTOOLS_SHIM_DEPTH BLOODTOOLS_NO_TELEMETRY XDG_CONFIG_HOME \
   BLOODTOOLS_SHIM_GIT BLOODTOOLS_SHIM_GREP BLOODTOOLS_SHIM_GREP_DIRS BLOODTOOLS_SHIM_RG_DIRS || true
 for v in $(env | sed -n 's/^\(GIT_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 stock=$PATH
 export HOME="$tmp/home" TMPDIR="$tmp/t" BLOODTOOLS_TELEMETRY=1 BLOODTOOLS_TELEMETRY_FILE="$tmp/events"
+fi
 only=$1
 shard=${2:-1/1}
 turn=0
@@ -90,6 +97,31 @@ answered() {
   [ "$share" -ge "$2" ] || fail "Blood answered only $share% of the $1 calls, expected $2%"
   rm -f "$tmp/events"; cases=0
 }
+
+if [ "$only" = live ]; then
+  cd "$here/.."
+  [ -d .git ] || fail 'live replay needs the main bloodtools checkout'
+  case "$(readlink "$(command -v git)" || true)" in *bloodtools*) fail 'put stock Git first' ;; esac
+  # Each pattern counts once. Keep stock-only queries in the denominator.
+  set -f
+  for query in 'status' 'status --porcelain=v1 -z' 'status -sb' 'status -su' 'status -sz' 'status -sbz' 'status -suno' \
+    'ls-files' 'ls-files -z -- cli' 'ls-files -o --exclude-standard' 'ls-files -m' 'ls-files -s -- cli/package.blood' 'ls-files --error-unmatch README.md' \
+    'worktree list' 'worktree list --porcelain' 'branch --show-current' 'symbolic-ref --short HEAD' \
+    'for-each-ref --format=%(refname:short) refs/heads' 'for-each-ref --sort=-committerdate --count=5 --format=%(objectname:short)' \
+    'rev-parse HEAD' 'rev-parse --show-toplevel' 'rev-parse --is-bare-repository' 'rev-parse --show-cdup' 'rev-parse --show-prefix' \
+    'rev-parse --git-path index' 'rev-parse --symbolic-full-name HEAD' 'rev-parse --abbrev-ref=strict HEAD' 'rev-parse --short=12 HEAD' 'rev-parse --verify -q HEAD' \
+    'config --get-all core.bare' 'config --local --get-regexp ^core.filemode' 'config --bool core.bare' \
+    'diff --name-only' 'diff --stat --cached' 'diff cli/main.blood cli/catalog.blood' 'diff --check' 'merge-base HEAD main' \
+    'show --no-patch --format=%H HEAD' 'log -1 --oneline' 'cat-file -t HEAD' 'rev-list --count HEAD' 'ls-tree --name-only HEAD'; do
+    # shellcheck disable=SC2086
+    both git $query
+  done
+  set +f
+  rows=$(grep -Ec '"tool":"(bshim|bgit)"' "$tmp/events")
+  [ "$rows" = "$cases" ] || fail "expected $cases receipts, got $rows"
+  answered git 85
+  exit 0
+fi
 
 if [ "$only" = grep ] || [ "$only" = rg ]; then
   mkdir "$tmp/text"; cd "$tmp/text"
@@ -187,7 +219,7 @@ if [ "$only" = rg ] && command -v rg > /dev/null; then
 fi
 
 if [ "$only" = git ] && command -v bgit > /dev/null; then
-  [ "$(bgit --version)" = "bgit 2.7.0" ] || fail "stage bgit 2.7.0 on PATH"
+  [ "$(bgit --version)" = "bgit 2.8.0" ] || fail "stage bgit 2.8.0 on PATH"
   mkdir "$tmp/git"; cd "$tmp/git"
   printf '[user]\n\tname = Example\n\temail = example@example.invalid\n[init]\n\tdefaultBranch = main\n[advice]\n\tstatusHints = true\n' > "$HOME/.gitconfig"
   git init -q up; cd up; echo a > a; echo b > 'with space'; printf 'c\n' > "$(printf 'sm\303\266r')"; mkdir sub; echo d > sub/d; echo t > '-odd'
@@ -239,7 +271,40 @@ if [ "$only" = git ] && command -v bgit > /dev/null; then
     done
     git config --global --unset "${setting%% *}"
   done
-  git -C "$tmp/git/work" worktree list > /dev/null
+  # Exercise the native forms on dirty, linked, unmerged, unborn and detached trees.
+  for place in work work/sub up linked linked/sub unborn detached conflict; do
+    cd "$tmp/git/$place"
+    for flags in -c --cached -o --others -m --modified -d --deleted -s --stage -u --unmerged -z --full-name '-oi --exclude-standard' '--ignored --cached --exclude-standard' '-coz --exclude-standard' '-md' '-sz'; do
+      both git ls-files $flags
+      for path in . a sub '*' '*.txt'; do both git ls-files $flags -- "$path"; done
+    done
+    # Every supported field on branches, tags and remotes, including ties,
+    # peeled dates, detached HEAD and short names under more than one ref.
+    for fmt in refname refname:short refname:lstrip=2 objectname objectname:short objecttype HEAD subject upstream upstream:short upstream:track upstream:trackshort authorname authoremail committername committeremail taggername taggeremail; do
+      for order in refname -refname objectname -authordate -committerdate -creatordate taggerdate; do
+        both git for-each-ref --count=2 --sort=refname --sort="$order" "--format=%($fmt)" refs/heads
+        both git for-each-ref --sort="$order" "--format=%($fmt)" 'refs/tags/*'
+        both git for-each-ref --sort="$order" "--format=%(refname)%00%($fmt)" refs/remotes refs/heads
+      done
+    done
+    for field in committerdate authordate taggerdate creatordate; do
+      for style in iso8601 iso-strict short unix raw; do
+        both git for-each-ref "--format=%(refname)%09%($field:$style)" --sort="-$field"
+      done
+    done
+    both git for-each-ref '--format=%(unknown)'
+    for f in -sb -su -sz -sbz -suno -sunormal -suall; do both git status "$f"; done
+    both git rev-parse --abbrev-ref=strict HEAD
+    both git rev-parse --verify -q HEAD
+    both git rev-parse --show-cdup --show-prefix --git-path index
+    both git worktree list
+    both git worktree list --porcelain
+  done
+  cd "$tmp/git/work"
+  both git diff a sub/d
+  git worktree lock ../linked
+  both git worktree list --porcelain
+  git worktree unlock ../linked
   # Histories with distinct file types exercise presentation, quoting, counters,
   # path filtering, revision selection and configuration precedence together.
   cd "$tmp/git"
@@ -317,6 +382,42 @@ if [ "$only" = git ] && command -v bgit > /dev/null; then
       done
     done
   done
+  # Check the configuration scopes with and without a linked worktree.
+  # A null-delimited regexp uses a newline between key and value.
+  for place in work work/sub linked linked/sub detached up history history/src; do
+    for scope in --local --global --worktree; do
+      for sep in '' -z; do
+        both git -C "$tmp/git/$place" config "$scope" $sep --list
+        for pattern in '^core\.' '^user\.' '^demo\.' '^branch\.' '^missing\.'; do
+          both git -C "$tmp/git/$place" config "$scope" $sep --get-regexp "$pattern"
+        done
+        for key in core.bare core.filemode demo.flag; do
+          both git -C "$tmp/git/$place" config "$scope" $sep --bool --get-all "$key"
+          both git -C "$tmp/git/$place" config "$scope" $sep --bool --default true --get "$key"
+        done
+      done
+    done
+  done
+  # Config precedence when the caller identifies the system file. Include
+  # inherited values, missing keys and the format of multiple matching names.
+  printf '[demo]\n\tmulti = 0\n\tflag = no\n' > "$tmp/system"
+  export GIT_CONFIG_SYSTEM="$tmp/system"
+  for place in work work/sub linked linked/sub detached up history history/src; do
+    for sep in '' -z; do
+      for scope in '' --system; do
+        both git -C "$tmp/git/$place" config $scope $sep --list
+        for pattern in '^demo' '^core' '^user' '^missing'; do
+          both git -C "$tmp/git/$place" config $scope $sep --get-regexp "$pattern"
+        done
+        for key in demo.multi demo.flag core.bare core.filemode demo.absent; do
+          both git -C "$tmp/git/$place" config $scope $sep --get-all "$key"
+          both git -C "$tmp/git/$place" config $scope $sep --bool --get "$key"
+          both git -C "$tmp/git/$place" config $scope $sep --default false --get "$key"
+        done
+      done
+    done
+  done
+  unset GIT_CONFIG_SYSTEM
   # The same keys can be supplied by a repository, an environment entry, or a quoted override.
   for value in yes no true false 0 1 4k 8m; do
     git config --add sample.value "$value"

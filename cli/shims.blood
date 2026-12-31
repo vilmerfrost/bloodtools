@@ -27,8 +27,9 @@ bloodtools stats shows how many calls Blood answered and the top three fallback 
 Blood answers only what it can answer exactly like the real tool. The rest runs the real tool.
 bloodtools shim explain -- COMMAND names the route and the reason for one call and runs nothing.
 
-  git    bgit 2.7.0: stacked -C, init, add, rev-parse, status, merge-base, diff summaries and --check, show and
-          branch --show-current, and read-only config, remote, symbolic-ref, for-each-ref and ls-files.
+  git    bgit 2.8.0: stacked -C, init, add, rev-parse, status, merge-base, diff summaries and --check, show and
+          branch --show-current, worktree list [--porcelain], config reads, remote, symbolic-ref, for-each-ref and ls-files.
+          Also diff FILE FILE for unambiguous worktree paths and status -su, -sz, -sbz and -suno.
           Also with -P, --no-pager, --no-optional-locks, repeated -C DIR and a -c that cannot change
           the answer, such as -c core.quotepath=false. Fence refusals of add stay final, even with -f.
           Git handles log, plain diff, unfinished merges, submodules and settings that affect output.
@@ -38,9 +39,10 @@ bloodtools shim explain -- COMMAND names the route and the reason for one call a
   rg      the same for one named file or piped input. Folders go to rg.
   pytest  btest: -k EXPR, -x or --exitfirst, unless settings such as addopts apply
   python3 btest: noninteractive -m pytest or -m unittest, including leading -u and -B.
+          Test exits are final, including 2 and 78. See stats --by-cmd for venv calls and script fallbacks.
           Everything else runs the original interpreter in PATH order. The bundled bpython takes its
           place when there is none, or on request (below).
-  jq      bjq 1.2.0: -rcsneSMjRa, --raw-output0, --indent 1..7, --tab, --arg, --argjson, -f,
+  jq      bjq 1.3.0: -rcsneSMjRa, --raw-output0, --indent 1..7, --tab, --arg, --argjson, -f,
           --rawfile, --slurpfile, --args, --jsonargs and --. Use - for piped input.
           Terminal output and unsupported options go to jq.
 
@@ -356,17 +358,27 @@ priv fn pytest_settings_plain(args: Vec<str>) -> bool needs { std.sys.Fs, std.sy
 
 priv fn prepare_pytest(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { NoRoute } {
     let btest = find_blood("btest", call.self_path) ?? { fail NoRoute { why: "missing" } }
-    let has_real = find_real("pytest", call.self_path, call.depth).is_some()
+    let real = find_real("pytest", call.self_path, call.depth)
+    let has_real = real.is_some()
     // Without a real pytest, btest names the flag that it does not know.
     if has_real && !btest_knows(call.args) { fail NoRoute { why: "flags" } }
     if !pytest_settings_plain(call.args) { fail NoRoute { why: "config" } }
-    let env = next_env(call)
+    let env = quiet_env(call)
     // Tests and the stock runner of btest must reach real tools.
     let clean = std.sys.EnvMap.set(move env, "PATH", path_without_shims(call.self_path)) catch { std.Malformed { .. } => fail NoRoute { why: "env" } }
     let argv: Vec<str> = ["pytest"]
     for a in call.args { argv.push(a.clone()) }
-    let job = ProbeJob { tool: "btest", logged: "pytest", path: btest, argv, env: move clean }
-    if has_real { .Probe { job: move job } } else { .Become { job: move job } }
+    let logged = "pytest-direct"
+    if real is .Some(path) && in_venv(path) && !argv.contains("--python") {
+        let bin = std.path.parent(path) ?? { fail NoRoute { why: "env" } }
+        let python = if !is_missing("$bin/python") { "$bin/python" } else { "$bin/python3" }
+        if is_missing(python) { fail NoRoute { why: "env" } }
+        argv.push("--python")
+        argv.push(python)
+        logged = "pytest-venv"
+    }
+    // A usage exit can occur after collection or a test. Never replay a started runner.
+    .Probe { job: ProbeJob { tool: "btest", logged, log_in_shim: true, halt: true, path: btest, argv, env: move clean } }
 }
 
 priv fn shim_off_by(name: str) -> str needs { std.sys.Env } {

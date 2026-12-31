@@ -1,8 +1,8 @@
 #!/bin/sh
 # Run after building ./bloodtools (or set BLOODTOOLS_BIN) in cli/, and before every tag. The release trees are file:// folders, so nothing goes online.
 # Part one syncs stand-ins of the tools to this computer and to mock hosts. Part two packs the real suite with
-# scripts/package.sh, compares both archives, installs them in three ways and starts all 21 commands.
-# Part two needs the other 20 commands in one folder on PATH, and bpython with its library.
+# scripts/package.sh, compares both archives, installs them in three ways and starts all 23 commands.
+# Part two needs the other 22 commands in one folder on PATH, and bpython with its library.
 set -eu
 cd "$(dirname "$0")"
 hub=${BLOODTOOLS_BIN:-./bloodtools}
@@ -203,7 +203,7 @@ MOCK
   # never the host's multicall executable or the controller's local binary.
   "$hub" pack --bin-dir "$tmp/src" --share-dir "$tmp/src/share/bloodtools" --self "$tmp/src/bloodtools" --out "$release/$bundle" > /dev/null
   expect 0 "$hub" pack compare "$release/$bundle" "$release/$asset" --json
-  check grep -q '"ok":true.*"executables":21,"payload_files":5,"drift":\[\]' "$tmp/result"
+  check grep -q '"ok":true.*"executables":23,"payload_files":5,"drift":\[\]' "$tmp/result"
   # drift WORDS: the archive of the changed copy differs from the bundle, and the report says how.
   drift() {
     # shellcheck disable=SC2086
@@ -251,7 +251,7 @@ suite() {
   sh ../scripts/package.sh "$tmp/stage" "$tools/../share/bloodtools/bpython" "$release"
   base="$release/bloodtools-v$version-$platform"
   expect 0 "$hub" pack compare "$base.bin" "$base.tar.gz" --json
-  check grep -q '"ok":true.*"executables":21,' "$tmp/result"
+  check grep -q '"ok":true.*"executables":23,' "$tmp/result"
 
   # The three installs do not touch each other.
   for kind in tar bin; do
@@ -286,11 +286,11 @@ suite() {
     for command in facts 'doctor --harness'; do
       # shellcheck disable=SC2086
       expect 0 env PATH="$bin:/usr/bin:/bin" "$bin/bloodtools" $command --json --pin "$tmp/tar.json"
-      for field in '"healthy_tools":21' '"pin_status":"aligned"' '"stdlib_ok":true' '"cli_contract":true' '"mcp_contract":true'; do
+      for field in '"healthy_tools":23' '"pin_status":"aligned"' '"stdlib_ok":true' '"cli_contract":true' '"mcp_contract":true'; do
         check grep -q "$field" "$tmp/result"
       done
     done
-    echo "PASS $kind install: 21 commands, bpython imports, doctor, harness and facts"
+    echo "PASS $kind install: 23 commands, bpython imports, doctor, harness and facts"
   done
   for kind in tar bin; do
     expect 0 "$tmp/$kind/bin/bloodtools" sync --dir "$tmp/$kind/bin" --pin "$tmp/$kind.json" --check --json --base-url "file://$tmp/none"
