@@ -745,6 +745,15 @@ a:focus-visible, button:focus-visible {
   color: var(--crimson-bright);
 }
 .tool-repo-link:hover { text-decoration: underline; }
+.explorer-link {
+  display: inline-block;
+  padding: 8px 0;
+  color: var(--crimson-bright);
+  font-size: 13px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.explorer-link:hover { text-decoration: underline; }
 .manifesto-list {
   display: flex;
   flex-direction: column;
@@ -1535,7 +1544,7 @@ a:focus-visible, button:focus-visible {
 <div class="wrap">
 <div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>bloodtools Documentation · Blood 0.0.28 · 23 CLIs + 3 Shared Libraries</span></div>
 <h1 class="docs-title">Operational <mark class="stamp">Docs</mark> &amp; Field Guide</h1>
-<p class="docs-lead">Explore 26 Pure-Blood packages in <code>v0.7.0</code>. Install the commands and configure your coding agent. <a href="../brain/">Explore all 24 public repositories in bbrain</a>.</p>
+<p class="docs-lead">Explore 26 Pure-Blood packages in <code>v0.7.0</code>. Install the commands and configure your coding agent. <a class="explorer-link" href="../brain/">Search code across 24 repositories →</a></p>
 <div class="docs-rule1-banner">
 <span class="docs-rule1-badge">RULE #1</span>
 <p class="docs-rule1-text">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, <code>blood guide list</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>
@@ -2174,7 +2183,8 @@ bsynth pr-check --repo . --changed-lines-only --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">05</span><h3 class="tool-ref-name">bbrain</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bbrain" target="_blank" rel="noopener noreferrer" aria-label="Open bbrain repository on GitHub">GitHub · bbrain source →</a>
 </div>
-<p class="tool-ref-summary">v2.0.0 · Use cross-stack tracing to follow callers from UI to SQL. Warm queries took 28.8 ms at p95 with 0 SQLite locks. Index linked worktrees once and add task lists with --todos-dir. Use status to check the index age and --full to rebuild it.</p>
+<p class="tool-ref-summary">v2.0.0 · Use cross-stack tracing to follow callers from UI to SQL. In the public explorer, pick a repository, press / to search and select a match to see its callers, tests and history. Warm queries took 28.8 ms at p95 with 0 SQLite locks. Index linked worktrees once and add task lists with --todos-dir. Use status to check the index age and --full to rebuild it.</p>
+<a class="explorer-link" href="../brain/#q=Test&amp;repo=bdiff-live">Explore tests in bdiff-live →</a>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bbrain trace discount_cents --direction both --json
 bbrain index --repo . --todos-dir tasks
@@ -2447,6 +2457,7 @@ broute spin-check --hours 2 --json</code></pre>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bpython" target="_blank" rel="noopener noreferrer" aria-label="Open bpython repository on GitHub">GitHub · bpython source →</a>
 </div>
 <p class="tool-ref-summary">Run Python 3.12.12 in Blood. Both release formats include the standard library. The runtime has no Homebrew or OpenSSL links. Bundled runtime · v0.2.0 · MIT License · Copyright (c) 2026 Jeff Garzik</p>
+<a class="explorer-link" href="../brain/#repo=bpython">Explore bpython →</a>
 <p class="tool-ref-credit">Upstream · <a class="tool-repo-link" href="https://github.com/jgarzik/bpython">jgarzik/bpython</a> · <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md">Third-party licenses</a></p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bpython -c 'import json, sys; print(sys.version)'" aria-label="Copy bpython commands">Copy</button></div>
@@ -2496,7 +2507,7 @@ broute spin-check --hours 2 --json</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>3.8 ms</strong> by pure Blood 0.0.28</div>
+<div class="footer-stamp num">Generated in <strong>3.3 ms</strong> by pure Blood 0.0.28</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>

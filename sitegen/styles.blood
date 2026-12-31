@@ -748,6 +748,15 @@ pub fn css_tools_and_manifesto() -> str {
   color: var(--crimson-bright);
 }
 .tool-repo-link:hover { text-decoration: underline; }
+.explorer-link {
+  display: inline-block;
+  padding: 8px 0;
+  color: var(--crimson-bright);
+  font-size: 13px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.explorer-link:hover { text-decoration: underline; }
 .manifesto-list {
   display: flex;
   flex-direction: column;

@@ -745,6 +745,15 @@ a:focus-visible, button:focus-visible {
   color: var(--crimson-bright);
 }
 .tool-repo-link:hover { text-decoration: underline; }
+.explorer-link {
+  display: inline-block;
+  padding: 8px 0;
+  color: var(--crimson-bright);
+  font-size: 13px;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+.explorer-link:hover { text-decoration: underline; }
 .manifesto-list {
   display: flex;
   flex-direction: column;
@@ -1069,7 +1078,7 @@ a:focus-visible, button:focus-visible {
 <div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>Blood 0.0.28 · 23 CLIs · v0.7.0 · 29,302 shim parity checks</span></div>
 <h1 class="hero-title">Developer tools at <mark class="stamp">native speed</mark></h1>
 <p class="hero-sub">Search code, prepare worktrees, run tests and review changes with <span class="hi">23 CLIs</span> and 3 shared libraries. The suite spans 26 Pure-Blood packages for macOS arm64 or Linux x86_64.</p>
-<p><a class="tool-repo-link" href="brain/">Explore all 24 repositories in bbrain →</a></p>
+<p><a class="tool-repo-link" href="brain/">Search code across 24 repositories →</a></p>
 <div class="install-line">
 <div class="install-cmd-scroll"><span class="install-prompt" aria-hidden="true">$</span><code class="install-cmd" id="install-cmd">curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh</code></div>
 <button class="btn-crimson" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh" aria-label="Copy install command">Copy</button>
@@ -1252,8 +1261,9 @@ a:focus-visible, button:focus-visible {
 </svg></div>
 <div class="tool-main">
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">05</span><h3 class="tool-name">bbrain</h3><span class="tool-cat-tag">Code &amp; Context</span></div><span class="tool-stat-hi num">28.8 ms warm p95 · 0 SQLite locks</span></div>
-<p class="tool-desc">Follow a field from the UI through an API to SQL, queues and tests. Use bbrain trace for cross-stack tracing, add task lists with --todos-dir or browse the graph with bbrain web.</p>
+<p class="tool-desc">Follow a field from the UI through an API to SQL, queues and tests. Use bbrain trace for cross-stack tracing, add task lists with --todos-dir or browse the graph with bbrain web. The public explorer searches 24 repositories.</p>
 <div class="tool-meta-line num">v2.0.0 · Cross-stack tracing</div>
+<a class="explorer-link" href="brain/#q=Test&amp;repo=bdiff-live">Explore tests in bdiff-live →</a>
 <div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bbrain trace discount_cents --direction both --json</code><button class="btn-copy-inline" type="button" data-copy="bbrain trace discount_cents --direction both --json" aria-label="Copy bbrain command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bbrain" target="_blank" rel="noopener noreferrer" aria-label="Open bbrain on GitHub">GitHub · bbrain source →</a></div>
 </div>
 </article>
@@ -1426,6 +1436,7 @@ a:focus-visible, button:focus-visible {
 <div class="tool-top"><div class="tool-title-group"><span class="tool-idx num">21</span><h3 class="tool-name">bpython</h3><span class="tool-cat-tag">Runtime &amp; VM</span></div><span class="tool-stat-hi num">Bundled runtime</span></div>
 <p class="tool-desc">Run Python 3.12.12 in Blood. Both release formats include the standard library. The runtime has no Homebrew or OpenSSL links.</p>
 <div class="tool-meta-line num">v0.2.0 · MIT License · Copyright (c) 2026 Jeff Garzik</div>
+<a class="explorer-link" href="brain/#repo=bpython">Explore bpython →</a>
 <p><a class="tool-repo-link" href="https://github.com/jgarzik/bpython">jgarzik/bpython</a> · <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md">Third-party licenses</a></p><div class="tool-actions"><div class="tool-cli-strip"><code class="tool-cli-code">bpython -c 'import json, sys; print(sys.version)'</code><button class="btn-copy-inline" type="button" data-copy="bpython -c 'import json, sys; print(sys.version)'" aria-label="Copy bpython command">Copy</button></div><a class="tool-repo-link" href="https://github.com/vilmerfrost/bpython" target="_blank" rel="noopener noreferrer" aria-label="Open bpython on GitHub">GitHub · bpython source →</a></div>
 </div>
 </article>
@@ -1477,7 +1488,7 @@ a:focus-visible, button:focus-visible {
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>3.8 ms</strong> by pure Blood 0.0.28</div>
+<div class="footer-stamp num">Generated in <strong>3.3 ms</strong> by pure Blood 0.0.28</div>
 <div class="footer-links">
 <a class="footer-link" href="docs/">Docs</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>

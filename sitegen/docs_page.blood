@@ -39,7 +39,7 @@ priv fn push_docs_hero(mut h: std.bytes.Bytes) {
     h.push_str("<section class=\"docs-hero\" id=\"top\">\n<div class=\"wrap\">\n")
     h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>bloodtools Documentation · Blood 0.0.28 · 23 CLIs + 3 Shared Libraries</span></div>\n")
     h.push_str("<h1 class=\"docs-title\">Operational <mark class=\"stamp\">Docs</mark> &amp; Field Guide</h1>\n")
-    h.push_str("<p class=\"docs-lead\">Explore 26 Pure-Blood packages in <code>v${version()}</code>. Install the commands and configure your coding agent. <a href=\"../brain/\">Explore all 24 public repositories in bbrain</a>.</p>\n")
+    h.push_str("<p class=\"docs-lead\">Explore 26 Pure-Blood packages in <code>v${version()}</code>. Install the commands and configure your coding agent. <a class=\"explorer-link\" href=\"../brain/\">Search code across 24 repositories →</a></p>\n")
     h.push_str("<div class=\"docs-rule1-banner\">\n")
     h.push_str("<span class=\"docs-rule1-badge\">RULE #1</span>\n")
     h.push_str("<p class=\"docs-rule1-text\">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, <code>blood guide list</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>\n")
@@ -266,6 +266,7 @@ priv fn push_docs_tools_section(mut h: std.bytes.Bytes) {
         h.push_str("<a class=\"tool-repo-link\" href=\"${html_escape(t.repo_url)}\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"Open ${html_escape(t.name)} repository on GitHub\">GitHub · ${html_escape(t.name)} source →</a>\n")
         h.push_str("</div>\n")
         h.push_str("<p class=\"tool-ref-summary\">${html_escape(t.summary)}</p>\n")
+        push_explorer_link(mut h, t.slug, "../")
         if !t.attribution.is_empty() {
             h.push_str("<p class=\"tool-ref-credit\">${html_escape(t.attribution)} · <a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\">jgarzik/bpython</a> · <a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md\">Third-party licenses</a></p>\n")
         }

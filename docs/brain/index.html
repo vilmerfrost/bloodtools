@@ -7,32 +7,77 @@
 <meta name="generator" content="bbrain 2.0.0">
 <meta name="description" content="Search symbols, calls, commits and documents across 24 public repositories in bloodtools v0.7.0.">
 <title>bbrain 2.0.0 · bloodtools v0.7.0 explorer</title>
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="../assets/bbrain.svg">
 <link rel="stylesheet" href="app.css">
 <script src="app.js" defer></script>
 </head>
 <body>
-<header class="bar">
-  <h1 class="brand">bbrain</h1>
+<header>
+  <div class="wrap bar">
+    <a href="../" aria-label="bloodtools home"><img src="../assets/wordmark-dark.svg" width="147" height="30" alt="bloodtools"></a>
+    <nav aria-label="Primary">
+      <a href="../#tools">Tools</a>
+      <a href="../docs/">Docs</a>
+      <a href="./" aria-current="page">Explorer</a>
+      <a href="https://github.com/vilmerfrost/bloodtools">GitHub</a>
+    </nav>
+  </div>
+</header>
+<main class="wrap">
+  <div class="intro">
+    <div>
+      <p class="kicker">bbrain 2.0.0</p>
+      <h1>Code <mark>Explorer</mark></h1>
+      <p class="lead">Find a symbol and trace its callers, tests and history.</p>
+    </div>
+    <svg class="branches" viewBox="0 0 400 150" fill="none" aria-hidden="true">
+      <defs>
+        <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="10" cy="10" r="1" fill="#48433f"/></pattern>
+        <linearGradient id="fade"><stop stop-color="#090909"/><stop offset=".25" stop-color="#090909" stop-opacity="0"/><stop offset=".9" stop-color="#090909" stop-opacity="0"/><stop offset="1" stop-color="#090909"/></linearGradient>
+      </defs>
+      <path fill="url(#grid)" d="M0 0h400v150H0z"/>
+      <g stroke="#554e49" stroke-width="1.5">
+        <path d="M10 30h80c40 0 40 40 80 40h220M30 110h40c40 0 40-40 80-40h40c40 0 40 60 80 60h100M230 70c40 0 40-40 80-40h80"/>
+        <path stroke="#ff4258" stroke-width="2.5" d="M0 70h150c40 0 40-40 80-40s40 80 80 80h80"/>
+        <g fill="#090909">
+          <circle cx="90" cy="30" r="5"/><circle cx="70" cy="110" r="5"/><circle cx="190" cy="70" r="5"/>
+          <circle cx="310" cy="30" r="5"/><circle cx="350" cy="70" r="5"/><circle cx="270" cy="130" r="5"/>
+          <g stroke="#ff4258" stroke-width="2.5"><circle cx="90" cy="70" r="6"/><circle cx="230" cy="30" r="7"/><circle cx="310" cy="110" r="6"/></g>
+        </g>
+      </g>
+      <circle cx="230" cy="30" r="14" stroke="#ff4258" opacity=".45"/>
+      <path fill="url(#fade)" d="M0 0h400v150H0z"/>
+    </svg>
+  </div>
   <form id="ask" role="search">
-    <label class="sr" for="q">Search code, commits, cards and documents</label>
-    <input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="A symbol, a ticket or a behavior">
+    <label class="search">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+      <span class="sr">Search symbols, commits and documents</span>
+      <input id="q" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Search symbols, commits and docs" aria-keyshortcuts="/">
+      <kbd aria-hidden="true">/</kbd>
+    </label>
     <label class="sr" for="repo">Repository</label>
     <select id="repo"><option value="">All repositories</option></select>
+    <button class="btn main" type="submit">Search</button>
   </form>
-  <p id="state" class="state"></p>
-</header>
-<main>
-  <section id="found" aria-label="Search results">
-    <div id="verdict" aria-live="polite"></div>
-    <ol id="hits"></ol>
+  <p id="credit" hidden>bpython 0.2.0 by Jeff Garzik · <a href="https://github.com/jgarzik/bpython">jgarzik/bpython</a> ·
+    <a href="https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md">MIT license</a>
+  </p>
+  <section id="directory" aria-labelledby="browse" hidden>
+    <div class="section-title"><h2 id="browse">Repositories</h2><p id="state"></p></div>
+    <ul id="repos"></ul>
   </section>
-  <section id="work" aria-label="Investigation" tabindex="-1"></section>
+  <div class="results">
+    <section id="found" aria-label="Search results" hidden>
+      <div id="verdict" aria-live="polite"></div>
+      <ol id="hits"></ol>
+    </section>
+    <section id="work" aria-label="Investigation" tabindex="-1" hidden></section>
+  </div>
 </main>
-<footer class="credits">
-  <a href="../">bloodtools v0.7.0</a> · bbrain 2.0.0 · bpython 0.2.0 by Jeff Garzik
-  (<a href="https://github.com/jgarzik/bpython">jgarzik/bpython</a>,
-  <a href="https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md">MIT license</a>)
+<footer class="wrap credits">
+  <a href="../">bloodtools v0.7.0</a>
+  <a href="../docs/#tool-bbrain">bbrain documentation ↗</a>
 </footer>
 <div id="toast" role="status"></div>
 </body>

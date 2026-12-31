@@ -61,7 +61,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.28 · 23 CLIs · v${version()} · 29,302 shim parity checks</span></div>\n")
     h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
     h.push_str("<p class=\"hero-sub\">Search code, prepare worktrees, run tests and review changes with <span class=\"hi\">23 CLIs</span> and 3 shared libraries. The suite spans 26 Pure-Blood packages for macOS arm64 or Linux x86_64.</p>\n")
-    h.push_str("<p><a class=\"tool-repo-link\" href=\"brain/\">Explore all 24 repositories in bbrain →</a></p>\n")
+    h.push_str("<p><a class=\"tool-repo-link\" href=\"brain/\">Search code across 24 repositories →</a></p>\n")
     h.push_str("<div class=\"install-line\">\n")
     h.push_str("<div class=\"install-cmd-scroll\"><span class=\"install-prompt\" aria-hidden=\"true\">$</span>")
     h.push_str("<code class=\"install-cmd\" id=\"install-cmd\">${html_escape(install_cmd)}</code></div>\n")
@@ -164,6 +164,7 @@ priv fn push_tools_band(mut h: std.bytes.Bytes) {
         h.push_str("</div><span class=\"tool-stat-hi num\">${html_escape(t.stat_primary)}</span></div>\n")
         h.push_str("<p class=\"tool-desc\">${html_escape(t.summary)}</p>\n")
         h.push_str("<div class=\"tool-meta-line num\">${html_escape(t.stat_secondary)}</div>\n")
+        push_explorer_link(mut h, t.slug, "")
         if t.slug == "bpython" {
             h.push_str("<p><a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\">jgarzik/bpython</a> · <a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md\">Third-party licenses</a></p>")
         }
@@ -174,6 +175,24 @@ priv fn push_tools_band(mut h: std.bytes.Bytes) {
         h.push_str("</div>\n</div>\n</article>\n")
     }
     h.push_str("</div>\n</div>\n</section>\n")
+}
+
+fn push_explorer_link(mut h: std.bytes.Bytes, slug: str, prefix: str) {
+    let (target, label) = match slug {
+        "bbrain" => ("#q=Test&amp;repo=bdiff-live", "Explore tests in bdiff-live"),
+        "bpython" => ("#repo=bpython", "Explore bpython"),
+        _ => return,
+    }
+    h.push_str("<a class=\"explorer-link\" href=\"${prefix}brain/${target}\">${label} →</a>\n")
+}
+
+test "explorer links retain the search and repository from each directory" {
+    let home = render_index_html("0.0")
+    let docs = render_docs_html("0.0")
+    for fragment in ["#q=Test&amp;repo=bdiff-live", "#repo=bpython"] {
+        assert home.contains("href=\"brain/${fragment}\"")
+        assert docs.contains("href=\"../brain/${fragment}\"")
+    }
 }
 
 fn push_libraries(mut h: std.bytes.Bytes, docs: bool) {

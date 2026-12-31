@@ -226,7 +226,7 @@ pub fn all_tools() -> Vec<ToolCard> {
         name: "bbrain",
         category: "context",
         category_label: "Code & Context",
-        summary: "Follow a field from the UI through an API to SQL, queues and tests. Use bbrain trace for cross-stack tracing, add task lists with --todos-dir or browse the graph with bbrain web.",
+        summary: "Follow a field from the UI through an API to SQL, queues and tests. Use bbrain trace for cross-stack tracing, add task lists with --todos-dir or browse the graph with bbrain web. The public explorer searches 24 repositories.",
         stat_primary: "28.8 ms warm p95 · 0 SQLite locks",
         stat_secondary: "v2.0.0 · Cross-stack tracing",
         cli: "bbrain trace discount_cents --direction both --json",

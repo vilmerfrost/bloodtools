@@ -2,8 +2,7 @@
 const isStatic = document.documentElement.dataset.mode === 'static';
 const $ = (id) => document.getElementById(id);
 const TIERS = [['SYMBOLS_FOUND', 't-found', 'Code found'], ['IMPLEMENTED', 't-built', 'Implemented'], ['TESTED', 't-tested', 'Tested'], ['VERIFIED', 't-verified', 'Verified']];
-const STATUS_CLASS = { ALREADY_BUILT: 't-built', SYMBOLS_FOUND: 't-found', CODE_FOUND: 't-found', IN_FLIGHT: 't-found', PARTIAL: 't-found' };
-const AGAINST = ['REVERTED', 'REMOVED', 'PARTIAL_REMOVED', 'SUPERSEDED', 'FLAG_OFF', 'EXCLUDED', 'CONTRADICTED'];
+const RESULT_LIMIT = 24;
 const ACTIONS = isStatic ? ['investigate', 'impact', 'trace'] : ['investigate', 'impact', 'trace', 'verify'];
 let meta = { repos: [], readonly: true };
 let view = { q: '', repo: '', action: '', target: '' };
@@ -117,9 +116,7 @@ function reach(d, start, side, depthMax) {
 const packed = {
   meta: async () => readJson('data/site.json'),
   search: async (q, repo) => {
-    const hits = (await rank(q, repo)).slice(0, 24);
-    const code = hits.some((x) => x.kind === 'symbol');
-    return { status: code ? 'SYMBOLS_FOUND' : hits.length ? 'PARTIAL' : 'GAP', summary: code ? 'Code matches these words. Read it before you rely on it.' : hits.length ? 'Only texts match.' : 'Nothing matches.', hits };
+    return { hits: (await rank(q, repo)).slice(0, RESULT_LIMIT) };
   },
   brief: async (action, target, repo) => {
     const ranked = await rank(target, repo);
@@ -132,7 +129,7 @@ const packed = {
       const place = (r) => ({ name: r.sym.name, repo: d.repo, path: r.sym.path, line: r.line, depth: r.depth, via: r.via, note: '' });
       const up = reach(d, ids, 'up', 4), down = reach(d, ids, 'down', action === 'trace' ? 4 : 1);
       b.tier = 'SYMBOLS_FOUND';
-      b.tier_reason = 'code matches; this public copy holds no cards or test results that could prove more';
+      b.tier_reason = 'this snapshot contains matching code but no test results';
       b.next = 'Read the symbols and compare them with what you need.';
       b.symbols = ids.map((i) => ({ ...d.syms[i], note: d.syms[i].sig }));
       const callers = up.filter((r) => !r.sym.test), tests = up.filter((r) => r.sym.test);
@@ -170,62 +167,124 @@ function briefText(b) {
 const source = isStatic ? packed : live;
 
 // Address: every view has a link.
+let wait;
 function writeHash(push) {
   const p = new URLSearchParams();
-  for (const k of ['q', 'repo', 'action', 'target']) if (view[k]) p.set(k, view[k]);
+  for (const k of ['q', 'repo', 'action', 'target', 'scope']) if (view[k]) p.set(k, view[k]);
   const url = '#' + p;
   if (url === (location.hash || '#')) return;
   if (push) history.pushState(null, '', url); else history.replaceState(null, '', url);
 }
 function readHash() {
+  clearTimeout(wait);
   const p = new URLSearchParams(location.hash.slice(1));
-  view = { q: p.get('q') || '', repo: p.get('repo') || '', action: p.get('action') || '', target: p.get('target') || '' };
+  const repo = (key) => meta.repos.includes(p.get(key)) ? p.get(key) : '';
+  view = { q: p.get('q') || '', repo: repo('repo'), action: p.get('action'), target: p.get('target'), scope: repo('scope') };
+  if (!ACTIONS.includes(view.action) || !view.target) view.action = view.target = view.scope = '';
   $('q').value = view.q;
   $('repo').value = view.repo;
-  if ($('repo').value !== view.repo) { view.repo = ''; $('repo').value = ''; }
   search();
-  if (view.target && ACTIONS.includes(view.action)) showBrief(); else showStart();
-}
-function open(action, target, repo) {
-  view.action = action; view.target = target;
-  if (repo !== undefined) { view.repo = repo; $('repo').value = repo; }
-  writeHash(true);
-  showBrief();
+  if (view.target) showBrief();
 }
 
+// Keep the list's filter separate from the selected hit. The same symbol
+// name can exist in several repositories when the list spans the suite.
+function open(action, target, scope = view.scope) {
+  clearTimeout(wait);
+  view.action = action;
+  view.target = target;
+  view.scope = view.repo ? '' : scope;
+  writeHash(true);
+  layout();
+  showBrief();
+}
+function layout() {
+  const q = view.q.trim(), repo = view.repo || view.scope;
+  $('credit').hidden = !(repo === 'bpython' || (!repo && /^bpython\b/i.test(q)));
+  $('found').hidden = !q;
+  $('work').hidden = !view.target;
+  $('directory').hidden = !!(q || view.target);
+  document.body.classList.toggle('browsing', !$('directory').hidden);
+  for (const button of $('repos').querySelectorAll('button')) {
+    button.setAttribute('aria-pressed', String(button.value === view.repo));
+  }
+  markSelection();
+}
+function markSelection() {
+  const repo = view.repo || view.scope;
+  for (const button of $('hits').querySelectorAll('button')) {
+    const current = button.value === view.target && (!repo || button.dataset.repo === repo);
+    if (current) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+  }
+}
+function query(push) {
+  clearTimeout(wait);
+  view = { q: $('q').value, repo: $('repo').value, action: '', target: '', scope: '' };
+  writeHash(push);
+  search();
+}
 async function search() {
   const run = ++searchRun, q = view.q.trim();
-  $('found').hidden = !q;
-  if (!q) { $('verdict').replaceChildren(); $('hits').replaceChildren(); return; }
+  if (!view.target) {
+    briefRun++;
+    $('work').removeAttribute('aria-busy');
+    $('work').replaceChildren();
+  }
+  $('hits').replaceChildren();
+  $('verdict').replaceChildren();
+  layout();
+  if (!q) return;
+  $('verdict').textContent = 'Searching…';
   try {
     const r = await source.search(q, view.repo);
     if (run !== searchRun) return;
-    const cls = STATUS_CLASS[r.status] || (AGAINST.includes(r.status) ? 't-against' : '');
-    $('verdict').replaceChildren(h('strong', { class: 'badge ' + cls }, r.status), h('p', {}, r.summary));
     const seen = new Set();
-    $('hits').replaceChildren(...r.hits.filter((x) => { const k = [x.kind, x.repo, x.path, x.line, x.title].join('|'); return !seen.has(k) && seen.add(k); }).map(hitRow));
+    const rows = r.hits.filter((x) => {
+      const key = [x.kind, x.repo, x.path, x.line, x.title].join('|');
+      return !seen.has(key) && seen.add(key);
+    });
+    const label = rows.length === RESULT_LIMIT ? 'Top ' + RESULT_LIMIT + ' matches' : rows.length === 1 ? '1 match' : rows.length + ' matches';
+    $('verdict').replaceChildren(h('strong', {}, label));
+    if (!rows.length) $('verdict').append(h('p', {}, 'Try another symbol or change the repository.'));
+    if (rows.length) $('verdict').append(h('button', { type: 'button', class: 'btn quiet', onclick: () => {
+      open('investigate', view.q.trim(), '');
+      $('work').focus();
+    } }, 'Investigate query'));
+    $('hits').replaceChildren(...rows.map(hitRow));
+    $('found').scrollTop = 0;
+    markSelection();
   } catch (e) {
-    if (run === searchRun) { $('verdict').replaceChildren(h('strong', { class: 'badge t-against' }, 'Search failed'), h('p', {}, e.message)); $('hits').replaceChildren(); }
+    if (run === searchRun) $('verdict').replaceChildren(h('strong', { class: 't-against' }, 'Search failed'), h('p', {}, e.message));
   }
 }
 function hitRow(x) {
-  const name = x.kind === 'symbol' ? (x.ref_id || x.title) : (x.kind.startsWith('todo') && x.ref_id) ? x.ref_id : x.title;
-  const where = x.kind === 'commit' ? [x.commit_sha || x.ref_id, x.date].filter(Boolean).join(' ') : x.path ? x.path + (x.line > 0 ? ':' + x.line : '') : '';
-  return h('li', {}, h('button', { class: 'hit', type: 'button', onclick: (ev) => {
-    for (const b of document.querySelectorAll('.hit')) b.removeAttribute('aria-current');
-    ev.currentTarget.setAttribute('aria-current', 'true');
-    open('investigate', name);
-    if (matchMedia('(max-width: 860px)').matches) { $('work').scrollIntoView(); $('work').focus({ preventScroll: true }); }
-  } }, h('b', {}, x.title), h('span', {}, [x.repo, where].filter(Boolean).join('  ')), h('span', {}, [x.live_status, x.live_evidence].filter(Boolean).join(': ').slice(0, 160))));
+  const name = x.ref_id || x.title;
+  const where = x.kind === 'commit' ? [x.commit_sha?.slice(0, 10), x.date].filter(Boolean).join(' ') : x.path ? x.path + (x.line > 0 ? ':' + x.line : '') : '';
+  return h('li', {}, h('button', { class: 'hit', type: 'button', value: name, 'data-repo': x.repo, onclick: () => {
+    open('investigate', name, x.repo);
+    $('work').focus({ preventScroll: true });
+    if (matchMedia('(max-width: 860px)').matches) $('work').scrollIntoView();
+    else $('work').scrollIntoView({ block: 'nearest' });
+  } }, h('b', {}, x.title), h('span', { class: 'kind' }, x.live_status || x.kind),
+    h('span', { class: 'location' }, h('strong', {}, x.repo), ' ', where)));
 }
 
-function showStart() {
-  briefRun++;
-  document.body.classList.remove('busy');
-  $('work').replaceChildren(h('div', { class: 'start' },
-    h('h2', {}, 'Find out what exists before you build it'),
-    h('p', {}, 'Type a symbol, a ticket or a behavior. Pick a result to see its callers, tests, failure paths and history, and how much of it is proven.'),
-    h('div', { class: 'repos' }, meta.repos.map((r) => h('button', { class: 'btn', type: 'button', onclick: () => { view.repo = r; $('repo').value = r; writeHash(true); search(); $('q').focus(); } }, r)))));
+function directory() {
+  const counts = new Map((meta.packs || []).map((p) => [p.repo, p.symbols]));
+  const total = [...counts.values()].reduce((n, count) => n + count, 0);
+  $('browse').textContent = 'Repositories (' + meta.repos.length + ')';
+  $('state').textContent = total ? total.toLocaleString('en-US') + ' symbols' : '';
+  $('repos').replaceChildren(...meta.repos.map((repo) => {
+    const icon = s('svg', { width: 18, height: 18, viewBox: '0 0 18 18', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.4, 'stroke-linejoin': 'round', 'aria-hidden': 'true' },
+      s('path', { d: 'M3 14V4a2 2 0 0 1 2-2h10v14H5a2 2 0 0 1 0-4h10M6 2v10' }));
+    const count = counts.get(repo);
+    return h('li', {}, h('button', { type: 'button', value: repo, onclick: () => {
+      $('repo').value = view.repo === repo ? '' : repo;
+      query(true);
+      $('q').focus();
+    } }, icon, repo, count === undefined ? null : h('span', {}, count.toLocaleString('en-US') + ' symbols')));
+  }));
 }
 
 const prose = (t) => t.split('`').map((x, i) => i % 2 ? h('code', {}, x) : x);
@@ -244,20 +303,21 @@ function places(rows, linked) {
 
 async function showBrief() {
   const run = ++briefRun, work = $('work');
-  document.body.classList.add('busy');
+  work.scrollTop = 0;
   work.setAttribute('aria-busy', 'true');
-  if (!work.querySelector('.head')) work.replaceChildren(h('p', { class: 'empty' }, 'Reading the sources'));
+  if (!work.querySelector('.head')) work.replaceChildren(h('p', { class: 'empty' }, 'Reading the sources…'));
   let r;
-  try { r = await source.brief(view.action, view.target, view.repo); } catch (e) {
+  try { r = await source.brief(view.action, view.target, view.repo || view.scope); } catch (e) {
     if (run === briefRun) { work.removeAttribute('aria-busy'); work.replaceChildren(tabs(), h('p', { class: 'empty' }, e.message)); }
     return;
   }
   if (run !== briefRun) return;
   work.removeAttribute('aria-busy');
   const b = r.brief;
+  if (b.symbols[0]?.repo === 'bpython') $('credit').hidden = false;
   const at = TIERS.findIndex((t) => t[0] === b.tier);
   work.replaceChildren(...[
-    h('div', { class: 'head' }, h('h2', {}, b.target), h('button', { class: 'btn main', type: 'button', onclick: () => copy(r.text) }, 'Copy compact agent brief')),
+    h('div', { class: 'head' }, h('h2', {}, b.target), h('button', { class: 'btn main', type: 'button', onclick: () => copy(r.text) }, 'Copy brief')),
     tabs(),
     h('ol', { class: 'ladder', 'aria-label': 'Evidence: ' + b.tier }, TIERS.map(([id, cls, label], i) => h('li', { class: i <= at ? 'on ' + TIERS[at][1] : '', 'aria-current': i === at ? 'step' : null }, label))),
     h('p', { class: 'why' }, at < 0 ? 'Nothing found: ' + b.tier_reason + '.' : b.tier_reason[0].toUpperCase() + b.tier_reason.slice(1) + '.'),
@@ -279,7 +339,15 @@ async function showBrief() {
   ].filter(Boolean));
 }
 function tabs() {
-  return h('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, ACTIONS.map((a) => h('button', { class: 'btn', type: 'button', 'aria-pressed': String(a === view.action), onclick: () => open(a, view.target) }, a[0].toUpperCase() + a.slice(1))));
+  const back = h('button', { class: 'btn quiet', type: 'button', onclick: () => {
+    const current = $('hits').querySelector('[aria-current]');
+    view.target = view.action = view.scope = '';
+    briefRun++;
+    writeHash(true);
+    layout();
+    (current || $('q')).focus();
+  } }, view.q.trim() ? '← Results' : '← Search');
+  return h('div', { class: 'tabs', role: 'group', 'aria-label': 'View' }, back, ACTIONS.map((a) => h('button', { class: 'btn', type: 'button', 'aria-pressed': String(a === view.action), onclick: () => open(a, view.target) }, a[0].toUpperCase() + a.slice(1))));
 }
 function diffReport(d) {
   if (d.problem) return part('Your change', 0, 0, h('p', { class: 'empty' }, d.problem));
@@ -424,19 +492,26 @@ function notes(b) {
   return part('Notes', 0, 0, h('div', {}, rows, form));
 }
 
-function ageText(m) {
-  if (isStatic) return 'Public copy of ' + m.repos.length + (m.repos.length === 1 ? ' repository' : ' repositories');
-  const a = m.index_age_s, age = a === null || a === undefined ? '' : a < 90 ? 'just now' : a < 5400 ? Math.round(a / 60) + ' min ago' : a < 129600 ? Math.round(a / 3600) + ' h ago' : Math.round(a / 86400) + ' days ago';
-  return [age && 'Indexed ' + age, m.stale && 'older than HEAD', m.readonly && 'read-only'].filter(Boolean).join(', ');
-}
 async function start() {
-  try { meta = await source.meta(); } catch (e) { $('work').replaceChildren(h('p', { class: 'empty' }, e.message)); return; }
-  $('state').textContent = ageText(meta);
+  try { meta = await source.meta(); } catch (e) {
+    $('work').hidden = false;
+    $('work').replaceChildren(h('p', { class: 'empty' }, e.message));
+    return;
+  }
+  directory();
   $('repo').append(...meta.repos.map((r) => h('option', { value: r }, r)));
-  $('ask').addEventListener('submit', (e) => { e.preventDefault(); const q = $('q').value.trim(); if (q) open('investigate', q); });
-  let wait;
-  $('q').addEventListener('input', () => { clearTimeout(wait); wait = setTimeout(() => { view.q = $('q').value; writeHash(false); search(); }, 120); });
-  $('repo').addEventListener('change', () => { view.repo = $('repo').value; writeHash(true); search(); if (view.target) showBrief(); });
+  $('ask').addEventListener('submit', (e) => {
+    e.preventDefault();
+    clearTimeout(wait);
+    if (view.target || view.q !== $('q').value) query(false);
+    if (!view.q.trim()) $('q').focus();
+    else $('q').blur();
+  });
+  $('q').addEventListener('input', () => {
+    clearTimeout(wait);
+    wait = setTimeout(() => query(false), 120);
+  });
+  $('repo').addEventListener('change', () => query(true));
   document.addEventListener('keydown', (e) => { if (e.key === '/' && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { e.preventDefault(); $('q').focus(); } });
   addEventListener('popstate', readHash);
   readHash();
