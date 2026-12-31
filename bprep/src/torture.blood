@@ -1,0 +1,383 @@
+namespace bprep
+
+// `bprep torture-check --all`: runs this very binary against repositories with planted faults and holds it to its exit codes,
+// its receipt and its time. Every check has a repository of its own, so they run side by side; the time is measured alone.
+
+const CHECKS: [str; 15] = [
+    "clean_repo", "leaks_and_markers", "blood_function_limit", "blood_host_and_catch", "vacuous_asserts", "sql_status", "worktree_overlap",
+    "usage_errors", "base_range", "staged_content", "handle_envelope", "commit_guards", "release_hygiene", "text_integrity", "telemetry_event",
+]
+
+const LATENCY: str = "cold_latency_100_files"
+
+/// The time that a preflight of 100 changed files may take, with the start of the program.
+const MOST_MS: f64 = 1000.0
+
+@derive(std.Json)
+struct Verdict { name: str, ok: bool, detail: str, ms: f64 }
+
+@derive(std.Json)
+struct Torture { tool: str, version: str, ok: bool, passed: u64, total: u64, cold_ms: f64, warm_ms: f64, checks: Vec<Verdict> }
+
+/// The program under test, and the variables of this process without those of bloodtools.
+struct Tool { path: str, vars: Vec<str> }
+
+struct Ran { code: i64, out: str, err: str }
+
+fn bin_call(bin: Tool, args: Vec<str>, extra: Vec<str>) -> Ran needs { std.sys.Process } fails { Refusal } {
+    let cmd = std.sys.command(bin.path)
+    cmd.args = args.clone()
+    cmd.timeout_ns = 30_000_000_000
+    let vars = bin.vars.clone()
+    if extra.is_empty() { vars.push("BLOODTOOLS_TELEMETRY=0") }
+    for e in extra { vars.push(e.clone()) }
+    cmd.env = .Some(vars)
+    let done = std.sys.Process.run_status(cmd) catch { e => fail broken(e) }
+    let code: i64 = match done.status { .Code { code } => code.to_i64(), .Signal { number } => 128 + number.to_i64(), .Unknown => -1 }
+    Ran { code, out: done.stdout, err: done.stderr }
+}
+
+fn must(ok: bool, what: str) fails { Refusal } { if !ok { fail Refusal { why: what.clone() } } }
+
+/// Runs with `--json` and checks the exit code.
+fn receipt(bin: Tool, dir: str, more: Vec<str>, code: i64) -> Receipt needs { std.sys.Process } fails { Refusal } {
+    let args: Vec<str> = ["--repo", dir.clone(), "--json"]
+    for a in more { args.push(a.clone()) }
+    let ran = bin_call(bin, args, [])?
+    must(ran.code == code, "exit ${ran.code} in place of $code: ${shown_path(ran.err)}${shown_path(ran.out)}")?
+    std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "the receipt is not JSON" } }
+}
+
+fn count(r: Receipt, rule: str) -> u64 { r.findings.filter { f => f.rule == rule }.len() }
+
+fn expect(r: Receipt, rule: str, times: u64) fails { Refusal } {
+    must(count(r, rule) == times, "${count(r, rule)} findings of $rule in place of $times: ${shown_path(std.json.encode(r.findings))}")?
+}
+
+fn check(name: str, bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    match name {
+        "clean_repo" => clean_repo(bin, dir)?,
+        "leaks_and_markers" => leaks_and_markers(bin, dir)?,
+        "blood_function_limit" => blood_function_limit(bin, dir)?,
+        "blood_host_and_catch" => blood_host_and_catch(bin, dir)?,
+        "vacuous_asserts" => vacuous_asserts(bin, dir)?,
+        "sql_status" => sql_status(bin, dir)?,
+        "worktree_overlap" => worktree_overlap(bin, dir)?,
+        "usage_errors" => usage_errors(bin, dir)?,
+        "base_range" => base_range(bin, dir)?,
+        "staged_content" => staged_only(bin, dir)?,
+        "handle_envelope" => handle_envelope(bin, dir)?,
+        "commit_guards" => commit_guards(bin, dir)?,
+        "release_hygiene" => release_hygiene(bin, dir)?,
+        "text_integrity" => text_integrity(bin, dir)?,
+        "telemetry_event" => telemetry_event(bin, dir)?,
+        _ => fail Refusal { why: "there is no such check" },
+    }
+}
+
+fn clean_repo(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let head = seeded(dir, [("README.md", "# App\n\nSee [the code](src/app.py).\n"), ("src/app.py", "def one():\n    return 1\n")])?
+    let r = receipt(bin, dir, [], 0)?
+    must(r.ok && r.findings.is_empty() && r.head_sha == head && r.branch == "main", "a clean repository has findings or a wrong HEAD")?
+    let again = receipt(bin, "$dir/src", ["--tier", "release"], 0)?
+    must(again.reviewed_tree_hash == r.reviewed_tree_hash && again.repo_hash == r.repo_hash, "the same tree has two names")?
+    must(again.files_checked == 2, "the release tier checked ${again.files_checked} files in place of 2")?
+    put(dir, "src/new.py", "two = 2\n")?
+    let dirty = receipt(bin, dir, [], 0)?
+    must(dirty.reviewed_tree_hash != r.reviewed_tree_hash && dirty.files_checked == 1, "a new file does not change the name of the tree")?
+    "exit 0, one name for one tree"
+}
+
+fn leaks_and_markers(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("a.txt", "a\n")])?
+    let token = planted_token()
+    let home = planted_home()
+    put(dir, "deploy.sh", "#!/bin/sh\nexport TOKEN=$token\n")?
+    put(dir, "notes.md", "Look in $home/settings.\n")?
+    put(dir, "merge.py", "${marker("<")} HEAD\na = 1\n${marker("=")}\na = 2\n${marker(">")} topic\n")?
+    let r = receipt(bin, dir, ["--tier", "edit"], 1)?
+    expect(r, "secret_token", 1)?
+    expect(r, "personal_path", 1)?
+    expect(r, "conflict_marker", 3)?
+    must(r.findings.any({ f => f.rule == "secret_token" && f.path == "deploy.sh" && f.line == 2 }), "the finding does not name deploy.sh:2")?
+    for form in ["--json", "--quiet", "--handle"] {
+        let ran = bin_call(bin, ["--repo", dir.clone(), form.clone()], [])?
+        must(ran.code == 1, "$form gives exit ${ran.code} in place of 1")?
+        must(!ran.out.contains(token[4..].clone()) && !ran.err.contains(token[4..].clone()), "$form shows the secret")?
+        must(!ran.out.contains("kimberly") && !ran.err.contains("kimberly"), "$form shows the name of a home folder")?
+    }
+    "a token, a home folder and a conflict found, and none of them shown"
+}
+
+fn blood_function_limit(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("a.txt", "a\n")])?
+    put(dir, "src/fits.blood", "namespace app\n\n${blood_fn("fits", 450)}")?
+    let r = receipt(bin, dir, [], 0)?
+    expect(r, "blood_fn_lines", 0)?
+    put(dir, "src/near.blood", "namespace app\n\n${blood_fn("near", 500)}")?
+    let r = receipt(bin, dir, [], 0)?
+    must(r.warnings_count == 1 && r.errors_count == 0, "500 lines are not one warning")?
+    put(dir, "src/long.blood", "namespace app\n\n${blood_fn("long", 501)}")?
+    let r = receipt(bin, dir, [], 1)?
+    must(r.findings[0].path == "src/long.blood" && r.findings[0].line == 3 && r.findings[0].symbol == "long", "501 lines are not an error at src/long.blood:3 in long")?
+    "450 passes, 500 warns, 501 fails"
+}
+
+fn blood_host_and_catch(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("a.txt", "a\n")])?
+    let host = "{\n    provide { std.sys.Host } { work() }\n}\n"
+    put(dir, "src/main.blood", "namespace app\n\npub fn main() $host")?
+    put(dir, "src/app_tests.blood", "namespace app\n\ntest \"works\" $host")?
+    expect(receipt(bin, dir, [], 0)?, "blood_host_leak", 0)?
+    put(dir, "src/lib.blood", "namespace app\n\n// provide { std.sys.Host } in a comment is no leak.\nfn helper() $host")?
+    put(dir, "src/quiet.blood", "namespace app\n\nfn quiet() -> u64 { load() catch { _ => 0 } }\n")?
+    let r = receipt(bin, dir, [], 1)?
+    expect(r, "blood_host_leak", 1)?
+    expect(r, "blood_silent_catch", 1)?
+    must(r.findings.any({ f => f.path == "src/lib.blood" && f.line == 5 }), "the leak is not named at src/lib.blood:5")?
+    "main and tests may provide the host, a library may not"
+}
+
+fn vacuous_asserts(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("a.txt", "a\n")])?
+    put(dir, "tests/test_ok.py", "def test_ok():\n    # assert True\n    assert True is not None\n    assert Truely()\n")?
+    put(dir, "web/ok.test.ts", "it('is true', () => { expect(isTrue).toBe(true) })\n// expect(true).toBe(true)\n")?
+    expect(receipt(bin, dir, [], 0)?, "vacuous_assert", 0)?
+    put(dir, "tests/test_bad.py", "import time\n\ndef test_bad():\n    time.sleep(1)\n    assert True\n")?
+    put(dir, "web/bad.test.ts", "it('is empty', () => {\n  expect( true ).toBe( true )\n})\n")?
+    put(dir, "src/bad_tests.blood", "namespace app\n\ntest \"empty\" { assert true }\n")?
+    let r = receipt(bin, dir, [], 1)?
+    expect(r, "vacuous_assert", 3)?
+    expect(r, "sleep_in_test", 1)?
+    "found in Python, TypeScript and Blood, not in comments"
+}
+
+fn sql_status(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("a.txt", "a\n")])?
+    put(dir, "ok.sql", "UPDATE jobs SET status = 'done' WHERE id = 1 AND status = 'open';\nUPDATE jobs SET note = 'x' WHERE id = 1;\n")?
+    put(dir, "ok.py", "Q = \"UPDATE jobs SET status = %s WHERE id = %s AND status = %s\"\n")?
+    expect(receipt(bin, dir, [], 0)?, "sql_unguarded_status", 0)?
+    put(dir, "bad.sql", "SELECT 1;\nUPDATE jobs SET status = 'done' WHERE id = 1;\n")?
+    put(dir, "bad.ts", "const q = `UPDATE jobs SET status = $$1 WHERE id = $$2`\n")?
+    let r = receipt(bin, dir, [], 1)?
+    expect(r, "sql_unguarded_status", 2)?
+    must(r.findings.any({ f => f.path == "bad.sql" && f.line == 2 }), "the statement is not named at bad.sql:2")?
+    "a guarded status passes, an unguarded one fails"
+}
+
+fn worktree_overlap(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let files: [(str, str); 2] = [("a.txt", "a\n"), ("b.txt", "b\n")]
+    let main = "$dir/main"
+    let head = seeded(main, files)?
+    link_worktree(Linked { dir: main.clone(), tree: "$dir/other", name: "topic", oid: head }, files)?
+    put(main, "a.txt", "mine\n")?
+    put("$dir/other", "b.txt", "theirs\n")?
+    expect(receipt(bin, main, [], 0)?, "worktree_overlap", 0)?
+    put("$dir/other", "a.txt", "theirs\n")?
+    let r = receipt(bin, main, [], 0)?
+    expect(r, "worktree_overlap", 1)?
+    must(r.findings[0].path == "a.txt" && r.findings[0].message.contains("topic"), "the finding does not name a.txt and topic")?
+    let _ = receipt(bin, main, ["--strict"], 1)?
+    expect(receipt(bin, main, ["--tier", "edit"], 0)?, "worktree_overlap", 0)?
+    // Committed there and not here.
+    stage("$dir/other", ["a.txt"])?
+    let _ = commit("$dir/other", "theirs")?
+    expect(receipt(bin, main, [], 0)?, "worktree_overlap", 1)?
+    "a warning, and exit 1 with --strict"
+}
+
+fn usage_errors(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded("$dir/repo", [("a.txt", "a\n")])?
+    let calls: Vec<Vec<str>> = [
+        ["--base", "no-such-branch"], ["--base"], ["--base", "--json"], ["--repo", dir.clone()], ["--tier", "all"], ["--nope"], ["--json", "--json"],
+        ["--files", "gone.txt"], ["--files", "../x"], ["stray"], ["torture-check"], ["torture-check", "--al"],
+    ]
+    for call in calls {
+        let args: Vec<str> = if call[0] == "torture-check" || call[0] == "--repo" { [] } else { ["--repo=$dir/repo"] }
+        for a in call { args.push(a.clone()) }
+        let ran = bin_call(bin, args, [])?
+        let said = std.text.join(call, " ")
+        must(ran.code == 2 && ran.out.is_empty() && ran.err.starts_with("bprep: "), "exit ${ran.code} in place of 2 for $said")?
+    }
+    for flag in ["--help", "--version"] { must(bin_call(bin, [flag.clone()], [])?.code == 0, "$flag does not give exit 0")? }
+    "${calls.len()} wrong calls, each exit 2 with a reason"
+}
+
+fn base_range(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let first = seeded(dir, [("a.txt", "a\n")])?
+    branch_at(dir, "trunk", first)?
+    put(dir, "app.py", "home = \"${planted_home()}\"\n")?
+    stage(dir, [])?
+    let _ = commit(dir, "second")?
+    must(receipt(bin, dir, [], 0)?.files_checked == 0, "a clean checkout has files to check")?
+    let r = receipt(bin, dir, ["--base", "trunk"], 1)?
+    must(r.base_sha == first && r.files_checked == 1, "--base trunk does not check the one file of the branch")?
+    expect(r, "personal_path", 1)?
+    "a committed leak is found with --base"
+}
+
+fn staged_only(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("app.sh", "echo a\n")])?
+    put(dir, "app.sh", "echo ${planted_token()}\n")?
+    stage(dir, ["app.sh"])?
+    put(dir, "app.sh", "echo b\n")?
+    let r = receipt(bin, dir, [], 1)?
+    expect(r, "staged_drift", 1)?
+    expect(r, "secret_token", 1)?
+    must(r.findings[0].message.contains("staged version"), "the finding does not say that the secret is staged")?
+    let secret_file = ".${"env"}"
+    put(dir, secret_file, "PLAIN=1\n")?
+    expect(receipt(bin, dir, [], 1)?, "fenced_file_visible", 1)?
+    stage(dir, [secret_file])?
+    expect(receipt(bin, dir, [], 1)?, "fenced_file_staged", 1)?
+    "a secret that only the index has, and a staged settings file"
+}
+
+fn handle_envelope(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("a.txt", "a\n")])?
+    put(dir, "b.sh", "cd ${planted_home()}\ncurl -H 'x: ${planted_token()}'\n")?
+    let r = receipt(bin, dir, [], 1)?
+    let ran = bin_call(bin, ["--repo", dir.clone(), "--handle"], ["BLOODTOOLS_TELEMETRY=0", "BLOODTOOLS_TRACE_ID=trace-42"])?
+    let env = bsafe.handle.decode_envelope(ran.out.trim()) catch { e => fail Refusal { why: "the handle does not open: ${e.message()}" } }
+    must(env.kind is .Prep && !env.ok, "the handle has the wrong kind or verdict")?
+    must(env.tree_hash == r.reviewed_tree_hash && env.repo_hash == r.repo_hash, "the handle names another tree")?
+    must(env.trace_id == "trace-42", "the handle has lost the trace")?
+    let inner = std.json.decode<Receipt>(env.payload_json) catch { _ => fail Refusal { why: "the payload is not the receipt" } }
+    must(inner.errors_count == r.errors_count && inner.findings.len() == r.findings.len(), "the payload has other findings")?
+    must(!ran.out.contains(dir) && !env.payload_json.contains("kimberly") && !env.payload_json.contains("a1B2c3"), "the handle leaks")?
+    // One changed letter breaks the seal.
+    let torn = ran.out.trim().replace("\"ok\":false", "\"ok\":true")
+    must(torn != ran.out.trim(), "the handle has no verdict to forge")?
+    must((try bsafe.handle.decode_envelope(torn)).is_err(), "a forged verdict opens")?
+    "opens, names the tree, keeps the trace and leaks nothing"
+}
+
+fn commit_guards(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("package.blood", "Package {\n    version: \"1.2.0\"\n}\n"), ("LICENSE", "MIT\n"), ("logo/a.svg", "<svg/>\n"), ("docs/a.md", "# A\n")])?
+    put(dir, "package.blood", "Package {\n    version: \"1.3.0\"\n}\n")?
+    put(dir, "docs/b.md", "[a](a.md) [top](/docs/a.md#x) [web](https://example.com/a) `[no](no.md)`\n\n```\n[no](no.md)\n```\n")?
+    must(receipt(bin, dir, [], 0)?.findings.is_empty(), "good links and a newer version have findings")?
+    put(dir, "package.blood", "Package {\n    version: \"1.1.9\"\n}\n")?
+    put(dir, "LICENSE", "Other\n")?
+    put(dir, "logo/a.svg", "<svg></svg>\n")?
+    put(dir, "docs/b.md", "[a](a.md)\n[gone](gone.md)\n")?
+    let r = receipt(bin, dir, [], 1)?
+    expect(r, "package_version", 1)?
+    expect(r, "protected_file", 2)?
+    expect(r, "dead_link", 1)?
+    must(receipt(bin, dir, ["--tier", "edit"], 0)?.findings.is_empty(), "the edit tier has findings of the commit tier")?
+    put(dir, "package.blood", "Package {\n    version: \"next\"\n}\n")?
+    must(receipt(bin, dir, ["--files", "package.blood"], 1)?.errors_count == 1, "a version that is no version passes")?
+    "version, license, logo and links"
+}
+
+fn release_hygiene(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("old.md", "In ${planted_home()} it worked.\n"), ("src/old.blood", "namespace app\n\n${blood_fn("old", 501)}"), ("ok.txt", "ok\n")])?
+    must(receipt(bin, dir, [], 0)?.files_checked == 0, "the commit tier reads files that did not change")?
+    let r = receipt(bin, dir, ["--tier", "release"], 1)?
+    expect(r, "personal_path", 1)?
+    expect(r, "blood_fn_lines", 1)?
+    expect(r, "dirty_tree", 0)?
+    must(r.files_checked == 3, "${r.files_checked} files checked in place of 3")?
+    put(dir, "ok.txt", "changed\n")?
+    expect(receipt(bin, dir, ["--tier", "release"], 1)?, "dirty_tree", 1)?
+    "old leaks, old long functions and open edits"
+}
+
+fn text_integrity(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(dir, [("a.txt", "a\n")])?
+    put(dir, "blank.py", "a = 1  \nb = \"\"\"x  \n\"\"\"\n")?
+    // This declaration once kept the reader of an older library busy for ever.
+    put(dir, "loop.d.ts", "declare namespace A {\n  export { B as default }  \n}\n")?
+    let r = receipt(bin, dir, [], 0)?
+    expect(r, "trailing_space", 2)?
+    put(dir, "nul.json", "{\"a\":\"\0\"}\n")?
+    try { std.sys.Fs.write_atomic("$dir/bad.py", [35, 32, 255, 254, 10])? } catch { e => fail broken(e) }
+    try { std.sys.Fs.write_atomic("$dir/logo.png", [137, 80, 78, 71, 0, 255, 10])? } catch { e => fail broken(e) }
+    let r = receipt(bin, dir, [], 1)?
+    expect(r, "nul_byte", 1)?
+    expect(r, "broken_utf8", 1)?
+    must(r.files_skipped == 1, "a picture counts as text")?
+    "blanks warn, broken text fails, pictures are left alone"
+}
+
+/// The log line of a run: what btelemetry must know, and nothing that names a folder.
+fn telemetry_event(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded("$dir/repo", [("a.txt", "a\n")])?
+    let log = "$dir/events.jsonl"
+    let ran = bin_call(bin, ["--repo", "$dir/repo", "--tier", "edit"], ["BLOODTOOLS_TELEMETRY_FILE=$log", "BLOODTOOLS_TRACE_ID=trace-42", "BLOODTOOLS_PARENT_TOOL=bmerge"])?
+    must(ran.code == 0, "exit ${ran.code} in place of 0")?
+    let text = std.sys.Fs.read_text(log) catch { std.sys.IoError { .. } => fail Refusal { why: "no event was written" }, std.Malformed { .. } => fail Refusal { why: "the event is no text" } }
+    must(text.lines().len() == 1, "${text.lines().len()} events in place of 1")?
+    for part in ["\"tool\":\"bprep\"", "\"cmd\":\"edit\"", "\"handle_kind\":\"prep\"", "\"cache_state\":\"cold\"", "\"trace_id\":\"trace-42\"", "\"parent_tool\":\"bmerge\""] {
+        must(text.contains(part), "the event has no $part")?
+    }
+    must(!text.contains(dir), "the event names the folder of the repository")?
+    "one event with kind, cache state, trace and parent"
+}
+
+/// 100 changed files of several languages. The first run is the cold one: nothing has read these files before.
+fn latency(bin: Tool, dir: str) -> (f64, f64) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let files: Vec<(str, str)> = []
+    let ends: [str; 5] = ["py", "ts", "blood", "md", "sql"]
+    for i in 0..100u64 { files.push(("src/part${i / 10}/file$i.${ends[i % 5]}", "x\n")) }
+    let _ = seeded(dir, files)?
+    for (path, _) in files { put(dir, path, "value one two three = 4\n".repeat(200))? }
+    let took: Vec<f64> = []
+    for _ in 0..6 {
+        let from = std.sys.Clock.now()
+        let r = receipt(bin, dir, [], 0)?
+        took.push((std.sys.Clock.now() - from).to_f64() / 1_000_000.0)
+        must(r.files_checked == 100, "${r.files_checked} files checked in place of 100")?
+    }
+    let warm = took[1]
+    for t in took[1..] { if t < warm { warm = t } }
+    (took[0], warm)
+}
+
+fn since(from: u64) -> f64 needs { std.sys.Clock } { (std.sys.Clock.now() - from).to_f64() / 1_000_000.0 }
+
+fn judged(name: str, bin: Tool, root: str) -> Verdict needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let from = std.sys.Clock.now()
+    let dir = "$root/$name"
+    let (ok, detail) = try {
+        std.sys.Fs.make_dir_all(dir) catch { e => fail broken(e) }
+        (true, provide { bgit.PlainSystem } { check(name, bin, dir)? })
+    } catch { Refusal { why } => (false, why) }
+    Verdict { name: name.clone(), ok, detail, ms: since(from) }
+}
+
+fn torture(args: [str]) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refusal, std.sys.IoError } {
+    let json = false
+    let all = false
+    for a in args {
+        if a == "--all" && !all { all = true } else if a == "--json" && !json { json = true }
+        else if a == "--help" || a == "-h" { std.sys.Stdio.write_out(HELP)?; return 0 }
+        else { fail Refusal { why: "torture-check takes --all and --json, once each, not ${shown_path(a)}" } }
+    }
+    if !all { fail Refusal { why: "torture-check needs --all" } }
+    let bin = Tool { path: std.sys.Process.self_path()?, vars: ["$k=$v" for (k, v) in std.sys.Env.vars() if !k.starts_with("BLOODTOOLS_")] }
+    let tmp = std.r#test.TempDir.with_prefix("bprep-torture")?
+    let root = tmp.path()
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    // The time first, while nothing else runs.
+    let from = std.sys.Clock.now()
+    let cold = 0.0
+    let warm = 0.0
+    let timed = try {
+        let (first, next) = provide { bgit.PlainSystem } { latency(bin, "$root/latency")? }
+        cold = first
+        warm = next
+        Verdict { name: LATENCY, ok: first < MOST_MS, detail: "cold ${millis(first)}, warm ${millis(next)}, limit ${millis(MOST_MS)}", ms: since(from) }
+    } catch { Refusal { why } => Verdict { name: LATENCY, ok: false, detail: why, ms: since(from) } }
+    let names: Vec<str> = [n.clone() for n in CHECKS]
+    let done = std.tasks.par_map(names, { n => judged(n, bin, root) })
+    done.push(move timed)
+    let passed = done.filter { v => v.ok }.len()
+    let r = Torture { tool: "bprep", version: VERSION, ok: passed == done.len(), passed, total: done.len(), cold_ms: cold, warm_ms: warm, checks: done }
+    if json { std.sys.Stdio.write_out("${std.json.encode(r)}\n")? } else {
+        for v in r.checks { std.sys.Stdio.write_out("${if v.ok { "ok  " } else { "FAIL" }} ${v.name} (${millis(v.ms)}): ${v.detail}\n")? }
+        std.sys.Stdio.write_out("bprep torture-check: ${r.passed}/${r.total} passed\n")?
+    }
+    if r.ok { 0 } else { 1 }
+}

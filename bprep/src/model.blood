@@ -1,0 +1,58 @@
+namespace bprep
+
+pub const VERSION: str = "0.1.0"
+
+/// A call that cannot be carried out: a wrong flag, a wrong ref or no repository. The program exits with 2.
+pub struct Refusal { why: str }
+
+@derive(Copy, Eq, Show)
+pub enum Tier { Edit, Commit, Release }
+
+pub fn Tier.label(t: Tier) -> str { match t { .Edit => "edit", .Commit => "commit", .Release => "release" } }
+
+const ERROR: str = "error"
+const WARNING: str = "warning"
+
+/// One finding. `message` never holds the secret or the name that was found, only what kind of thing it is.
+@derive(Eq, Show, std.Json)
+pub struct Finding { rule: str, severity: str, path: str, line: u64, symbol: str, message: str }
+
+/// The answer of one run, in the order in which `--json` prints it.
+@derive(std.Json)
+pub struct Receipt {
+    tool: str,
+    version: str,
+    tier: str,
+    ok: bool,
+    strict: bool,
+    repo_hash: str,
+    head_sha: str,
+    base_ref: str,
+    base_sha: str,
+    branch: str,
+    reviewed_tree_hash: str,
+    files_checked: u64,
+    files_skipped: u64,
+    findings_count: u64,
+    errors_count: u64,
+    warnings_count: u64,
+    elapsed_ms: f64,
+    cache_state: str,
+    checks_run: Vec<str>,
+    notes: Vec<str>,
+    findings: Vec<Finding>,
+}
+
+fn finding(rule: str, severity: str, path: str, line: u64, message: str) -> Finding {
+    Finding { rule: rule.clone(), severity: severity.clone(), path: path.clone(), line, symbol: "", message: message.clone() }
+}
+
+/// Errors first, then by path, line and rule: the same tree always gives the same list.
+fn order_findings(a: Finding, b: Finding) -> std.Ordering {
+    if a.severity != b.severity { return if a.severity == ERROR { .Less } else { .Greater } }
+    let c = std.text.cmp(a.path, b.path)
+    if c != .Equal { return c }
+    let c = a.line.cmp(b.line)
+    if c != .Equal { return c }
+    std.text.cmp(a.rule, b.rule)
+}

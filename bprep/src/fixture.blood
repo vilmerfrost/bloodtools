@@ -1,0 +1,71 @@
+namespace bprep
+
+// Small repositories for the tests and for `bprep torture-check`. bgit makes them, so no git program is needed. Whatever looks
+// like a secret or a home folder is put together at run time: the sources of this package pass their own checks.
+
+fn broken(e: std.sys.IoError) -> Refusal { Refusal { why: "${e.path}: ${e.kind.message()}" } }
+
+fn put(dir: str, path: str, text: str) needs { std.sys.Fs } fails { Refusal } {
+    let full = "$dir/$path"
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(full) ?? dir)?
+        std.sys.Fs.write_atomic(full, std.bytes.of_str(text))?
+    } catch { e => fail broken(e) }
+}
+
+fn start_repo(dir: str) needs { std.sys.Fs } fails { Refusal } {
+    let _ = bgit.init(dir, bgit.InitOptions { branch: .Some("main") }) catch { e => fail git_refusal(e) }
+}
+
+/// Stages these paths, or everything when there are none. The fence of bgit is off, so that a secret file can be staged.
+fn stage(dir: str, paths: Vec<str>) needs { std.sys.Fs, bgit.System } fails { Refusal } {
+    let r = bgit.open(dir, bgit.Options { fence: .None }) catch { e => fail git_refusal(e) }
+    defer bgit.close(move r)
+    let _ = r.add(bgit.AddOptions { all: paths.is_empty(), paths: paths.clone(), force: true }) catch { e => fail git_refusal(e) }
+}
+
+/// Commits the index and gives the id of the commit.
+fn commit(dir: str, message: str) -> str needs { std.sys.Fs, bgit.System } fails { Refusal } {
+    let r = bgit.open(dir, bgit.Options { fence: .None }) catch { e => fail git_refusal(e) }
+    defer bgit.close(move r)
+    let who = bgit.ident.Who { name: .Some("Fixture"), email: .Some("fixture@example.com") }
+    let made = r.commit(bgit.CommitOptions { message: .Some(message.clone()), now: bgit.ident.Stamp { at: 1_700_000_000, zone: 0 }, author: who.clone(), committer: who.clone(), unsigned: true }) catch { e => fail git_refusal(e) }
+    made.oid.hex()
+}
+
+/// A repository with one commit of these files.
+fn seeded(dir: str, files: [(str, str)]) -> str needs { std.sys.Fs, bgit.System } fails { Refusal } {
+    start_repo(dir)?
+    for (path, text) in files { put(dir, path, text)? }
+    stage(dir, [])?
+    commit(dir, "first")?
+}
+
+/// Makes `name` point at the commit `oid`.
+fn branch_at(dir: str, name: str, oid: str) needs { std.sys.Fs } fails { Refusal } { put(dir, ".git/refs/heads/$name", "$oid\n")? }
+
+struct Linked { dir: str, tree: str, name: str, oid: str }
+
+/// A linked worktree at `tree` for the branch `name`, with the files of the commit that the index of `dir` holds.
+fn link_worktree(w: Linked, files: [(str, str)]) needs { std.sys.Fs } fails { Refusal } {
+    let Linked { dir, tree, name, oid } = w
+    branch_at(dir, name, oid)?
+    let admin = "$dir/.git/worktrees/$name"
+    put(dir, ".git/worktrees/$name/HEAD", "ref: refs/heads/$name\n")?
+    put(dir, ".git/worktrees/$name/commondir", "../..\n")?
+    put(dir, ".git/worktrees/$name/gitdir", "$tree/.git\n")?
+    try { let _ = std.sys.Fs.copy_file_with("$dir/.git/index", "$admin/index", std.sys.CopyOptions {})? } catch { e => fail broken(e) }
+    put(tree, ".git", "gitdir: $admin\n")?
+    for (path, text) in files { put(tree, path, text)? }
+}
+
+fn planted_token() -> str { std.text.join(["gh", "p_", "a1B2c3D4e5F6", "g7H8i9J0k1L2", "m3N4o5P6q7R8"], "") }
+
+fn planted_home() -> str { std.text.join(["", "Users", "kimberly", "work", "app"], "/") }
+
+fn marker(b: str) -> str { b.repeat(7) }
+
+/// A Blood function with exactly this many lines, from `fn` to its `}`.
+fn blood_fn(name: str, lines: u64) -> str {
+    "fn $name() -> u64 {\n    let n: u64 = 0\n${"    n += 1\n".repeat(lines - 4)}    n\n}\n"
+}

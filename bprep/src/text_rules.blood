@@ -1,0 +1,178 @@
+namespace bprep
+
+// Rules for every text file, and the links of Markdown.
+
+/// How many findings of one rule a file may give. The last one says how many more there are.
+const PER_RULE: u64 = 5
+
+/// A list of lines as findings, the first few on their own.
+fn report_lines(rule: str, severity: str, path: str, lines: [u64], message: str, mut out: Vec<Finding>) {
+    for i in 0..std.num.min(lines.len(), PER_RULE) {
+        let more = if i + 1 == PER_RULE && lines.len() > PER_RULE { " (and ${lines.len() - PER_RULE} more in this file)" } else { "" }
+        out.push(finding(rule, severity, path, lines[i], "$message$more"))
+    }
+}
+
+fn is_binary(s: [u8]) -> bool { std.bytes.find_byte(s, 0, std.num.min(s.len(), 8000), 0) < std.num.min(s.len(), 8000) }
+
+/// Whether the file is source by its name, so that a NUL byte or broken UTF-8 in it is damage. A .txt or .csv may have another
+/// encoding on purpose.
+fn is_source(path: str) -> bool {
+    if !(syntax_of(path) is .Plain) { return true }
+    for end in [".md", ".json", ".html", ".css"] { if path.ends_with(end) { return true } }
+    false
+}
+
+/// `<<<<<<< `, `=======` and `>>>>>>> ` at the start of a line. The middle one alone is a heading in Markdown.
+fn conflict_markers(path: str, s: [u8], starts: [u64], mut out: Vec<Finding>) {
+    if std.bytes.find(s, 0, s.len(), "<<<<<<<") == s.len() && std.bytes.find(s, 0, s.len(), ">>>>>>>") == s.len() { return }
+    let lines: Vec<u64> = []
+    let open = false
+    for k in 0..starts.len() {
+        let at = starts[k]
+        let after = at + 7
+        let alone = after >= s.len() || s[after] == ' ' || s[after] == '\n' || s[after] == '\r'
+        if !alone { continue }
+        if has(s, at, "<<<<<<<") { open = true; lines.push(k + 1) }
+        else if has(s, at, ">>>>>>>") { open = false; lines.push(k + 1) }
+        else if open && has(s, at, "=======") { lines.push(k + 1) }
+    }
+    report_lines("conflict_marker", ERROR, path, lines, "a merge conflict marker is still there", mut out)
+}
+
+fn secrets_and_homes(path: str, text: str, starts: [u64], is_test: bool, mut out: Vec<Finding>) {
+    let s: [u8] = text
+    let tokens = may_hold_token(s)
+    let bare = false
+    for end in [".sh", ".bash", ".zsh", ".yaml", ".yml", ".ini", ".cfg", ".conf", ".properties", ".toml"] { if path.ends_with(end) { bare = true } }
+    // Tests are full of made-up passwords. A long one is real until somebody says otherwise.
+    let least: u64 = if is_test { 24 } else { 8 }
+    let shapes: Vec<u64> = []
+    let values: Vec<u64> = []
+    let homes: Vec<u64> = []
+    let home = home_path(s, 0)
+    for k in 0..starts.len() {
+        let end = if k + 1 < starts.len() { starts[k + 1] - 1 } else { s.len() }
+        // A line of this length is data or built code. The shape of a token still counts there.
+        let line = text[starts[k]..end].clone()
+        if tokens && token_shape(line) { shapes.push(k + 1) }
+        else if line.len() < 4096 && secret_literal(line, bare, least) { values.push(k + 1) }
+        if home < end && home >= starts[k] { homes.push(k + 1); home = home_path(s, end) }
+    }
+    report_lines("secret_token", ERROR, path, shapes, "this looks like a real credential; remove it, and replace it where it was issued", mut out)
+    report_lines("secret_value", ERROR, path, values, "a secret name gets a literal value; read it from the environment or a secret store", mut out)
+    // Many web apps have pages below /home, so there it is only a warning.
+    let web = is_script(path) || path.ends_with(".html")
+    report_lines("personal_path", if web { WARNING } else { ERROR }, path, homes, "a path in somebody's home folder; use a relative path, ~ or $$HOME", mut out)
+}
+
+fn trailing_space(path: str, s: [u8], m: Masks, starts: [u64], mut out: Vec<Finding>) {
+    let first: u64 = 0
+    let count: u64 = 0
+    for k in 0..starts.len() {
+        let end = if k + 1 < starts.len() { starts[k + 1] - 1 } else { s.len() }
+        while end > starts[k] && (s[end - 1] == '\r' || s[end - 1] == '\n') { end -= 1 }
+        if end == starts[k] || (s[end - 1] != ' ' && s[end - 1] != '\t') || m.code[end - 1] == IN_TEXT { continue }
+        count += 1
+        if first == 0 { first = k + 1 }
+    }
+    if count > 0 { out.push(finding("trailing_space", WARNING, path, first, "$count line${if count == 1 { "" } else { "s" }} with blanks at the end, from this one on")) }
+}
+
+// ---- Links
+
+/// Whether a link of a Markdown file is one to a file of the repository.
+fn is_local(target: str) -> bool {
+    let s: [u8] = target
+    if s.len() == 0 || s[0] == '#' || s[0] == '?' || s[0] == '<' || s[0] == '{' || s[0] == '$' || has(s, 0, "//") { return false }
+    // `https:`, `mailto:` and all other schemes.
+    for i in 0..s.len() {
+        if s[i] == ':' { return false }
+        if s[i] == '/' || s[i] == '.' || s[i] == '#' { break }
+    }
+    true
+}
+
+fn unescaped(target: str) -> str {
+    let s: [u8] = target
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        if s[i] == '%' && i + 2 < s.len() && std.text.is_ascii_hexdigit(s[i + 1]) && std.text.is_ascii_hexdigit(s[i + 2]) {
+            out.push_byte(nibble(s[i + 1]) * 16 + nibble(s[i + 2]))
+            i += 3
+            continue
+        }
+        out.push_byte(s[i])
+        i += 1
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+fn nibble(b: u8) -> u8 { if b <= '9' { b - '0' } else { std.text.ascii_lower(b) - 'a' + 10 } }
+
+/// The targets on one line of Markdown: `[a](b)`, `[a]: b`, `src="b"` and `href="b"`.
+fn targets(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    // Code between backticks is an example.
+    let s: Vec<u8> = std.bytes.of_str(line)
+    let i: u64 = 0
+    while i < s.len() {
+        if s[i] != '`' { i += 1; continue }
+        let end = std.bytes.find_byte(s, i + 1, s.len(), '`')
+        if end >= s.len() { break }
+        for k in i..=end { s[k] = ' ' }
+        i = end + 1
+    }
+    let text = std.text.from_utf8_lossy(s)
+    let b: [u8] = text
+    let forms: [(str, u8); 3] = [("](", ')'), ("src=\"", '"'), ("href=\"", '"')]
+    for (open, close) in forms {
+        let at = std.bytes.find(b, 0, b.len(), open)
+        while at < b.len() {
+            let from = at + open.len()
+            let end = from
+            let round: u64 = 0
+            while end < b.len() && (b[end] != close || round > 0) && b[end] != ' ' { if b[end] == '(' { round += 1 }; if b[end] == ')' && round > 0 { round -= 1 }; end += 1 }
+            if end < b.len() && end > from { out.push(text[from..end].clone()) }
+            at = std.bytes.find(b, from, b.len(), open)
+        }
+    }
+    if text.starts_with("[") && !text.starts_with("[^") {
+        let at = text.find("]: ") ?? text.len()
+        if at < text.len() {
+            let from = skip_space(b, at + 2)
+            let end = from
+            while end < b.len() && !is_space(b[end]) { end += 1 }
+            if end > from { out.push(text[from..end].clone()) }
+        }
+    }
+    out
+}
+
+/// Links to files that are not there. A link that leaves the repository is one to a page of the host, such as `../../issues`.
+fn dead_links(top: str, path: str, text: str, starts: [u64], mut out: Vec<Finding>) needs { std.sys.Fs } {
+    let fence = false
+    let folder = std.path.parent(path) ?? ""
+    for k in 0..starts.len() {
+        let end = if k + 1 < starts.len() { starts[k + 1] - 1 } else { text.len() }
+        let line = text[starts[k]..end].clone()
+        let bare = line.trim()
+        if bare.starts_with("```") || bare.starts_with("~~~") { fence = !fence; continue }
+        if fence { continue }
+        for target in targets(line) {
+            if !is_local(target) { continue }
+            let plain = target[..std.num.min(target.find("#") ?? target.len(), target.find("?") ?? target.len())].clone()
+            if plain.is_empty() { continue }
+            let clean = unescaped(plain)
+            let rel = if clean.starts_with("/") { std.path.normalize(clean[1..].clone()) } else { std.path.normalize(std.path.join(folder, clean)) }
+            if rel == ".." || rel.starts_with("../") || rel.contains("\0") { continue }
+            if !(std.sys.Fs.exists(std.path.join(top, rel)) ?? true) {
+                out.push(finding("dead_link", ERROR, path, k + 1, "the link leads to ${shown_path(rel)}, which is not there"))
+            }
+        }
+    }
+}
+
+/// A path as it may stand in a message.
+fn shown_path(path: str) -> str { bsafe.handle.strip_home_paths(bsafe.redact.redact(path)) }

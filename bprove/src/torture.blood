@@ -1,0 +1,483 @@
+namespace bprove
+
+// `bprove torture-check --all`: runs this very binary on small repositories with known faults and holds it to its exit codes,
+// its receipt, its cleanup and its time. Every check has a repository and a pool of its own, so they run side by side; the
+// time is measured alone.
+
+const CHECKS: [str; 17] = [
+    "true_fix", "false_test", "broken_fix", "open_edits", "still_green", "flaky_fix", "timeout_reaps_group", "crash_is_swept", "signal_cleans_up",
+    "handle_envelope", "usage_errors", "exact_base", "kept_base", "doubtful_reds", "private_pool", "locked_folders", "telemetry_event",
+]
+
+const LATENCY: str = "pool_and_overhead"
+
+/// What bprove itself may take for a repository of 400 files, with the start of the program and the cleanup.
+const MOST_MS: f64 = 1000.0
+
+@derive(std.Json)
+struct Checked { name: str, ok: bool, detail: str, ms: f64 }
+
+@derive(std.Json)
+struct Torture { tool: str, version: str, ok: bool, passed: u64, total: u64, cold_ms: f64, warm_ms: f64, checks: Vec<Checked> }
+
+/// The program under test, and the variables of this process without those of bloodtools.
+struct Tool { path: str, vars: Vec<str> }
+
+struct Ran { code: i64, out: str, err: str }
+
+/// The folder of one check: the repository, a place for files of the commands, and the folder for temporary files, in which
+/// the pool lies.
+struct Room { bin: Tool, dir: str, repo: str, out: str }
+
+fn command_for(room: Room, args: Vec<str>, extra: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(room.bin.path)
+    cmd.args = args.clone()
+    cmd.timeout_ns = 60_000_000_000
+    let vars = room.bin.vars.clone()
+    vars.push("TMPDIR=${room.dir}/tmp")
+    vars.push("OUT=${room.out}")
+    if extra.is_empty() { vars.push("BLOODTOOLS_TELEMETRY=0") }
+    for e in extra { vars.push(e.clone()) }
+    cmd.env = .Some(vars)
+    cmd
+}
+
+fn call(room: Room, args: Vec<str>, extra: Vec<str>) -> Ran needs { std.sys.Process } fails { Refusal } {
+    let done = std.sys.Process.run_status(command_for(room, args, extra)) catch { e => fail broken(e) }
+    let code: i64 = match done.status { .Code { code } => code.to_i64(), .Signal { number } => 128 + number.to_i64(), .Unknown => -1 }
+    Ran { code, out: done.stdout, err: done.stderr }
+}
+
+fn must(ok: bool, what: str) fails { Refusal } { if !ok { fail Refusal { why: what.clone() } } }
+
+/// Runs a proof with `--json`, checks its exit code and verdict, and that it left nothing behind.
+fn proof(room: Room, flags: Vec<str>, command: Vec<str>, code: i64, verdict: str) -> Receipt needs { std.sys.Fs, std.sys.Process } fails { Refusal } {
+    let args: Vec<str> = ["--repo", room.repo.clone(), "--json"]
+    for f in flags { args.push(f.clone()) }
+    args.push("--")
+    for c in command { args.push(c.clone()) }
+    let ran = call(room, args, [])?
+    must(ran.code == code, "exit ${ran.code} in place of $code: ${ran.err}${ran.out}")?
+    let r = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "the receipt is not JSON" } }
+    must(r.verdict == verdict && r.exit_code.to_i64() == code && r.ok == (code == 0), "verdict ${r.verdict} in place of $verdict")?
+    if r.kept_base.is_empty() { no_leftovers(room)? }
+    r
+}
+
+/// The names in `runs`, where a finished proof leaves nothing.
+fn leftovers(room: Room) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for e in std.sys.Fs.list("${room.dir}/tmp") ?? Vec.new<std.sys.DirEntry>() {
+        for run in std.sys.Fs.list("${room.dir}/tmp/${e.name}/runs") ?? Vec.new<std.sys.DirEntry>() { out.push("${e.name}/runs/${run.name}") }
+    }
+    out
+}
+
+fn no_leftovers(room: Room) needs { std.sys.Fs } fails { Refusal } {
+    let left = leftovers(room)
+    must(left.is_empty(), "left behind: ${std.text.join(left, " ")}")?
+}
+
+/// Whether the processes whose ids stand in these files of `out` are gone. One that has just been killed may still need a moment.
+fn all_dead(room: Room, files: [str]) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { Refusal } {
+    for f in files {
+        let text = std.sys.Fs.read_text("${room.out}/$f") catch { std.sys.IoError { .. } => fail Refusal { why: "the command never wrote $f" }, std.Malformed { .. } => fail Refusal { why: "$f is no text" } }
+        let pid = std.num.parse_u64(text.trim()) catch { _ => fail Refusal { why: "$f holds no process id" } }
+        let alive = true
+        for _ in 0..100 {
+            alive = (try std.sys.Process.kill(pid, 0)).is_ok()
+            if !alive { break }
+            std.sys.Clock.sleep(std.time.Duration { ns: 10_000_000 })
+        }
+        must(!alive, "the process of $f still runs")?
+    }
+}
+
+fn check(name: str, room: Room) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    match name {
+        "true_fix" => true_fix(room)?,
+        "false_test" => false_test(room)?,
+        "broken_fix" => broken_fix(room)?,
+        "open_edits" => open_edits(room)?,
+        "still_green" => still_green(room)?,
+        "flaky_fix" => flaky_fix(room)?,
+        "timeout_reaps_group" => timeout_reaps_group(room)?,
+        "crash_is_swept" => crash_is_swept(room)?,
+        "signal_cleans_up" => signal_cleans_up(room)?,
+        "handle_envelope" => handle_envelope(room)?,
+        "usage_errors" => usage_errors(room)?,
+        "exact_base" => exact_base(room)?,
+        "kept_base" => kept_base(room)?,
+        "doubtful_reds" => doubtful_reds(room)?,
+        "private_pool" => private_pool(room)?,
+        "locked_folders" => locked_folders(room)?,
+        "telemetry_event" => telemetry_event(room)?,
+        _ => fail Refusal { why: "there is no such check" },
+    }
+}
+
+const TEST: str = "answer=$$(sh ./app.sh)\necho \"the answer is $$answer\"\ntest \"$$answer\" = 42\n"
+
+/// A repository with a program that answers wrongly and a test that shows it. Gives the commit.
+fn wrong_app(room: Room) -> str needs { std.sys.Fs, bgit.System } fails { Refusal } { seeded(room.repo, [("app.sh", "echo 41\n"), ("test.sh", TEST)])? }
+
+fn true_fix(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base = wrong_app(room)?
+    put(room.repo, "app.sh", "echo 42\n")?
+    let head = commit_all(room.repo, "fix")?
+    let r = proof(room, ["--base", base.clone()], ["sh", "test.sh"], 0, "PROVEN_RED_TO_GREEN")?
+    must(r.base_sha == base && r.head_sha == head && r.head_tree_hash == tree_hash(head, []), "the receipt names other commits")?
+    must(r.base_exit == 1 && r.head_exit == 0 && r.base_excerpt == "the answer is 41" && r.head_excerpt.is_empty(), "the receipt tells another story: ${std.json.encode(r)}")?
+    must(r.warnings.is_empty() && r.head_tree_stable, "a plain proof has warnings: ${std.text.join(r.warnings, "; ")}")?
+    let ran = call(room, ["--repo", room.repo.clone(), "--base", base, "--", "sh", "test.sh"], [])?
+    must(ran.code == 0 && ran.out.starts_with("bprove PROVEN_RED_TO_GREEN: ") && ran.out.contains("the answer is 41"), "the text form tells another story")?
+    "red on the base, green on the head, exit 0"
+}
+
+fn false_test(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base = wrong_app(room)?
+    put(room.repo, "app.sh", "echo 42\n")?
+    let r = proof(room, ["--base", base], ["sh", "-c", "sh app.sh"], 1, "BASE_ALREADY_GREEN")?
+    must(r.base_exit == 0 && r.head_exit == 0, "a side is not green")?
+    "a test that passes without the fix, exit 1"
+}
+
+fn broken_fix(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    put(room.repo, "app.sh", "echo 43\n")?
+    let r = proof(room, ["--base", "HEAD"], ["sh", "test.sh"], 1, "HEAD_FAILED")?
+    must(r.head_excerpt == "the answer is 43" && r.base_excerpt == "the answer is 41", "the excerpts are not those of both sides")?
+    "red on both sides, exit 1 with both outputs"
+}
+
+fn open_edits(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let head = wrong_app(room)?
+    put(room.repo, "app.sh", ". ./lib.sh\n")?
+    put(room.repo, "lib.sh", "echo 42\n")?
+    let before = picture(room.repo)?
+    let r = proof(room, ["--base", "main"], ["sh", "test.sh"], 0, "PROVEN_RED_TO_GREEN")?
+    must(picture(room.repo)? == before, "the proof changed the repository")?
+    let entries = [TreeEntry { path: "app.sh", state: content_state("100644", ". ./lib.sh\n") }, TreeEntry { path: "lib.sh", state: content_state("100644", "echo 42\n") }]
+    must(r.head_tree_hash == tree_hash(head, entries), "the tree hash does not cover the open edits")?
+    // A command that writes into the head changes what was proven, and the receipt says so.
+    let r = proof(room, ["--base", "main"], ["sh", "-c", "echo x > made.txt; sh test.sh"], 0, "PROVEN_RED_TO_GREEN")?
+    must(!r.head_tree_stable && r.warnings.any({ w => w.contains("made.txt") }), "a checkout that changed during the run is not named")?
+    "an uncommitted fix with a new file, and not one byte of the repository changed"
+}
+
+fn still_green(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = seeded(room.repo, [("app.sh", "echo 42\n"), ("test.sh", TEST)])?
+    put(room.repo, "app.sh", "printf '42\\n'\n")?
+    let _ = proof(room, ["--base", "HEAD", "--expect-base-pass"], ["sh", "test.sh"], 0, "PROVEN_STILL_GREEN")?
+    let r = proof(room, ["--base", "HEAD", "--expect-base-pass"], ["sh", "-c", "test $$BPROVE_SIDE = head"], 1, "BASE_FAILED")?
+    must(r.base_exit == 1, "the base did not fail")?
+    let _ = proof(room, ["--base", "HEAD", "--expect-base-pass"], ["false"], 1, "HEAD_FAILED")?
+    "exit 0 when both sides pass, exit 1 when one does not"
+}
+
+fn flaky_fix(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    // The head passes, fails, passes. The base always fails.
+    let script = "test $$BPROVE_SIDE = head || exit 1; echo x >> \"$$OUT/laps\"; test $$(wc -l < \"$$OUT/laps\") -ne 2"
+    let r = proof(room, ["--base", "HEAD", "--repeat", "3"], ["sh", "-c", script], 1, "HEAD_FAILED")?
+    must(r.head_runs == 2 && r.base_runs == 3, "${r.head_runs} runs on the head and ${r.base_runs} on the base in place of 2 and 3")?
+    // A base that is green once is no red base.
+    let script = "test $$BPROVE_SIDE = base || exit 0; echo x >> \"$$OUT/base\"; test $$(wc -l < \"$$OUT/base\") -eq 3"
+    let r = proof(room, ["--base", "HEAD", "--repeat=3"], ["sh", "-c", script], 1, "BASE_ALREADY_GREEN")?
+    must(r.base_runs == 3, "the third run of the base does not count")?
+    "a fix that fails in run 2 of 3, and a base that passes in run 3"
+}
+
+const HANG: str = "(sh -c 'echo $$$$ > \"$$OUT/grandchild.$$BPROVE_SIDE\"; sleep 300') & echo $$$$ > \"$$OUT/child.$$BPROVE_SIDE\"; sleep 300"
+
+fn timeout_reaps_group(room: Room) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    let from = std.sys.Clock.now()
+    let r = proof(room, ["--base", "HEAD", "--timeout", "500ms"], ["sh", "-c", HANG], 124, "TIMEOUT")?
+    let took = since(from)
+    must(took >= 500.0 && took < 10_000.0 && !r.timed_out.is_empty() && r.base_exit == -1, "it took ${millis(took)}")?
+    all_dead(room, ["child.base", "child.head", "grandchild.base", "grandchild.head"])?
+    // One side alone, and the other one does not have to wait for its own end.
+    let r = proof(room, ["--base", "HEAD", "--timeout", "500ms"], ["sh", "-c", "test $$BPROVE_SIDE = head && exit 0; sleep 300"], 124, "TIMEOUT")?
+    must(r.timed_out == "base" && r.head_exit == 0, "the side that hangs is not named")?
+    // A command that ends and leaves a process behind.
+    let r = proof(room, ["--base", "HEAD"], ["sh", "-c", "sleep 300 & echo $$! > \"$$OUT/left.$$BPROVE_SIDE\"; test $$BPROVE_SIDE = head"], 0, "PROVEN_RED_TO_GREEN")?
+    must(r.total_ms < 10_000.0, "the proof waited for a process in the background")?
+    all_dead(room, ["left.base", "left.head"])?
+    "exit 124 after ${millis(took)}, and no child or grandchild is alive"
+}
+
+fn wait_for(path: str) needs { std.sys.Clock, std.sys.Fs } fails { Refusal } {
+    for _ in 0..1000 {
+        if (try std.sys.Fs.lstat(path)) is .Ok(st) && st.len > 0 { return }
+        std.sys.Clock.sleep(std.time.Duration { ns: 10_000_000 })
+    }
+    fail Refusal { why: "the command did not start in 10 seconds" }
+}
+
+/// Starts a proof that hangs, sends it a signal once both sides run, and gives its end.
+fn struck(room: Room, signal: i32) -> std.sys.Exit needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { Refusal } {
+    let cmd = command_for(room, ["--repo", room.repo.clone(), "--base", "HEAD", "--", "sh", "-c", HANG], [])
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }) catch { e => fail broken(e) }
+    let end = try {
+        wait_for("${room.out}/grandchild.base")?
+        wait_for("${room.out}/grandchild.head")?
+        std.sys.Process.kill(std.sys.IoChild.pid(child).to_u64(), signal) catch { std.os.Errno { .. } => fail Refusal { why: "the signal could not be sent" } }
+        std.sys.IoChild.wait_within(mut child, 10_000_000_000) catch { e => fail broken(e) }
+    }
+    std.sys.IoChild.abort(move child)
+    end? ?? fail Refusal { why: "the proof still runs 10 seconds after signal $signal" }
+}
+
+fn crash_is_swept(room: Room) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    put(room.repo, "app.sh", "echo 42\n")?
+    let _ = struck(room, 9)?
+    must(leftovers(room).len() == 2, "a killed proof left ${leftovers(room).len()} things in place of a folder and its lock")?
+    // Nobody could stop its commands any more; that is up to this check.
+    for f in ["child.base", "child.head", "grandchild.base", "grandchild.head"] {
+        let pid = std.num.parse_u64((std.sys.Fs.read_text("${room.out}/$f") ?? "").trim()) catch { _ => fail Refusal { why: "$f holds no process id" } }
+        std.sys.Process.kill(pid, 9) ?? ()
+    }
+    // `proof` holds the next run to an empty folder.
+    let _ = proof(room, ["--base", "HEAD"], ["sh", "test.sh"], 0, "PROVEN_RED_TO_GREEN")?
+    "the next proof removes what a killed one left"
+}
+
+fn signal_cleans_up(room: Room) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    for (signal, code) in [(15i32, 143u8), (2i32, 130u8)] {
+        let end = struck(room, signal)?
+        must(end is .Code { code: got } && got == code, "signal $signal does not give exit $code")?
+        all_dead(room, ["child.base", "child.head", "grandchild.base", "grandchild.head"])?
+        no_leftovers(room)?
+        for f in ["grandchild.base", "grandchild.head"] { std.sys.Fs.remove("${room.out}/$f") catch { e => fail broken(e) } }
+    }
+    "SIGTERM gives 143 and Ctrl-C 130, with nothing left running or lying about"
+}
+
+fn handle_envelope(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base = wrong_app(room)?
+    put(room.repo, "app.sh", "echo 42\n")?
+    put(room.out, "secret.txt", "token ${planted_token()} in ${planted_home()}\n")?
+    let script = "cat \"$$OUT/secret.txt\"; pwd; sh test.sh"
+    let r = proof(room, ["--base", "HEAD"], ["sh", "-c", script.clone()], 0, "PROVEN_RED_TO_GREEN")?
+    must(r.base_excerpt.contains("token ") && r.base_excerpt.contains("<base>"), "the excerpt lost its text")?
+    let ran = call(room, ["--repo", room.repo.clone(), "--base", "HEAD", "--handle", "--", "sh", "-c", script], ["BLOODTOOLS_TELEMETRY=0", "BLOODTOOLS_TRACE_ID=trace-42"])?
+    must(ran.code == 0, "exit ${ran.code} in place of 0: ${ran.err}")?
+    let env = bsafe.handle.decode_envelope(ran.out.trim()) catch { e => fail Refusal { why: "the handle does not open: ${e.message()}" } }
+    must(env.kind is .Prove && env.ok && env.trace_id == "trace-42", "the handle has the wrong kind, verdict or trace")?
+    must(env.tree_hash == r.head_tree_hash && env.repo_hash == r.repo_hash, "the handle names another tree")?
+    let id = bsafe.handle.scope_hash(["bprove", base.clone(), base.clone(), r.head_tree_hash.clone(), "PROVEN_RED_TO_GREEN"])
+    must(env.handle_id == "bprove:${id[0..16]}", "the handle is not bound to the commits, the tree and the verdict")?
+    let text = bsafe.handle.decode_envelope(ran.out.trim()) catch { _ => fail Refusal { why: "the handle opens only once" } }
+    for form in [std.json.encode(r), ran.out.clone(), text.payload_json.clone()] {
+        must(!form.contains("a1B2c3") && !form.contains("kimberly") && !form.contains("bprove-pool"), "the secret, a home folder or the pool folder is in the output")?
+    }
+    must((try bsafe.handle.decode_envelope(ran.out.trim().replace("\"ok\":true", "\"ok\":false"))).is_err(), "a forged verdict opens")?
+    "opens, is bound to commits, tree and verdict, and leaks nothing"
+}
+
+fn usage_errors(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    let repo = "--repo=${room.repo}"
+    let calls: Vec<Vec<str>> = [
+        ["--base", "HEAD"], ["--base", "HEAD", "--"], ["--", "true"], ["--base", "no-such-branch", "--", "true"], ["--base", "--", "true"], ["--base", "HEAD", "true"],
+        ["--base", "HEAD", "--repeat", "0", "--", "true"], ["--base", "HEAD", "--repeat", "51", "--", "true"], ["--base", "HEAD", "--timeout", "5", "--", "true"],
+        ["--base", "HEAD", "--timeout", "0s", "--", "true"], ["--base", "HEAD", "--nope", "--", "true"], ["--base", "HEAD", "--base", "HEAD", "--", "true"],
+        ["--base", "HEAD", "--", "no-such-program-here"], ["--base", "HEAD", "--", "./test.sh"],
+    ]
+    for one in calls {
+        let args: Vec<str> = [repo.clone()]
+        for a in one { args.push(a.clone()) }
+        let ran = call(room, args, [])?
+        must(ran.code == 2 && ran.out.is_empty() && ran.err.starts_with("bprove: "), "exit ${ran.code} in place of 2 for ${std.text.join(one, " ")}")?
+        no_leftovers(room)?
+    }
+    must(call(room, ["--repo", room.out.clone(), "--base", "HEAD", "--", "true"], [])?.code == 2, "a folder outside of a repository is no error")?
+    // A flag of the command is not one of bprove.
+    must(call(room, [repo.clone(), "--base", "HEAD", "--", "echo", "--help"], [])?.code == 1, "bprove reads the flags of the command")?
+    "${calls.len() + 1} wrong calls, each exit 2 with a reason"
+}
+
+fn exact_base(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    try {
+        std.sys.Fs.make_dir_all("${room.repo}/deep/er")?
+        std.sys.Fs.symlink("deep/er/data.txt", "${room.repo}/link")?
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("${room.repo}/run.sh"), .CreateNew, 493)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, "#!/bin/sh\ntest $$BPROVE_SIDE = head\n")?
+    } catch { e => fail broken(e) }
+    let _ = seeded(room.repo, [("deep/er/data.txt", "old\n"), ("empty", ""), ("a b.txt", "blank\n"), ("deep/test.sh", "test $$BPROVE_SIDE = head\n")])?
+    put(room.repo, "deep/er/data.txt", "new\n")?
+    put(room.repo, "added.txt", "x\n")?
+    // Exit 7 says that the base is right in all points, and any other code which one is wrong.
+    let script = "test $$BPROVE_SIDE = head && exit 0; test -L link || exit 1; test \"$$(cat link)\" = old || exit 2; test -x run.sh || exit 3; test ! -x empty || exit 4; test -f 'a b.txt' || exit 5; test ! -e added.txt || exit 6; test -f .git/index || exit 8; test -z \"$$GIT_DIR\" || exit 9; exit 7"
+    for flags in ["--json", "--json", "--no-cow-pool"] {
+        let args: Vec<str> = ["--repo", room.repo.clone(), "--base", "HEAD", flags.clone(), "--", "sh", "-c", script.clone()]
+        let ran = call(room, args, ["BLOODTOOLS_TELEMETRY=0", "GIT_DIR=/nowhere"])?
+        must(ran.code == 0 && (ran.out.contains("\"base_exit\":7") || ran.out.contains("exit 7")), "the base is not the commit: ${ran.err}${ran.out}")?
+    }
+    // `./run.sh` is the one of each side, and a folder is the same one on both.
+    let _ = proof(room, ["--base", "HEAD"], ["./run.sh"], 0, "PROVEN_RED_TO_GREEN")?
+    let args: Vec<str> = ["--repo", "${room.repo}/deep", "--base", "HEAD", "--json", "--", "sh", "test.sh"]
+    must(call(room, args, [])?.code == 0, "a proof in a folder of the repository fails")?
+    put(room.repo, "fresh/a.txt", "x\n")?
+    must(call(room, ["--repo", "${room.repo}/fresh", "--base", "HEAD", "--", "true"], [])?.code == 2, "a folder that the base does not have is no error")?
+    "links, modes, names and folders as in the commit, from Git and from the pool"
+}
+
+fn kept_base(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    let r = proof(room, ["--base", "HEAD", "--keep-base-on-fail"], ["sh", "test.sh"], 1, "HEAD_FAILED")?
+    must((std.sys.Fs.read_text("${r.kept_base}/app.sh") ?? "") == "echo 41\n", "the base is not where the receipt says")?
+    must(leftovers(room).len() == 1, "more than the base is left")?
+    put(room.repo, "app.sh", "echo 42\n")?
+    let args: Vec<str> = ["--repo", room.repo.clone(), "--base", "HEAD", "--keep-base-on-fail", "--json", "--", "sh", "test.sh"]
+    let ran = call(room, args, [])?
+    must(ran.code == 0 && ran.out.contains("\"kept_base\":\"\"") && leftovers(room).len() == 1, "a proof that holds keeps its base, or the next one removed a base that was to stay")?
+    "kept after a failure and named, not kept after a proof"
+}
+
+fn doubtful_reds(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    put(room.repo, ".gitignore", "node_modules/\n")?
+    let _ = commit_all(room.repo, "ignore")?
+    put(room.repo, "tests/new.sh", "exit 0\n")?
+    let r = proof(room, ["--base", "HEAD"], ["sh", "tests/new.sh"], 0, "PROVEN_RED_TO_GREEN")?
+    must(r.warnings.any({ w => w.contains("does not have tests/new.sh") }), "no warning about a test that the base does not have")?
+    must(r.warnings.any({ w => w.contains("127") || w.contains("tests/new.sh") }), "no reason for the doubt")?
+    put(room.repo, "node_modules/a/index.js", "x\n")?
+    let r = proof(room, ["--base", "HEAD"], ["sh", "-c", "test -d node_modules"], 0, "PROVEN_RED_TO_GREEN")?
+    must(r.warnings.any({ w => w.contains("node_modules") }), "no warning about packages that the base does not have")?
+    let r = proof(room, ["--base", "HEAD"], ["sh", "-c", "test $$BPROVE_SIDE = head || no-such-program"], 0, "PROVEN_RED_TO_GREEN")?
+    must(r.base_exit == 127 && r.warnings.any({ w => w.contains("127") }), "no warning about a program that the base does not find")?
+    let r = proof(room, ["--base", "HEAD"], ["sh", "${room.repo}/test.sh"], 1, "HEAD_FAILED")?
+    must(r.warnings.any({ w => w.contains("full path") }), "no warning about a command that names the head")?
+    "a missing test, missing packages, a missing program and a full path are named"
+}
+
+fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    let args: Vec<str> = ["--repo", room.repo.clone(), "--base", "HEAD", "--", "true"]
+    must(call(room, args, [])?.code == 1, "the first run does not work")?
+    let pools = std.sys.Fs.list("${room.dir}/tmp") catch { e => fail broken(e) }
+    must(pools.len() == 1, "${pools.len()} folders in place of one pool")?
+    let pool = "${room.dir}/tmp/${pools[0].name}"
+    let st = std.sys.Fs.lstat(pool) catch { e => fail broken(e) }
+    must(st.mode & 63 == 0, "others can enter the pool")?
+    // A folder that others can write to may hold a base that somebody made up.
+    try {
+        std.sys.Fs.remove_tree(pool)?
+        std.sys.Fs.create_dir_mode(pool, 493)?
+    } catch { e => fail broken(e) }
+    must(call(room, args, [])?.code == 2, "an open pool is used")?
+    try {
+        std.sys.Fs.remove_tree(pool)?
+        std.sys.Fs.symlink(room.out, pool)?
+    } catch { e => fail broken(e) }
+    must(call(room, args, [])?.code == 2, "a pool behind a link is used")?
+    must((std.sys.Fs.list(room.out) ?? Vec.new<std.sys.DirEntry>()).is_empty(), "something was written through the link")?
+    "only a folder of this user that is closed to others"
+}
+
+fn locked_folders(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    put(room.repo, "app.sh", "echo 42\n")?
+    let script = "test $$BPROVE_SIDE = head && exit 0; mkdir -p ro/in no; echo x > ro/in/f; echo x > no/f; chmod 555 ro/in ro; chmod 000 no; exit 1"
+    let r = proof(room, ["--base", "HEAD"], ["sh", "-c", script], 0, "PROVEN_RED_TO_GREEN")?
+    must(r.warnings.is_empty(), "warnings: ${std.text.join(r.warnings, "; ")}")?
+    "folders without write or read rights are removed too"
+}
+
+/// The log line of a run: what btelemetry must know, and nothing that names a folder or the command.
+fn telemetry_event(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    let log = "${room.out}/events.jsonl"
+    let args: Vec<str> = ["--repo", room.repo.clone(), "--base", "HEAD", "--", "echo", "words-of-the-command"]
+    for cache in ["cold", "warm"] {
+        let ran = call(room, args, ["BLOODTOOLS_TELEMETRY_FILE=$log", "BLOODTOOLS_TRACE_ID=trace-42", "BLOODTOOLS_PARENT_TOOL=bmerge"])?
+        must(ran.code == 1, "exit ${ran.code} in place of 1")?
+        let text = std.sys.Fs.read_text(log) catch { std.sys.IoError { .. } => fail Refusal { why: "no event was written" }, std.Malformed { .. } => fail Refusal { why: "the event is no text" } }
+        for part in ["\"tool\":\"bprove\"", "\"cmd\":\"prove\"", "\"handle_kind\":\"prove\"", "\"cache_state\":\"$cache\"", "\"trace_id\":\"trace-42\"", "\"parent_tool\":\"bmerge\""] {
+            must(text.contains(part), "the event has no $part")?
+        }
+        must(!text.contains(room.dir) && !text.contains("words-of"), "the event names a folder or the command")?
+    }
+    "one event per run with kind, cache state, trace and parent"
+}
+
+@derive(Copy)
+struct Times { cold: f64, warm: f64, setup_cold: f64, setup_warm: f64 }
+
+/// 400 files. The first proof builds the base from Git, the next ones take it from the pool.
+fn latency(room: Room) -> Times needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let files: Vec<(str, str)> = []
+    for i in 0..400u64 { files.push(("src/part${i / 20}/file$i.txt", "line $i of a small file\n".repeat(40))) }
+    let _ = seeded(room.repo, files)?
+    let script: Vec<str> = ["sh", "-c", "test $$BPROVE_SIDE = head"]
+    let first = proof(room, ["--base", "HEAD"], script, 0, "PROVEN_RED_TO_GREEN")?
+    must(first.cache_state == "cold" && first.base_files == 400, "the first proof is not a cold one of 400 files")?
+    let t = Times { cold: first.overhead_ms, warm: 0.0, setup_cold: first.setup_ms, setup_warm: 0.0 }
+    for i in 0..5 {
+        let r = proof(room, ["--base", "HEAD"], script, 0, "PROVEN_RED_TO_GREEN")?
+        must(r.cache_state == "warm" && r.cow_method != "git", "the next proof does not use the pool")?
+        if i == 0 || r.overhead_ms < t.warm { t.warm = r.overhead_ms }
+        if i == 0 || r.setup_ms < t.setup_warm { t.setup_warm = r.setup_ms }
+    }
+    let r = proof(room, ["--base", "HEAD", "--no-cow-pool"], script, 0, "PROVEN_RED_TO_GREEN")?
+    must(r.cache_state == "cold" && r.cow_method == "git", "--no-cow-pool uses the pool")?
+    let _ = proof(room, ["--base", "HEAD"], ["false"], 1, "HEAD_FAILED")?
+    let _ = proof(room, ["--base", "HEAD", "--timeout=100ms"], ["sleep", "300"], 124, "TIMEOUT")?
+    must(t.setup_warm < t.setup_cold, "a base from the pool takes ${millis(t.setup_warm)} and one from Git ${millis(t.setup_cold)}")?
+    t
+}
+
+fn since(from: u64) -> f64 needs { std.sys.Clock } { (std.sys.Clock.now() - from).to_f64() / 1_000_000.0 }
+
+fn enter(bin: Tool, root: str, name: str) -> Room needs { std.sys.Fs } fails { Refusal } {
+    let dir = "$root/$name"
+    try { for f in ["repo", "out", "tmp"] { std.sys.Fs.make_dir_all("$dir/$f")? } } catch { e => fail broken(e) }
+    Room { bin: Tool { path: bin.path.clone(), vars: bin.vars.clone() }, repo: "$dir/repo", out: "$dir/out", dir }
+}
+
+fn judged(name: str, bin: Tool, root: str) -> Checked needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let from = std.sys.Clock.now()
+    let (ok, detail) = try { (true, provide { bgit.PlainSystem } { check(name, enter(bin, root, name)?)? }) } catch { Refusal { why } => (false, why) }
+    Checked { name: name.clone(), ok, detail, ms: since(from) }
+}
+
+fn torture(args: [str]) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refusal, std.sys.IoError } {
+    let json = false
+    let all = false
+    for a in args {
+        if a == "--all" && !all { all = true } else if a == "--json" && !json { json = true }
+        else if a == "--help" || a == "-h" { std.sys.Stdio.write_out(HELP)?; return 0 }
+        else { fail Refusal { why: "torture-check takes --all and --json, once each, not ${shown(a)}" } }
+    }
+    if !all { fail Refusal { why: "torture-check needs --all" } }
+    let bin = Tool { path: std.sys.Process.self_path()?, vars: ["$k=$v" for (k, v) in std.sys.Env.vars() if !k.starts_with("BLOODTOOLS_") && k != "TMPDIR"] }
+    let tmp = std.r#test.TempDir.with_prefix("bprove-torture")?
+    let root = tmp.path()
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    // The time first, while nothing else runs.
+    let from = std.sys.Clock.now()
+    let cold = 0.0
+    let warm = 0.0
+    let timed = try {
+        let t = provide { bgit.PlainSystem } { latency(enter(bin, root, LATENCY)?)? }
+        cold = t.cold
+        warm = t.warm
+        Checked { name: LATENCY, ok: t.cold < MOST_MS, detail: "400 files: cold ${millis(t.cold)} (setup ${millis(t.setup_cold)}), warm ${millis(t.warm)} (setup ${millis(t.setup_warm)}), limit ${millis(MOST_MS)}", ms: since(from) }
+    } catch { Refusal { why } => Checked { name: LATENCY, ok: false, detail: why, ms: since(from) } }
+    let names: Vec<str> = [n.clone() for n in CHECKS]
+    let done = std.tasks.par_map(names, { n => judged(n, bin, root) })
+    done.push(move timed)
+    let passed = done.filter { v => v.ok }.len()
+    let r = Torture { tool: "bprove", version: VERSION, ok: passed == done.len(), passed, total: done.len(), cold_ms: cold, warm_ms: warm, checks: done }
+    if json { std.sys.Stdio.write_out("${std.json.encode(r)}\n")? } else {
+        for v in r.checks { std.sys.Stdio.write_out("${if v.ok { "ok  " } else { "FAIL" }} ${v.name} (${millis(v.ms)}): ${v.detail}\n")? }
+        std.sys.Stdio.write_out("bprove torture-check: ${r.passed}/${r.total} passed\n")?
+    }
+    if r.ok { 0 } else { 1 }
+}

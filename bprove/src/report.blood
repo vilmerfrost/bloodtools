@@ -1,0 +1,50 @@
+namespace bprove
+
+/// Tenths of a millisecond are all that a clock on a busy machine can tell.
+fn millis(ms: f64) -> str {
+    let tenths = (ms * 10.0 + 0.5).to_u64()
+    "${tenths / 10}.${tenths % 10} ms"
+}
+
+fn ended(code: i64, runs: u64, repeat: u64) -> str {
+    let how = if code < 0 { "stopped" } else { "exit $code" }
+    if repeat > 1 { "$how in run $runs of $repeat" } else { how }
+}
+
+fn status_line(r: Receipt) -> str {
+    let v = [Verdict.ProvenRedToGreen, .ProvenStillGreen, .BaseAlreadyGreen, .BaseFailed, .HeadFailed, .Timeout]
+    let meaning = ""
+    for one in v { if one.label() == r.verdict { meaning = one.meaning() } }
+    let side = if r.timed_out.is_empty() { "" } else if r.timed_out == "both" { " on both sides" } else { " on the ${r.timed_out}" }
+    "bprove ${r.verdict}: $meaning$side"
+}
+
+fn indented(text: str) -> str { std.text.join(["    $l" for l in text.lines()], "\n") }
+
+pub fn human(r: Receipt) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_str("${status_line(r)}\n")
+    out.push_str("  base ${r.base_sha[0..12]}: ${ended(r.base_exit, r.base_runs, r.repeat)}, ${millis(r.base_ms)}\n")
+    out.push_str("  head ${if r.head_sha == "unborn" { r.head_sha.clone() } else { r.head_sha[0..12].clone() }}: ${ended(r.head_exit, r.head_runs, r.repeat)}, ${millis(r.head_ms)}, tree ${r.head_tree_hash}\n")
+    out.push_str("  total ${millis(r.total_ms)}, of which bprove ${millis(r.overhead_ms)} (${r.cache_state} base of ${r.base_files} files)\n")
+    for w in r.warnings { out.push_str("warning: $w\n") }
+    if !r.head_excerpt.is_empty() { out.push_str("end of the output on the head:\n${indented(r.head_excerpt)}\n") }
+    if !r.base_excerpt.is_empty() { out.push_str("end of the output on the base:\n${indented(r.base_excerpt)}\n") }
+    if !r.kept_base.is_empty() { out.push_str("the base stays in ${r.kept_base}\n") }
+    std.text.from_utf8_lossy(out)
+}
+
+/// A sealed envelope for the next tool. Its name comes from both commits, the exact tree of the head and the verdict. It is
+/// opened again before anybody gets it, so a bad one never leaves the program.
+pub fn envelope(r: Receipt, trace: str, now_ms: u64) -> str fails { Refusal } {
+    let id = bsafe.handle.scope_hash(["bprove", r.base_sha.clone(), r.head_sha.clone(), r.head_tree_hash.clone(), r.verdict.clone()])
+    let env = bsafe.handle.HandleEnvelope {
+        kind: .Prove, handle_id: "bprove:${id[0..16]}", repo_hash: r.repo_hash.clone(), tree_hash: r.head_tree_hash.clone(),
+        trace_id: trace.clone(), created_epoch_ms: now_ms, ok: r.ok,
+        summary: bsafe.handle.strip_home_paths(status_line(r)), payload_json: bsafe.handle.strip_home_paths(std.json.encode(r)),
+    }
+    let text = bsafe.handle.encode_envelope(env) catch { e => fail Refusal { why: e.message() } }
+    let back = bsafe.handle.decode_envelope(text) catch { e => fail Refusal { why: e.message() } }
+    if back.tree_hash != r.head_tree_hash || back.ok != r.ok { fail Refusal { why: "the handle does not name the tree that was proven" } }
+    text
+}

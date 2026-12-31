@@ -1,0 +1,34 @@
+Package {
+    name: "bprove"
+    version: "0.1.0"
+    toolchain: "0.0.28"
+    entry: "bprove.main"
+    src: "src"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    test_caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    ffi: Ffi { symbols: ["chmod", "geteuid"] }
+    deps: [
+        Dep {
+            name: "bsafe"
+            source: .Git { url: "https://github.com/vilmerfrost/bsafe.git", rev: "5909e486fe6172e4fce9e4db148a1c7afb95220c" }
+            caps: [.Fs]
+        }
+        Dep {
+            name: "btelemetry"
+            source: .Git { url: "https://github.com/vilmerfrost/btelemetry.git", rev: "550f76d80d85b262344aac10eccbf5ebeb0be5d8" }
+            caps: [.Clock, .Env, .Fs]
+            allow_ffi: true
+        }
+        Dep {
+            name: "bgit"
+            source: .Git { url: "https://github.com/vilmerfrost/bgit.git", rev: "5bd05a81d94407029a793f73423efec0121b298a" }
+            caps: [.Fs, .Scheduler]
+        }
+        Dep {
+            name: "bcow"
+            source: .Git { url: "https://github.com/vilmerfrost/bcow.git", rev: "f28baa02a8dd3a4c9e85d8f3233e2f0e7037311e" }
+            caps: [.Fs, .Scheduler]
+            allow_ffi: true
+        }
+    ]
+}

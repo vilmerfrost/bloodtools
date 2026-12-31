@@ -1,0 +1,129 @@
+namespace bprove
+
+// One proof: ask Git, build the base, run both sides at once, clean up, and say what it means.
+
+fn ms_of(ns: u64) -> f64 { (ns / 1000).to_f64() / 1000.0 }
+
+/// The folder of `--repo` below the top of the checkout, "" for the top itself.
+fn folder_in(top: str, repo: str) -> str needs { std.sys.Fs } fails { Refusal } {
+    let at = std.sys.Fs.resolve(repo) catch { e => fail io_refusal("--repo", e) }
+    if at == top { return "" }
+    if at.starts_with("$top/") { at[top.len() + 1..].clone() } else { fail Refusal { why: "--repo does not lie in the checkout" } }
+}
+
+fn below(dir: str, folder: str) -> str { if folder.is_empty() { dir.clone() } else { "$dir/$folder" } }
+
+struct Done { base: Ended, head: Ended, built: Built, setup_ns: u64, base_excerpt: str, head_excerpt: str }
+
+/// Runs a proof. `started` is the monotonic time at which the program began, so that the overhead counts all of its work.
+pub fn prove(o: Options, started: u64) -> Receipt
+    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { Refusal }
+{
+    let settings = settings_dir()
+    let place = bgit.repo.find(o.repo) catch { bgit.GitError { .. } => fail Refusal { why: "--repo does not lie in a Git repository" } }
+    if place.top.is_empty() { fail Refusal { why: "a bare repository has no head checkout" } }
+    let folder = folder_in(place.top, o.repo)?
+    let s = survey(place, o.base, settings)?
+    if s.head.unmerged.len() > 0 { fail Refusal { why: "the checkout has an unfinished merge (${shown(s.head.unmerged[0])}); finish it first" } }
+    if !folder.is_empty() && !s.base.folders.contains(folder) { fail Refusal { why: "the base has no folder ${shown(folder)}" } }
+    let vars = std.sys.Env.vars()
+    let root = pool_folder()?
+    let _ = sweep(root)
+    let desk = open_desk(root)?
+    let dir = desk.dir.clone()
+    let done = try { on_desk(o, place, s, folder, vars, root, dir, started)? } catch {
+        Refusal { why } => { let _ = close_desk(move desk, false); fail Refusal { why } },
+    }
+    let verdict = decide(o.expect_base_pass, done.base, done.head)
+    let keep = o.keep_base && verdict.exit() != 0
+    let warnings = doubts(o, place, s, folder, done)
+    // Both only wait for the disk: removing the files of the base, and asking whether the checkout is still the same.
+    let last = std.tasks.par_map([true, false], { look => last_step(look, place, settings, if keep { "" } else { dir }) })
+    if !close_desk(move desk, keep) { warnings.push("the base checkout could not be removed; the next proof tries again") }
+    let .Some(after) = last[0].clone() else { fail Refusal { why: "the checkout could not be read again after the run" } }
+    let stable = after.hash == s.head.hash
+    if !stable { warnings.push("the checkout changed while the command ran, so the proof is for the state before it: ${changed(s.head, after)}") }
+    if o.pool && !done.built.warm { tidy_pool(root, now_ms()) }
+    let total = std.sys.Clock.now() - started
+    let longest = std.num.max(done.base.ns, done.head.ns)
+    Receipt {
+        tool: "bprove", version: VERSION, ok: verdict.exit() == 0, verdict: verdict.label(), exit_code: verdict.exit(),
+        command: shown(std.text.join(o.command, " ")), folder: shown(folder),
+        repo_hash: repo_hash(place.common), base_ref: shown(o.base), base_sha: s.base.sha.clone(), base_tree: s.base.tree.clone(),
+        head_sha: s.head.sha.clone(), head_tree_hash: s.head.hash.clone(), head_tree_stable: stable,
+        base_exit: done.base.code, base_runs: done.base.runs, head_exit: done.head.code, head_runs: done.head.runs, repeat: o.repeat,
+        timed_out: if done.base.timed_out && done.head.timed_out { "both" } else if done.base.timed_out { "base" } else if done.head.timed_out { "head" } else { "" },
+        setup_ms: ms_of(done.setup_ns), base_ms: ms_of(done.base.ns), head_ms: ms_of(done.head.ns), total_ms: ms_of(total), overhead_ms: ms_of(total - std.num.min(longest, total)),
+        cache_state: if done.built.warm { "warm" } else { "cold" }, cow_method: done.built.method.clone(), base_files: s.base.files.len(),
+        base_excerpt: done.base_excerpt, head_excerpt: done.head_excerpt, kept_base: if keep { bsafe.handle.strip_home_paths("$dir/base") } else { "" }, warnings,
+    }
+}
+
+/// Looks at the checkout once more, or empties `dir`.
+fn last_step(look: bool, place: bgit.repo.Place, settings: str, dir: str) -> Option<Head> needs { std.sys.Fs, std.tasks.Tasks } {
+    if look { return try { .Some(head_state(place, settings)?) } catch { Refusal { .. } => .None } }
+    if !dir.is_empty() { empty_folders(dir) }
+    .None
+}
+
+fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns / 1_000_000, 0).to_u64() }
+
+fn on_desk(o: Options, place: bgit.repo.Place, s: Survey, folder: str, vars: [(str, str)], root: str, dir: str, started: u64) -> Done
+    needs { std.os.Libc, bcow.CowSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { Refusal }
+{
+    let checkout = "$dir/base"
+    let built = build_base(place, s.base, root, checkout, o.pool, now_ms())?
+    let lanes = [lane(.Base, below(checkout, folder), "$dir/base.log", vars), lane(.Head, below(place.top, folder), "$dir/head.log", vars)]
+    let race = Race { command: o.command.clone(), timeout_ns: o.timeout_ns, repeat: o.repeat, expect_base_pass: o.expect_base_pass }
+    let stop = std.sync.Atomic.new(false)
+    let setup_ns = std.sys.Clock.now() - started
+    let laps = std.tasks.par_map(lanes, { l => run_lane(l, race, stop) })
+    for l in laps { if !l.trouble.is_empty() { fail Refusal { why: l.trouble.clone() } } }
+    let (base, head) = (laps[0].ended, laps[1].ended)
+    // Without a program on the head there is no test at all.
+    if head.runs == 1 && head.ns == 0 && (head.code == 127 || head.code == 126) { fail Refusal { why: "the command does not start: ${shown(o.command[0])} is ${if head.code == 127 { "not there" } else { "no program" }}" } }
+    Done {
+        base, head, built, setup_ns,
+        base_excerpt: if base.code == 0 { "" } else { excerpt("$dir/base.log", checkout) },
+        head_excerpt: if head.code == 0 { "" } else { excerpt("$dir/head.log", checkout) },
+    }
+}
+
+/// Up to three paths that differ between two states of the checkout.
+fn changed(before: Head, after: Head) -> str {
+    let old: Set<str> = Set.new()
+    for p in before.dirty { old.insert(p.clone()) }
+    let fresh: Vec<str> = [shown(p) for p in after.dirty if !old.contains(p)]
+    if fresh.is_empty() { return "files with open edits have other content" }
+    if fresh.len() > 3 { return "${std.text.join(fresh[..3].to_vec(), ", ")} and ${fresh.len() - 3} more" }
+    std.text.join(fresh, ", ")
+}
+
+/// Reasons why the base may be red, or green, without the fix having to do with it. They do not change the verdict.
+fn doubts(o: Options, place: bgit.repo.Place, s: Survey, folder: str, d: Done) -> Vec<str> needs { std.sys.Fs } {
+    let out = d.built.warnings.clone()
+    if s.head.sha == s.base.sha && s.head.dirty.is_empty() { out.push("base and head are the same tree") }
+    if d.base.code == 127 || d.base.code == 126 { out.push("the base ended with ${d.base.code}: a program was missing or could not run there, so the test itself may never have run") }
+    let known: Set<str> = Set.new()
+    for f in s.base.files { known.insert(f.path.clone()) }
+    for f in s.base.folders { known.insert(f.clone()) }
+    for a in o.command {
+        if a.contains(place.top) { out.push("the command names the head checkout by its full path, so the base run used it too"); continue }
+        if a.is_empty() || a.starts_with("-") || a.starts_with("/") { continue }
+        // `tests/test_a.py::test_b` names a file too.
+        let file = std.path.normalize(below(folder, "")).clone()
+        let rel = std.path.normalize(std.path.join(if folder.is_empty() { "." } else { file }, a[..a.find("::") ?? a.len()].clone()))
+        if rel.starts_with("..") || known.contains(rel) || !(std.sys.Fs.exists("${place.top}/$rel") ?? false) { continue }
+        if d.base.code != 0 { out.push("the base does not have ${shown(rel)}, so it may be red for that reason alone") }
+    }
+    if d.base.code != 0 {
+        for name in ["node_modules", ".venv", "venv", "vendor"] {
+            for at in [name.clone(), if folder.is_empty() { name.clone() } else { "$folder/$name" }] {
+                if known.contains(at) || !(std.sys.Fs.exists("${place.top}/$at") ?? false) { continue }
+                out.push("the head has $at and the base does not, because Git ignores it; the base may be red for that reason alone")
+                if folder.is_empty() { break }
+            }
+        }
+    }
+    out
+}

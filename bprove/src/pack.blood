@@ -1,0 +1,127 @@
+namespace bprove
+
+// The Git folder of the base: a shallow repository with this one commit and a pack for its objects. It does not borrow the
+// objects of the user's repository, because bgit, and every tool that is built on it, refuses objects from outside. A test
+// that asks one of them would then be red on the base for no good reason.
+
+/// Where an object lies in the pack, and the checksum of its bytes there.
+@derive(Copy)
+struct Packed { oid: bgit.util.Oid, at: u64, crc: u32 }
+
+/// A pack that is being written. Its first bytes say how many objects there are, so that has to be known before.
+linear struct Pack { path: str, fd: std.os.Fd, sum: std.crypto.Sha1, waiting: Vec<u8>, at: u64, rows: Vec<Packed>, have: Set<bgit.util.Oid> }
+
+const FLUSH: u64 = 1_048_576
+
+fn push_be32(mut out: std.bytes.Bytes, v: u32) { for k in 0..4u32 { out.push_byte(((v >> (24 - 8 * k)) & 255).to_u8()) } }
+
+/// `name` is any name that no other pack of this folder has. Git does not see a pack before its index is there.
+fn open_pack(dir: str, name: str, count: u64) -> Pack needs { std.sys.Fs } fails { std.sys.IoError } {
+    let path = "$dir/pack-${std.enc.hex_str(std.crypto.sha1(name))}"
+    let head = std.bytes.Bytes.new()
+    head.push_str("PACK")
+    push_be32(mut head, 2)
+    push_be32(mut head, count.to_u32())
+    Pack { fd: std.sys.Fs.open("$path.pack", .CreateNew)?, path, sum: std.crypto.Sha1.new(), waiting: head.view_of().to_vec(), at: 12, rows: [], have: Set.new() }
+}
+
+fn Pack.flush(mut p: Pack) needs { std.sys.Fs } fails { std.sys.IoError } {
+    p.sum.update(p.waiting)
+    std.sys.Fs.write_all(p.fd, p.waiting)?
+    p.waiting.clear()
+}
+
+/// Adds an object unless the pack has it. It is not compressed: the pack lives for a day at most, and time counts here.
+fn Pack.add(mut p: Pack, oid: bgit.util.Oid, kind: u8, data: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !p.have.insert(oid) { return }
+    let from = p.waiting.len()
+    let left = data.len() >> 4
+    let first = (kind << 4) | (data.len() & 15).to_u8()
+    p.waiting.push(if left > 0 { first | 128 } else { first })
+    while left > 0 {
+        let low = (left & 127).to_u8()
+        left = left >> 7
+        p.waiting.push(if left > 0 { low | 128 } else { low })
+    }
+    let _ = std.compress.deflate.deflate_zlib_level_into(data, 0, mut p.waiting)
+    p.rows.push(Packed { oid, at: p.at, crc: std.hash.crc32(p.waiting.view_of()[from..]) })
+    p.at += p.waiting.len() - from
+    if p.waiting.len() >= FLUSH { p.flush()? }
+}
+
+fn drop_pack(move p: Pack) needs { std.sys.Fs } {
+    let Pack { fd, .. } = move p
+    std.sys.Fs.close_quiet(move fd)
+}
+
+/// Ends the pack and writes its index of version 2.
+fn Pack.finish(mut p: Pack) needs { std.sys.Fs } fails { std.sys.IoError } {
+    // Greater offsets need another table, and a share of a checkout does not come near.
+    if p.at >= 2_147_483_648 { fail std.sys.io(.Invalid, "a pack of 2 GiB") }
+    p.flush()?
+    let sum = p.sum.finish()
+    std.sys.Fs.write_all(p.fd, sum)?
+    p.rows.sort_by { a, b => a.oid.cmp(b.oid) }
+    let out = std.bytes.Bytes.with_capacity(1100 + p.rows.len() * 28)
+    out.push_bytes([255, 116, 79, 99])
+    push_be32(mut out, 2)
+    let names = std.bytes.Bytes.with_capacity(p.rows.len() * 20)
+    for r in p.rows { r.oid.push_raw(mut names) }
+    let seen: u64 = 0
+    for first in 0..256u64 {
+        while seen < p.rows.len() && names.view_of()[seen * 20].to_u64() <= first { seen += 1 }
+        push_be32(mut out, seen.to_u32())
+    }
+    out.push_bytes(names.view_of())
+    for r in p.rows { push_be32(mut out, r.crc) }
+    for r in p.rows { push_be32(mut out, r.at.to_u32()) }
+    out.push_bytes(sum)
+    let end = std.crypto.sha1(out.view_of())
+    out.push_bytes(end)
+    std.sys.Fs.write_atomic("${p.path}.idx", out)?
+}
+
+/// An index of version 2 without times and sizes. Git compares the content of a file then, once, and fills them in.
+fn index_bytes(files: [BaseFile]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(files.len() * 96 + 32)
+    out.push_str("DIRC")
+    push_be32(mut out, 2)
+    push_be32(mut out, files.len().to_u32())
+    for f in files {
+        for k in 0..10u32 { push_be32(mut out, if k == 6 { f.mode } else { 0 }) }
+        f.oid.push_raw(mut out)
+        let named = std.num.min(f.path.len(), 4095).to_u32()
+        out.push_byte((named >> 8).to_u8())
+        out.push_byte((named & 255).to_u8())
+        out.push_str(f.path)
+        bgit.index.pad(mut out, 62 + f.path.len())
+    }
+    let sum = std.crypto.sha1(out.view_of())
+    out.push_bytes(sum)
+    out
+}
+
+/// Makes the folder. The packs of the files come from the threads that write them.
+fn start_git_folder(b: Base, dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for f in ["objects/info", "objects/pack", "refs/heads", "refs/tags", "info"] { std.sys.Fs.make_dir_all("$dir/$f")? }
+    std.sys.Fs.write_atomic("$dir/config", "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n")?
+    std.sys.Fs.write_atomic("$dir/shallow", "${b.sha}\n")?
+    std.sys.Fs.write_atomic("$dir/index", index_bytes(b.files))?
+    std.sys.Fs.write_atomic("$dir/HEAD", "${b.sha}\n")?
+}
+
+/// The commit, its folders and its links in one pack.
+fn pack_frame(mut store: bgit.odb.Store, b: Base, dir: str) needs { std.sys.Fs } fails { bgit.GitError, std.sys.IoError } {
+    let links = b.files.filter { f => f.mode == bgit.tree.LINK }
+    let all: Set<bgit.util.Oid> = Set.new()
+    for t in b.trees { all.insert(t) }
+    for l in links { all.insert(l.oid) }
+    let p = open_pack("$dir/objects/pack", "frame", all.len() + 1)?
+    defer drop_pack(move p)
+    let data: Vec<u8> = []
+    store.want(b.oid, bgit.odb.COMMIT, mut data)?
+    p.add(b.oid, bgit.odb.COMMIT, data)?
+    for t in b.trees { store.want(t, bgit.odb.TREE, mut data)?; p.add(t, bgit.odb.TREE, data)? }
+    for l in links { store.want(l.oid, bgit.odb.BLOB, mut data)?; p.add(l.oid, bgit.odb.BLOB, data)? }
+    p.finish()?
+}

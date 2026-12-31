@@ -1,0 +1,115 @@
+namespace bprep
+
+// What other checkouts and other tools know: the linked worktrees of this repository, and the index that bbrain keeps for
+// all tools in `<git folder>/blood-index/v1`. Both are only read.
+
+struct Overlap { findings: Vec<Finding>, looked: u64, skipped: u64 }
+
+/// The files among `paths` that another worktree changes: not committed, or committed since the two branches parted.
+fn touched(w: bgit.Worktree, settings: str, head: str, paths: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
+    try {
+        let r = bgit.open(w.path, bgit.Options { settings: settings.clone() })?
+        defer bgit.close(move r)
+        let out: Set<str> = Set.new()
+        let st = r.status(bgit.StatusOptions { paths: paths.clone(), untracked: .Files, submodules: false })?
+        for e in st.entries { out.insert(e.path.clone()) }
+        for p in st.untracked { out.insert(p.clone()) }
+        let theirs = if w.head.oid is .Some(o) { o.hex() } else { head.clone() }
+        if theirs != head && head != "unborn" {
+            // Unrelated branches have no common commit, and then only the open edits count.
+            let list = r.changed_files(.Fork { from: head.clone(), to: theirs }, paths) catch { bgit.GitError { .. } => Vec.new<bgit.Changed>() }
+            for c in list { out.insert(c.path.clone()) }
+        }
+        .Some(out.items_view().to_vec())
+    } catch { bgit.GitError { .. } => .None }
+}
+
+fn worktree_name(w: bgit.Worktree) -> str {
+    if w.head.branch is .Some(full) { return if full.starts_with("refs/heads/") { full[11..].clone() } else { full.clone() } }
+    std.path.file_name(w.path) ?? "detached"
+}
+
+fn overlap(s: Scope, settings: str) -> Overlap needs { std.sys.Fs, std.tasks.Tasks } {
+    let out = Overlap { findings: [], looked: 0, skipped: 0 }
+    let mine: Vec<str> = [j.path.clone() for j in s.jobs if j.asked && j.full]
+    if mine.is_empty() { return out }
+    let others = try {
+        let r = bgit.open_at(s.place.clone(), bgit.Options { settings: settings.clone() })?
+        defer bgit.close(move r)
+        [w.clone() for w in r.worktrees()? if !w.bare && (std.sys.Fs.resolve(w.path) ?? w.path) != s.place.top]
+    } catch { bgit.GitError { .. } => { out.skipped = 1; return out } }
+    let found = std.tasks.par_map(others, { w => touched(w, settings, s.head, mine) })
+    let by_path: Map<str, Vec<str>> = Map.new()
+    for i in 0..others.len() {
+        // A worktree whose folder is gone changes nothing.
+        let .Some(list) = found[i].clone() else { if std.sys.Fs.exists(others[i].path) ?? true { out.skipped += 1 }; continue }
+        out.looked += 1
+        for p in list {
+            let names = by_path.lookup(p) ?? Vec.new<str>()
+            names.push(worktree_name(others[i]))
+            by_path.insert(p.clone(), names)
+        }
+    }
+    for (path, names) in by_path.entries() {
+        out.findings.push(finding("worktree_overlap", WARNING, path, 0, "the worktree ${shown_path(std.text.join(names, ", "))} changes this file too; agree on the order before both land"))
+    }
+    out
+}
+
+// ---- The shared index
+
+struct Shared { dir: str, warm: bool, overlay: Option<bsafe.index.WorktreeOverlay> }
+
+/// Looks for an index of exactly this commit. An older one would name symbols that moved.
+fn shared_index(place: bgit.repo.Place, head: str) -> Shared needs { std.sys.Fs } {
+    let dir = "${place.common}/blood-index/v1"
+    let overlay: Option<bsafe.index.WorktreeOverlay> = match try bsafe.index.read_overlay(dir, bsafe.index.worktree_hash(place.top)) {
+        .Ok(o) => if o.base_commit_sha == head { .Some(o) } else { .None },
+        .Err(_) => .None,
+    }
+    let warm = overlay is .Some(_) || (std.sys.Fs.exists(bsafe.index.snapshot_path("$dir/commits/$head")) ?? false)
+    Shared { dir, warm, overlay }
+}
+
+/// Names the function around each finding. The index answers when it has the same content, and else the file itself.
+fn name_symbols(mut list: Vec<Finding>, files: Map<str, Vec<u8>>, shared: Shared, head: str) needs { std.sys.Fs } {
+    let wanted: Set<str> = Set.new()
+    for f in list { if f.line > 0 && f.symbol.is_empty() && files.contains(f.path) { wanted.insert(f.path.clone()) } }
+    if wanted.is_empty() { return }
+    let known: Map<str, Vec<bsafe.index.SymbolEntry>> = Map.new()
+    let hashes: Map<str, str> = Map.new()
+    for p in wanted.items_view() { if files.get_view(p) is .Some(b) { hashes.insert(p.clone(), std.enc.hex_str(std.crypto.sha256(b.view_of())[0..16])) } }
+    if shared.overlay is .Some(o) {
+        take_symbols(o.added_files, o.symbols, hashes, mut known)
+        take_symbols(o.modified_files, o.symbols, hashes, mut known)
+    }
+    // The snapshot of a large repository is worth reading only when many files need it.
+    if shared.warm && wanted.len() > known.len() + 32 {
+        if (try bsafe.index.read_snapshot("${shared.dir}/commits/$head")) is .Ok(snap) { take_symbols(snap.files, snap.symbols, hashes, mut known) }
+    }
+    for p in wanted.items_view() {
+        // bsafe 0.4.0 never returns from `export { B as default }` in a namespace, so for scripts only the index answers.
+        if known.contains(p) || syntax_of(p) is .Web { continue }
+        if files.get_view(p) is .Some(b) {
+            if bsafe.index.extract_file_facts(p, b.view_of(), b.len(), 0) is .Some(facts) { known.insert(p.clone(), facts.symbols.clone()) }
+        }
+    }
+    for f in mut list {
+        if f.line == 0 || !f.symbol.is_empty() { continue }
+        let .Some(symbols) = known.get_view(f.path) else { continue }
+        let span: u64 = std.u64.MAX
+        for one in symbols {
+            if one.start_line <= f.line && f.line <= one.end_line && one.end_line - one.start_line < span { span = one.end_line - one.start_line; f.symbol = shown_path(one.name) }
+        }
+    }
+}
+
+fn take_symbols(files: [bsafe.index.FileEntry], symbols: [bsafe.index.SymbolEntry], hashes: Map<str, str>, mut known: Map<str, Vec<bsafe.index.SymbolEntry>>) {
+    let same: Map<str, Vec<bsafe.index.SymbolEntry>> = Map.new()
+    for f in files { if hashes.lookup(f.rel_path) is .Some(h) { if h == f.content_hash { same.insert(f.rel_path.clone(), []) } } }
+    if same.len() == 0 { return }
+    for one in symbols {
+        if same.lookup(one.file_path) is .Some(list) { list.push(one.clone()); same.insert(one.file_path.clone(), list) }
+    }
+    for (path, list) in same.entries() { known.insert(path.clone(), list.clone()) }
+}

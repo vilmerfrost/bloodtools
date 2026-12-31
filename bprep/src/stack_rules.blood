@@ -1,0 +1,122 @@
+namespace bprep
+
+// Rules for Python, JavaScript, TypeScript and SQL. Each one names a thing that has no good reading.
+
+/// Whether nothing but the end of a statement stands behind `at`.
+fn ends_statement(code: [u8], at: u64) -> bool {
+    let i = at
+    while i < code.len() && (code[i] == ' ' || code[i] == '\t' || code[i] == '\r') { i += 1 }
+    i >= code.len() || code[i] == '\n' || code[i] == ',' || code[i] == ';' || code[i] == ')' || code[i] == '}'
+}
+
+/// The code of a statement with all blanks gone, so that `expect( true )` and `expect(true)` are one text.
+fn packed(code: [u8], from: u64, most: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    let i = from
+    while i < code.len() && code[i] != '\n' && out.len() < most { if !is_space(code[i]) { out.push_byte(code[i]) }; i += 1 }
+    std.text.from_utf8_lossy(out)
+}
+
+const VACUOUS_JS: [str; 9] = [
+    "expect(true).toBe(true)", "expect(true).toEqual(true)", "expect(true).toStrictEqual(true)", "expect(true).toBeTruthy()",
+    "expect(false).toBe(false)", "expect(false).toBeFalsy()", "expect(1).toBe(1)", "assert(true)", "assert.ok(true)",
+]
+
+fn python_rules(path: str, code: [u8], starts: [u64], is_test: bool, mut out: Vec<Finding>) {
+    let i = find_word(code, 0, "assert")
+    while i < code.len() {
+        let v = skip_space(code, i + 6)
+        if has(code, v, "True") && ends_statement(code, v + 4) { out.push(vacuous(path, line_of(starts, i))) }
+        i = find_word(code, i + 6, "assert")
+    }
+    i = std.bytes.find(code, 0, code.len(), "assertTrue(")
+    while i < code.len() {
+        if packed(code, i, 24).starts_with("assertTrue(True)") { out.push(vacuous(path, line_of(starts, i))) }
+        i = std.bytes.find(code, i + 11, code.len(), "assertTrue(")
+    }
+    if !is_test { return }
+    i = std.bytes.find(code, 0, code.len(), "time.sleep(")
+    while i < code.len() {
+        if i == 0 || !is_name(code[i - 1]) {
+            out.push(finding("sleep_in_test", WARNING, path, line_of(starts, i), "a test that sleeps is slow, and red on a busy machine; wait for the event itself"))
+        }
+        i = std.bytes.find(code, i + 11, code.len(), "time.sleep(")
+    }
+}
+
+fn script_rules(path: str, code: [u8], starts: [u64], mut out: Vec<Finding>) {
+    for word in ["expect", "assert"] {
+        let i = find_word(code, 0, word)
+        while i < code.len() {
+            let text = packed(code, i, 48)
+            for bad in VACUOUS_JS { if text.starts_with(bad) { out.push(vacuous(path, line_of(starts, i))); break } }
+            i = find_word(code, i + word.len(), word)
+        }
+    }
+}
+
+// ---- UPDATE .. SET status
+
+/// The end of the statement at `i`: its semicolon, or the end of the string that it stands in. Strings that only blanks,
+/// `+` or a line end divide are one text.
+fn statement_end(code: [u8], said: [u8], i: u64, in_text: bool) -> u64 {
+    let k = i
+    while k < said.len() && k < i + 4096 {
+        if said[k] == ';' && (code[k] == IN_TEXT) == in_text { return k }
+        if in_text && code[k] != IN_TEXT && code[k] != '\n' {
+            let next = k
+            while next < code.len() && (is_space(code[next]) || code[next] == '+' || code[next] == '\\') { next += 1 }
+            if next >= code.len() || code[next] != IN_TEXT { return k }
+            k = next
+            continue
+        }
+        k += 1
+    }
+    k
+}
+
+/// Whether `UPDATE` at `i` begins a statement, and is not a word in a sentence.
+fn begins_statement(code: [u8], said: [u8], i: u64, in_text: bool) -> bool {
+    let k = i
+    while k > 0 && is_space(said[k - 1]) && said[k - 1] != '\n' { k -= 1 }
+    if k == 0 { return true }
+    let b = said[k - 1]
+    b == '\n' || b == ';' || b == '(' || b == ')' || (in_text && is_quote(b))
+}
+
+/// An `UPDATE` that sets a status and does not say which status it expects. Two workers can then both finish the same job,
+/// or a late one can bring a closed order back.
+fn sql_rules(path: str, m: Masks, starts: [u64], pure: bool, mut out: Vec<Finding>) {
+    let said: [u8] = m.said
+    let code: [u8] = m.code
+    let i = find_word(said, 0, "update")
+    while i < said.len() {
+        let at = i
+        i = find_word(said, at + 6, "update")
+        let in_text = code[at] == IN_TEXT
+        // In a file of statements a string is data, and in a program a statement is a string.
+        if in_text == pure || !begins_statement(code, said, at, in_text) { continue }
+        // Only the statement itself: a built bundle has thousands of these words in one line.
+        let part = said[at..statement_end(code, said, at, in_text)]
+        let end = part.len()
+        let set = find_word(part, 6, "set")
+        if set >= end || set > 240 { continue }
+        let where = find_word(part, set + 3, "where")
+        let name = ""
+        for column in ["status", "state"] {
+            let c = find_word(part, set + 3, column)
+            while c < where {
+                let next = c + column.len()
+                while next < where && (is_quote(part[next]) || is_space(part[next])) { next += 1 }
+                if next < where && part[next] == '=' { name = column.clone(); break }
+                c = find_word(part, next, column)
+            }
+            if name.len() > 0 { break }
+        }
+        if name.is_empty() { continue }
+        let guarded = where < end && (find_word(part, where, name) < end || find_word(part, where, "version") < end)
+        if !guarded {
+            out.push(finding("sql_unguarded_status", ERROR, path, line_of(starts, at), "UPDATE sets $name without checking the old one; add AND $name = .. (or a version) to WHERE, and check the number of rows"))
+        }
+    }
+}

@@ -1,0 +1,149 @@
+namespace bprove
+
+// Runs the command on one side. Each run is the leader of a process group of its own, and the whole group ends with it, so
+// nothing that a test started in the background outlives the proof.
+
+/// A run that prints more than this is stopped before it fills the disk.
+const MAX_LOG: u64 = 1_073_741_824
+
+const TURN_NS: u64 = 10_000_000
+
+/// Variables that a Git hook sets, with which a command in the base would work on the repository, and those that each side gets
+/// anew.
+const DROPPED_VARS: [str; 13] = [
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX",
+    "GIT_QUARANTINE_PATH", "GIT_NAMESPACE", "PWD", "OLDPWD", "BPROVE_SIDE", "BLOODTOOLS_PARENT_TOOL",
+]
+
+/// One side: where the command runs, where its output goes, and its variables.
+struct Lane { side: Side, dir: str, log: str, vars: Vec<str> }
+
+struct Race { command: Vec<str>, timeout_ns: u64, repeat: u64, expect_base_pass: bool }
+
+fn lane(side: Side, dir: str, log: str, vars: [(str, str)]) -> Lane {
+    let own: Vec<str> = ["PWD=$dir", "BPROVE_SIDE=${side.label()}", "BLOODTOOLS_PARENT_TOOL=bprove"]
+    for (k, v) in vars {
+        let dropped = false
+        for name in DROPPED_VARS { if k == name { dropped = true } }
+        if !dropped { own.push("$k=$v") }
+    }
+    Lane { side, dir: dir.clone(), log: log.clone(), vars: own }
+}
+
+/// `trouble` is why nothing can be said about this side.
+struct Lap { ended: Ended, trouble: str = "" }
+
+/// Runs until every repetition agrees or one of them decides the matter. `stop` ends the other side after a timeout, because
+/// the verdict is clear then.
+fn run_lane(l: Lane, race: Race, stop: std.sync.Atomic<bool>) -> Lap needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let total = Ended {}
+    while total.runs < race.repeat {
+        let one = run_once(l, race, stop)
+        total.runs += 1
+        total.ns += one.ended.ns
+        total.code = one.ended.code
+        total.timed_out = one.ended.timed_out
+        if !one.trouble.is_empty() { return Lap { ended: total, trouble: one.trouble } }
+        if total.timed_out { stop.store(true, .Release); break }
+        let wanted_green = l.side == .Head || race.expect_base_pass
+        if total.code < 0 || (total.code == 0) != wanted_green { break }
+    }
+    Lap { ended: total }
+}
+
+fn run_once(l: Lane, race: Race, stop: std.sync.Atomic<bool>) -> Lap needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let program = race.command[0].clone()
+    // `./test.sh` means the one of this side.
+    let cmd = std.sys.command(if program.contains("/") && !program.starts_with("/") { std.path.join(l.dir, program) } else { program })
+    cmd.args = race.command[1..].to_vec()
+    cmd.cwd = l.dir.clone()
+    cmd.env = .Some(l.vars.clone())
+    let from = std.sys.Clock.now()
+    let child = match try std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: l.log.clone() }, stderr: .MergeStdout, own_group: true, reset_sigpipe: true }) {
+        .Ok(c) => move c,
+        // The codes of a shell for a program that is not there and one that cannot run.
+        .Err(e) => {
+            if e.kind is .NotFound || e.kind is .NotDir { return Lap { ended: Ended { code: 127 } } }
+            if e.kind is .Denied { return Lap { ended: Ended { code: 126 } } }
+            return Lap { ended: Ended {}, trouble: "the command does not start: ${e.kind.message()}" }
+        },
+    }
+    loop {
+        let .Some(active) = std.sys.IoChild.abort_if_cancelled(move child) else { return Lap { ended: Ended { ns: std.sys.Clock.now() - from }, trouble: "interrupted" } }
+        child = move active
+        let used = std.sys.Clock.now() - from
+        if used >= race.timeout_ns || stop.load(.Acquire) {
+            let late = used >= race.timeout_ns
+            std.sys.IoChild.abort(move child)
+            return Lap { ended: Ended { timed_out: late, ns: used } }
+        }
+        match try std.sys.IoChild.wait_within(mut child, std.num.min(TURN_NS, race.timeout_ns - used)) {
+            .Ok(.None) => {
+                if (try std.sys.Fs.lstat(l.log)) is .Ok(st) && st.len > MAX_LOG {
+                    std.sys.IoChild.abort(move child)
+                    return Lap { ended: Ended { ns: used }, trouble: "the command printed more than 1 GiB on the ${l.side.label()}" }
+                }
+            },
+            .Ok(.Some(status)) => {
+                let ns = std.sys.Clock.now() - from
+                // The leader is gone; this ends what it left running.
+                std.sys.IoChild.abort(move child)
+                let code: i64 = match status { .Code { code } => code.to_i64(), .Signal { number } => 128 + number.to_i64(), .Unknown => 255 }
+                return Lap { ended: Ended { code, ns } }
+            },
+            .Err(e) => {
+                std.sys.IoChild.abort(move child)
+                return Lap { ended: Ended { ns: used }, trouble: "the command cannot be watched: ${e.kind.message()}" }
+            },
+        }
+    }
+}
+
+// ---- What the reader sees of the output
+
+const EXCERPT_LINES: u64 = 24
+const EXCERPT_WIDTH: u64 = 240
+
+/// The end of a log without secrets, colours and personal paths. `dir` is written as `<base>`.
+fn excerpt(log: str, dir: str) -> str needs { std.sys.Fs } {
+    let raw = try {
+        let fd = std.sys.Fs.open(log, .Read)?
+        defer std.sys.Fs.close_quiet(move fd)
+        let size = std.sys.Fs.size(fd)?
+        let from = size - std.num.min(size, 65536)
+        let tail = std.bytes.Bytes.new()
+        let _ = std.sys.Fs.read_at(fd, from, 65536, mut tail)?
+        std.text.from_utf8_lossy(tail.view_of())
+    } catch { std.sys.IoError { .. } => return "" }
+    let safe = shown(plain(raw).replace(dir, "<base>"))
+    let lines: Vec<str> = [l.trim_end() for l in safe.lines() if !l.trim().is_empty()]
+    let first = lines.len() - std.num.min(lines.len(), EXCERPT_LINES)
+    let kept: Vec<str> = [clipped(l) for l in lines[first..]]
+    std.text.join(kept, "\n")
+}
+
+fn clipped(line: str) -> str {
+    if line.len() <= EXCERPT_WIDTH { return line.clone() }
+    let end = EXCERPT_WIDTH
+    while !std.text.is_char_boundary(line, end) { end -= 1 }
+    "${line[..end]}.."
+}
+
+/// The text without escape sequences and other marks for a terminal.
+fn plain(text: str) -> str {
+    let s: [u8] = text
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s[i]
+        i += 1
+        if b == 27 {
+            if i < s.len() && s[i] == '[' { i += 1; while i < s.len() && (s[i] < 64 || s[i] > 126) { i += 1 } }
+            else if i < s.len() && s[i] == ']' { while i < s.len() && s[i] != 7 && s[i] != 27 && s[i] != '\n' { i += 1 }; if i < s.len() && s[i] == 27 { i += 1 } }
+            if i < s.len() && s[i] != '\n' { i += 1 }
+            continue
+        }
+        if b >= 32 && b != 127 || b == '\n' || b == '\t' { out.push_byte(b) }
+    }
+    std.text.from_utf8_lossy(out)
+}

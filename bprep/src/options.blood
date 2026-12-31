@@ -1,0 +1,87 @@
+namespace bprep
+
+pub struct Options {
+    repo: str = "."
+    base: str = ""
+    tier: Tier = Tier.Commit
+    files: Vec<str> = []
+    json: bool = false
+    handle: bool = false
+    strict: bool = false
+    quiet: bool = false
+}
+
+const HELP: str = r#"Use this instead of running git status, grep, a linter and a link checker one by one before a commit.
+  bprep
+  bprep --base main --json
+  bprep --tier edit --files src/app.py,src/db.ts
+  bprep --tier release --strict
+
+Usage: bprep [--repo DIR] [--base REF] [--tier edit|commit|release] [--files PATH,...] [--json] [--handle]
+             [--strict] [--quiet] [--help] [--version]
+       bprep torture-check --all [--json]
+
+  --repo DIR      a folder in the repository (default: the current one)
+  --base REF      also check what this branch changed since it left REF
+  --tier edit     secrets, personal paths, conflict markers, broken text, Blood limits, empty tests, unguarded SQL
+  --tier commit   the default: edit, and worktree overlap, staged drift, protected files, versions, dead links
+  --tier release  commit, and secrets, paths, markers and Blood limits in every tracked file, and a clean checkout
+  --files A,B     check only these files, from the top of the repository; may be repeated
+  --json          one JSON receipt
+  --handle        one sealed bsafe envelope of kind prep; it wins over --json
+  --strict        warnings fail too
+  --quiet         print findings only, and nothing when there are none
+
+Without --base, bprep checks what differs from HEAD: staged, unstaged and untracked files.
+Exit 0 clean, 1 errors (or warnings with --strict), 2 a wrong flag, ref or repository.
+"#
+
+fn tier_of(name: str) -> Tier fails { Refusal } {
+    for t in [Tier.Edit, Tier.Commit, Tier.Release] { if t.label() == name { return t } }
+    fail Refusal { why: "--tier takes edit, commit or release" }
+}
+
+/// Reads the flags. A flag that is unknown, repeated or without its value is named, and nothing runs.
+pub fn parse_options(args: [str]) -> Options fails { Refusal } {
+    let o = Options {}
+    let seen: Set<str> = Set.new()
+    let i: u64 = 0
+    while i < args.len() {
+        let flag = args[i].clone()
+        let inline: Option<str> = .None
+        if flag.starts_with("--") {
+            let eq = flag.find("=") ?? flag.len()
+            if eq < flag.len() { inline = .Some(flag[eq + 1..].clone()); flag = flag[..eq].clone() }
+        }
+        i += 1
+        if flag != "--files" && !seen.insert(flag.clone()) { fail Refusal { why: "$flag is there twice" } }
+        let plain = true
+        match flag.clone() {
+            "--json" => { o.json = true },
+            "--handle" => { o.handle = true },
+            "--strict" => { o.strict = true },
+            "--quiet" => { o.quiet = true },
+            _ => { plain = false },
+        }
+        if plain {
+            if inline is .Some(_) { fail Refusal { why: "$flag takes no value" } }
+            continue
+        }
+        if flag != "--repo" && flag != "--base" && flag != "--tier" && flag != "--files" { fail Refusal { why: "unknown argument ${shown_path(flag)} (try bprep --help)" } }
+        let value: str = if inline is .Some(v) { v.clone() } else { "" }
+        if inline is .None {
+            if i >= args.len() || args[i].starts_with("--") { fail Refusal { why: "$flag needs a value" } }
+            value = args[i].clone()
+            i += 1
+        }
+        if value.is_empty() { fail Refusal { why: "$flag needs a value" } }
+        match flag {
+            "--repo" => { o.repo = value.clone() },
+            "--base" => { if value.starts_with("-") { fail Refusal { why: "--base needs a ref such as main" } }; o.base = value.clone() },
+            "--tier" => { o.tier = tier_of(value)? },
+            _ => { seen.insert(flag); for p in value.split(",") { if !p.is_empty() { o.files.push(p.clone()) } } },
+        }
+    }
+    if seen.contains("--files") && o.files.is_empty() { fail Refusal { why: "--files names no file" } }
+    o
+}

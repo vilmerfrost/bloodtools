@@ -1,0 +1,186 @@
+namespace bprep
+
+// What there is to look at: one question to bgit about the checkout, one about the base, and the shared index.
+
+/// A path to look at.
+struct Job {
+    path: str
+    /// The letters of `git status`: the index against HEAD, and the checkout against the index. Blank when nothing differs.
+    staged: u8 = ' '
+    live: u8 = ' '
+    /// The index has it.
+    tracked: bool = false
+    /// The tier asks for links too.
+    deep: bool = true
+    /// It differs from HEAD, so it is part of the tree hash.
+    dirty: bool = false
+    /// All rules, or only those for the whole repository.
+    full: bool = true
+    /// Its findings count. A file that is only hashed was not asked for.
+    asked: bool = true
+}
+
+fn Job.unmerged(j: Job) -> bool { j.staged == 'U' || j.live == 'U' || (j.staged == 'A' && j.live == 'A') || (j.staged == 'D' && j.live == 'D') }
+
+struct Scope {
+    place: bgit.repo.Place
+    head: str
+    branch: str
+    base: str
+    jobs: Vec<Job>
+    /// Staged content that the checkout no longer shows, because the file was edited again.
+    hidden: Vec<Hidden>
+    notes: Vec<str>
+    findings: Vec<Finding>
+}
+
+struct Hidden { path: str, bytes: Vec<u8> }
+
+fn git_refusal(e: bgit.GitError) -> Refusal { Refusal { why: shown_path(e.message) } }
+
+/// Where Git keeps the ignore rules of the user.
+fn settings_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(dir) { return dir }
+    if std.sys.Env.var_non_empty("HOME") is .Some(home) { return "$home/.config" }
+    ""
+}
+
+/// Paths of `--files`, from the top of the repository. A name that leads nowhere is an error: a check of nothing must not pass.
+fn wanted_files(top: str, files: [str], known: Map<str, u64>) -> Vec<str> needs { std.sys.Fs } fails { Refusal } {
+    let out: Vec<str> = []
+    for raw in files {
+        let given = if raw.starts_with("$top/") { raw[top.len() + 1..].clone() } else { raw.clone() }
+        let path = std.path.normalize(given)
+        if path.is_empty() || path == "." || path.starts_with("/") || path == ".." || path.starts_with("../") || path.contains("\0") { fail Refusal { why: "--files takes paths from the top of the repository, not ${shown_path(raw)}" } }
+        if known.contains(path) { out.push(path); continue }
+        match try std.sys.Fs.lstat("$top/$path") {
+            .Ok(st) => if st.kind is .Dir { fail Refusal { why: "--files takes files, and ${shown_path(path)} is a folder" } },
+            .Err(_) => fail Refusal { why: "--files names ${shown_path(path)}, which is not in the repository" },
+        }
+        out.push(path)
+    }
+    out
+}
+
+fn collect(o: Options) -> Scope needs { std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { Refusal } {
+    let place = bgit.repo.find(o.repo) catch { bgit.GitError { .. } => fail Refusal { why: "--repo does not lie in a Git repository" } }
+    if place.top.is_empty() { fail Refusal { why: "a bare repository has no files to check" } }
+    let r = bgit.open_at(place, bgit.Options { settings: settings_dir() }) catch { e => fail git_refusal(e) }
+    defer bgit.close(move r)
+    try { gather(mut r, o)? } catch { bgit.GitError { code, message } => fail git_refusal(bgit.GitError { code, message }), Refusal { why } => fail Refusal { why } }
+}
+
+fn gather(mut r: bgit.Repo, o: Options) -> Scope needs { std.sys.Fs, std.tasks.Tasks } fails { bgit.GitError, Refusal } {
+    let base = if o.base.is_empty() { "" } else {
+        let oid = r.resolve(o.base) catch { bgit.GitError { .. } => fail Refusal { why: "--base ${shown_path(o.base)} names no commit" } }
+        oid.hex()
+    }
+    r.look_ahead()?
+    let st = r.status(bgit.StatusOptions { untracked: .Files })?
+    let s = Scope {
+        place: r.place.clone(), head: if st.head is .Some(h) { h.hex() } else { "unborn" }, branch: st.branch ?? "", base,
+        jobs: [], hidden: [], notes: [], findings: [],
+    }
+    let at: Map<str, u64> = Map.new()
+    for e in st.entries {
+        let code: [u8] = e.code
+        if at.get_view_str(e.path) is .None { at.insert(e.path.clone(), s.jobs.len()); s.jobs.push(Job { path: e.path.clone(), staged: code[0], live: code[1], dirty: true }) }
+    }
+    for p in st.untracked {
+        // Another repository lies in this folder. It has a tree of its own.
+        if p.ends_with("/") { s.notes.push("skipped the nested repository ${shown_path(p)}"); continue }
+        // Staged for deletion and still there.
+        if at.get_view_str(p) is .Some(i) { s.jobs[i].live = '?'; continue }
+        at.insert(p.clone(), s.jobs.len())
+        s.jobs.push(Job { path: p.clone(), live: '?', dirty: true })
+    }
+    if !s.base.is_empty() {
+        if st.head is .None { fail Refusal { why: "--base needs a commit on this branch" } }
+        for c in r.changed_files(.Fork { from: s.base.clone(), to: "HEAD" }, [])? {
+            if at.get_view_str(c.path) is .None { at.insert(c.path.clone(), s.jobs.len()); s.jobs.push(Job { path: c.path.clone(), staged: ' ' }) }
+        }
+    }
+    if o.files.len() > 0 {
+        let chosen: Set<str> = Set.new()
+        for p in wanted_files(s.place.top, o.files, at)? {
+            chosen.insert(p.clone())
+            if at.get_view_str(p) is .None { at.insert(p.clone(), s.jobs.len()); s.jobs.push(Job { path: p.clone() }) }
+        }
+        for i in 0..s.jobs.len() { s.jobs[i].asked = chosen.contains(s.jobs[i].path) }
+    } else if o.tier is .Release {
+        for p in r.tracked([], false)?.files {
+            if at.get_view_str(p) is .None { at.insert(p.clone(), s.jobs.len()); s.jobs.push(Job { path: p.clone(), full: false }) }
+        }
+    }
+    for i in 0..s.jobs.len() { s.jobs[i].tracked = r.index.find(s.jobs[i].path) is .Some(_); s.jobs[i].deep = !(o.tier is .Edit) }
+    staged_content(mut r, mut s)?
+    if !(o.tier is .Edit) { guards(mut r, mut s) }
+    s
+}
+
+/// What a commit would take although the checkout shows something else.
+fn staged_content(mut r: bgit.Repo, mut s: Scope) needs { std.sys.Fs } fails { bgit.GitError } {
+    let policy = bsafe.fence.CompiledFence.new(bsafe.fence.FencePolicy.default())
+    for i in 0..s.jobs.len() {
+        let j = s.jobs[i].clone()
+        if j.unmerged() { continue }
+        if j.staged == ' ' || j.staged == 'D' || j.live == ' ' || !j.asked || !policy.is_allowed(j.path) { continue }
+        if r.index.find(j.path) is .Some(row) {
+            let ent = r.index.rows[row].ent
+            if ent.mode == bgit.tree.GITLINK { continue }
+            let bytes: Vec<u8> = []
+            r.store.want(ent.oid, bgit.odb.BLOB, mut bytes)?
+            s.hidden.push(Hidden { path: j.path, bytes })
+        }
+    }
+}
+
+/// Rules about the change as a whole: drift, protected files and the version of a package.
+fn guards(mut r: bgit.Repo, mut s: Scope) needs { std.sys.Fs } {
+    for i in 0..s.jobs.len() {
+        let j = s.jobs[i].clone()
+        if !j.asked || !j.full { continue }
+        if !j.unmerged() && j.staged != ' ' && j.live != ' ' {
+            s.findings.push(finding("staged_drift", WARNING, j.path, 0, "the file is staged and was edited again; a commit would take the older version that nobody reviews here"))
+        }
+        let name = std.path.file_name(j.path) ?? j.path
+        if name == "LICENSE" || name.starts_with("LICENSE.") { s.findings.push(finding("protected_file", WARNING, j.path, 0, "a license file changes; make sure that this is wanted")) }
+        else if j.path.starts_with("logo/") || j.path.contains("/logo/") { s.findings.push(finding("protected_file", WARNING, j.path, 0, "a logo changes; make sure that this is wanted")) }
+        if name == "package.blood" { package_version(mut r, mut s, j.path) }
+    }
+}
+
+/// The value of `version: "..."` in a manifest.
+fn manifest_version(text: str) -> Option<str> {
+    for line in text.lines() {
+        let t = line.trim()
+        if t.starts_with("version: \"") { let rest = t[10..].clone(); return .Some(rest[..rest.find("\"") ?? rest.len()].clone()) }
+    }
+    .None
+}
+
+/// `1.12.0` as numbers, or none when it is no plain version.
+fn version_parts(v: str) -> Option<Vec<u64>> {
+    let core = v[..std.num.min(v.find("-") ?? v.len(), v.find("+") ?? v.len())].clone()
+    let out: Vec<u64> = []
+    for part in core.split(".") { out.push(std.num.parse_u64(part) ?? return .None) }
+    if out.len() == 3 { .Some(out) } else { .None }
+}
+
+fn package_version(mut r: bgit.Repo, mut s: Scope, path: str) needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("${s.place.top}/$path") catch { std.sys.IoError { .. } => return, std.Malformed { .. } => return }
+    let .Some(now) = manifest_version(text) else { return }
+    let .Some(new) = version_parts(now) else {
+        s.findings.push(finding("package_version", ERROR, path, 0, "the version is not of the form 1.2.3"))
+        return
+    }
+    if s.head == "unborn" { return }
+    let rev = if s.base.is_empty() { s.head.clone() } else { s.base.clone() }
+    let old = r.show_file(rev, path) catch { bgit.GitError { .. } => return }
+    let .Some(was) = manifest_version(std.text.from_utf8_lossy(old.data)) else { return }
+    let .Some(before) = version_parts(was) else { return }
+    for k in 0..3u64 {
+        if new[k] > before[k] { return }
+        if new[k] < before[k] { s.findings.push(finding("package_version", WARNING, path, 0, "the version goes back from $was to $now")); return }
+    }
+}

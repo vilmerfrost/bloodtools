@@ -1,0 +1,193 @@
+namespace bprep
+
+// One pass over a source file that tells code from strings and comments, so that a rule about code is not set off by a
+// text that talks about it.
+
+@derive(Copy, Eq, Show)
+enum Syntax { Blood, Python, Web, Sql, Hash, Plain }
+
+fn syntax_of(path: str) -> Syntax {
+    let name = std.text.ascii_lower_str(std.path.file_name(path) ?? path)
+    if name == "makefile" || name == "dockerfile" { return .Hash }
+    let .Some(dot) = std.bytes.rfind_byte(name, '.') else { return .Plain }
+    match name[dot + 1..].clone() {
+        "blood" => .Blood,
+        "py" | "pyi" => .Python,
+        "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "mts" | "cts" | "vue" | "svelte" => .Web,
+        "go" | "rs" | "c" | "h" | "cpp" | "java" | "swift" | "kt" => .Web,
+        "sql" => .Sql,
+        "sh" | "bash" | "zsh" | "yaml" | "yml" | "toml" | "ini" | "cfg" | "conf" | "rb" => .Hash,
+        _ => .Plain,
+    }
+}
+
+/// Whether the rules for JavaScript and TypeScript hold. `Web` stands for every language with C-like comments.
+fn is_script(path: str) -> bool {
+    for end in [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", ".vue", ".svelte"] { if path.ends_with(end) { return true } }
+    false
+}
+
+/// Stands for a byte of a string in `Masks.code`.
+const IN_TEXT: u8 = 1
+
+/// Two copies of a file, byte for byte as long as the file. Line ends stay in both.
+struct Masks {
+    /// Strings are `IN_TEXT`, and comments are spaces.
+    code: Vec<u8>
+    /// Comments are spaces, and strings stay.
+    said: Vec<u8>
+}
+
+@derive(Copy)
+struct Quoted { mark: u8, hashes: u64 = 0, raw: bool = false, triple: bool = false, holes: bool = false, many: bool = false, braces: u64 = 0 }
+
+fn has(s: [u8], at: u64, lit: str) -> bool { at + lit.len() <= s.len() && std.bytes.eq(s[at..at + lit.len()], lit) }
+
+fn is_name(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
+
+fn is_space(b: u8) -> bool { b == 32 || (b >= 9 && b <= 13) }
+
+fn is_quote(b: u8) -> bool { b == '"' || b == '\'' || b == '`' }
+
+/// The string that opens at `i`, and how long its opening is.
+fn opens(s: [u8], i: u64, syntax: Syntax) -> Option<(Quoted, u64)> {
+    let b = s[i]
+    if syntax is .Blood && b == 'r' && (i == 0 || !is_name(s[i - 1]) || s[i - 1] == 'b') {
+        let j = i + 1
+        while j < s.len() && s[j] == '#' { j += 1 }
+        if j < s.len() && s[j] == '"' { return .Some((Quoted { mark: '"', hashes: j - i - 1, raw: true, many: true }, j + 1 - i)) }
+    }
+    if syntax is .Web && b == '/' && starts_regex(s, i) { return .Some((Quoted { mark: b }, 1)) }
+    if !is_quote(b) || syntax is .Plain { return .None }
+    match syntax {
+        .Python => {
+            if b == '`' { return .None }
+            if i + 2 < s.len() && s[i + 1] == b && s[i + 2] == b { return .Some((Quoted { mark: b, triple: true, many: true }, 3)) }
+            .Some((Quoted { mark: b }, 1))
+        },
+        .Blood => if b == '`' { .None } else { .Some((Quoted { mark: b, holes: b == '"', many: b == '"' }, 1)) },
+        .Web => .Some((Quoted { mark: b, holes: b == '`', many: b == '`' }, 1)),
+        .Sql => if b == '`' { .None } else { .Some((Quoted { mark: b, many: true }, 1)) },
+        .Hash => if b == '`' { .None } else { .Some((Quoted { mark: b }, 1)) },
+        .Plain => .None,
+    }
+}
+
+/// A slash divides after a value and opens a pattern everywhere else.
+fn starts_regex(s: [u8], i: u64) -> bool {
+    let k = i
+    while k > 0 && (s[k - 1] == ' ' || s[k - 1] == '\t') { k -= 1 }
+    if k == 0 { return true }
+    std.bytes.find_byte("(,=:[!&|?{};\n", 0, 13, s[k - 1]) < 13
+}
+
+/// Where the comment that begins at `i` ends, or `i` when none begins there.
+fn comment_end(s: [u8], i: u64, syntax: Syntax) -> u64 {
+    let line = match syntax {
+        .Blood | .Web => has(s, i, "//"),
+        .Python => s[i] == '#',
+        .Hash => s[i] == '#' && (i == 0 || is_space(s[i - 1])),
+        .Sql => has(s, i, "--"),
+        .Plain => false,
+    }
+    if line { return std.bytes.find_byte(s, i, s.len(), '\n') }
+    if syntax is .Web | .Sql | .Blood && has(s, i, "/*") {
+        let end = std.bytes.find(s, i + 2, s.len(), "*/")
+        return if end == s.len() { end } else { end + 2 }
+    }
+    i
+}
+
+fn hide(mut out: Vec<u8>, from: u64, to: u64, with: u8) {
+    for i in from..std.num.min(to, out.len()) { if out[i] != '\n' { out[i] = with } }
+}
+
+fn masks(s: [u8], syntax: Syntax) -> Masks {
+    let m = Masks { code: s.to_vec(), said: s.to_vec() }
+    if syntax is .Plain { return m }
+    let open: Vec<Quoted> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let n = open.len()
+        if n > 0 && open[n - 1].braces == 0 {
+            let q = open[n - 1]
+            let next = i + 1
+            if !q.many && s[i] == '\n' { open.truncate(n - 1); i = next; continue }
+            if !q.raw && s[i] == '\\' { next = i + 2 }
+            else if q.holes && has(s, i, "$${") { open[n - 1].braces = 1; next = i + 2 }
+            else if s[i] == q.mark && closes(s, i, q) {
+                next = i + 1 + q.hashes + (if q.triple { 2 } else { 0 })
+                open.truncate(n - 1)
+            }
+            hide(mut m.code, i, next, IN_TEXT)
+            i = next
+            continue
+        }
+        if n == 0 {
+            let end = comment_end(s, i, syntax)
+            if end > i { hide(mut m.code, i, end, ' '); hide(mut m.said, i, end, ' '); i = end; continue }
+        }
+        if opens(s, i, syntax) is .Some(found) {
+            let (q, len) = found
+            open.push(q)
+            hide(mut m.code, i, i + len, IN_TEXT)
+            i += len
+            continue
+        }
+        if n > 0 {
+            if s[i] == '{' { open[n - 1].braces += 1 }
+            if s[i] == '}' { open[n - 1].braces -= 1 }
+            hide(mut m.code, i, i + 1, IN_TEXT)
+        }
+        i += 1
+    }
+    m
+}
+
+fn closes(s: [u8], i: u64, q: Quoted) -> bool {
+    if q.triple { return i + 2 < s.len() && s[i + 1] == q.mark && s[i + 2] == q.mark }
+    if i + q.hashes >= s.len() { return q.hashes == 0 }
+    for k in 0..q.hashes { if s[i + 1 + k] != '#' { return false } }
+    true
+}
+
+/// Where each line begins.
+fn line_starts(s: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    let i: u64 = 0
+    while i < s.len() {
+        let end = std.bytes.find_byte(s, i, s.len(), '\n')
+        if end + 1 >= s.len() { break }
+        i = end + 1
+        out.push(i)
+    }
+    out
+}
+
+/// The line of a byte, from 1.
+fn line_of(starts: [u64], at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = starts.len()
+    while lo < hi { let mid = lo + (hi - lo) / 2; if starts[mid] <= at { lo = mid + 1 } else { hi = mid } }
+    lo
+}
+
+/// The next place where `word` stands on its own, without regard to case, or the length of `s`.
+fn find_word(s: [u8], from: u64, word: str) -> u64 {
+    let w: [u8] = word
+    let low = std.text.ascii_lower(w[0])
+    let high = std.text.ascii_upper(w[0])
+    let i = std.bytes.find_byte2(s, from, s.len(), low, high)
+    while i < s.len() {
+        let end = i + w.len()
+        if end <= s.len() && std.bytes.eq_ignore_ascii_case(s, i, end, word) && (i == 0 || !is_name(s[i - 1])) && (end == s.len() || !is_name(s[end])) { return i }
+        i = std.bytes.find_byte2(s, i + 1, s.len(), low, high)
+    }
+    s.len()
+}
+
+fn skip_space(s: [u8], from: u64) -> u64 {
+    let i = from
+    while i < s.len() && is_space(s[i]) { i += 1 }
+    i
+}

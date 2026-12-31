@@ -1,0 +1,119 @@
+namespace bprove
+
+// The private folder of bprove and the desk of one run in it: `<tmp>/bprove-pool-<uid>/runs/<id>/`. A run holds a lock on
+// `runs/<id>.lock` until it has cleaned up. The kernel drops the lock when a run dies, so the next run finds what a crash left
+// behind and removes it.
+
+shareable extern service Me {
+    fn geteuid() -> u32 = "geteuid"
+    fn chmod(path: std.ffi.CStr, mode: u32) -> i32 fails { std.os.Errno } = "chmod"
+}
+
+fn io_refusal(what: str, e: std.sys.IoError) -> Refusal { Refusal { why: "$what: ${e.kind.message()}" } }
+
+/// Makes a folder that only this user can enter, or makes sure that the one there is like that. In a shared /tmp somebody
+/// else could have made it first and put another base into it.
+fn private_folder(path: str) needs { std.os.Libc, std.sys.Fs, Me } fails { Refusal } {
+    std.sys.Fs.create_dir_mode(path, 448) catch { e => if !(e.kind is .Exists) { fail io_refusal("the pool folder cannot be made", e) } }
+    let (mine, open) = try {
+        let dir = std.os.DirFd.open_dir_nofollow(path)?
+        defer std.os.DirFd.close_quiet(move dir)
+        let st = dir.fstatat(".", 0)?
+        (std.sys.stat_uid(st) == Me.geteuid(), std.sys.stat_meta(st).mode & 63 != 0)
+    } catch { std.os.Errno { .. } => fail Refusal { why: "the pool folder is no plain folder" } }
+    if !mine || open { fail Refusal { why: "the pool folder belongs to somebody else or is open to others" } }
+}
+
+/// The pool folder without links in its path, with `runs` and `slots` in it.
+fn pool_folder() -> str needs { std.os.Libc, std.sys.Env, std.sys.Fs, Me } fails { Refusal } {
+    let tmp = std.sys.Fs.resolve(std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp") catch { e => fail io_refusal("the folder for temporary files", e) }
+    let root = std.path.join(tmp, "bprove-pool-${Me.geteuid()}")
+    for path in [root.clone(), "$root/runs", "$root/slots"] { private_folder(path)? }
+    root
+}
+
+linear struct Desk { dir: str, lock_path: str, lock: std.os.Fd }
+
+fn open_desk(root: str) -> Desk needs { std.sys.Fs } fails { Refusal } {
+    for _ in 0..32 {
+        let (pid, nonce) = std.sys.Fs.temp_seed("bprove")
+        let dir = "$root/runs/$pid-$nonce"
+        let lock_path = "$dir.lock"
+        let fd = match try std.sys.Fs.open(lock_path, .ReadWriteCreateNew) {
+            .Ok(fd) => move fd,
+            .Err(e) => { if e.kind is .Exists { continue }; fail io_refusal("the lock of the run cannot be made", e) },
+        }
+        // A sweep can take the lock, or the file, between these two steps. Then this name is lost.
+        if owns(fd, lock_path) && (try std.sys.Fs.create_dir_mode(dir, 448)).is_ok() { return Desk { dir, lock_path, lock: move fd } }
+        std.sys.Fs.close_quiet(move fd)
+    }
+    fail Refusal { why: "no folder for this run could be made" }
+}
+
+fn owns(fd: std.os.Fd, path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+        std.sys.Fs.stat_fd(fd)?.file_id() == std.sys.Fs.stat(path)?.file_id()
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// Ends the run. True when nothing of it is left, or only the base that was to stay. A folder that could not be removed keeps
+/// its lock file, so that the next run tries again.
+fn close_desk(move d: Desk, keep: bool) -> bool needs { std.sys.Fs, Me } {
+    let Desk { dir, lock_path, lock } = move d
+    let clean = keep || remove_all(dir)
+    if clean { std.sys.Fs.remove(lock_path) ?? () }
+    std.sys.Fs.close_quiet(move lock)
+    clean
+}
+
+/// Removes the files of all folders below `dir`, many folders at once. One thread needs most of a second for 15,000 files.
+fn empty_folders(dir: str) needs { std.sys.Fs, std.tasks.Tasks } {
+    let level: Vec<str> = [dir.clone()]
+    while !level.is_empty() {
+        let below = std.tasks.par_map(level, { d => empty_one(d) })
+        level = []
+        for list in below { for f in list { level.push(f.clone()) } }
+    }
+}
+
+/// Removes the files of one folder and gives the folders in it. What does not go is left to `remove_all`.
+fn empty_one(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let folders: Vec<str> = []
+    for e in std.sys.Fs.list(dir) ?? Vec.new<std.sys.DirEntry>() {
+        let path = "$dir/${e.name}"
+        if e.kind is .Dir { folders.push(path) } else { std.sys.Fs.remove(path) ?? () }
+    }
+    folders
+}
+
+/// Removes a folder, also one in which the command left folders that nobody may write to.
+fn remove_all(dir: str) -> bool needs { std.sys.Fs, Me } {
+    if (try std.sys.Fs.remove_tree(dir)).is_ok() { return true }
+    loosen(dir)
+    (try std.sys.Fs.remove_tree(dir)).is_ok()
+}
+
+fn loosen(dir: str) needs { std.sys.Fs, Me } {
+    let open = provide { std.mem.Arena } {
+        try { let _ = Me.chmod(std.ffi.CStr.from_str(dir)?, 448)?; true } catch { std.os.Errno { .. } => false, std.Malformed { .. } => false }
+    }
+    if !open { return }
+    for e in std.sys.Fs.list(dir) ?? Vec.new<std.sys.DirEntry>() { if e.kind is .Dir { loosen("$dir/${e.name}") } }
+}
+
+/// Removes what runs left behind that did not come to their end. Gives the number of them.
+fn sweep(root: str) -> u64 needs { std.sys.Fs, Me } {
+    let swept: u64 = 0
+    for e in std.sys.Fs.list("$root/runs") ?? Vec.new<std.sys.DirEntry>() {
+        if !e.name.ends_with(".lock") { continue }
+        let lock_path = "$root/runs/${e.name}"
+        let .Ok(fd) = try std.sys.Fs.open(lock_path, .ReadWriteNoFollow) else { continue }
+        if owns(fd, lock_path) && remove_all(lock_path[..lock_path.len() - 5].clone()) {
+            std.sys.Fs.remove(lock_path) ?? ()
+            swept += 1
+        }
+        std.sys.Fs.close_quiet(move fd)
+    }
+    swept
+}

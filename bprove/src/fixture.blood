@@ -1,0 +1,58 @@
+namespace bprove
+
+// Small repositories for the tests and for `bprove torture-check`. bgit makes them, so no git program is needed. Whatever looks
+// like a secret or a home folder is put together at run time.
+
+fn broken(e: std.sys.IoError) -> Refusal { Refusal { why: "${e.path}: ${e.kind.message()}" } }
+
+fn put(dir: str, path: str, text: str) needs { std.sys.Fs } fails { Refusal } {
+    let full = "$dir/$path"
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(full) ?? dir)?
+        std.sys.Fs.write_atomic(full, std.bytes.of_str(text))?
+    } catch { e => fail broken(e) }
+}
+
+/// Commits everything in the checkout and gives the id of the commit.
+fn commit_all(dir: str, message: str) -> str needs { std.sys.Fs, bgit.System } fails { Refusal } {
+    let r = bgit.open(dir, bgit.Options { fence: .None }) catch { e => fail git_refusal(e) }
+    defer bgit.close(move r)
+    let who = bgit.ident.Who { name: .Some("Fixture"), email: .Some("fixture@example.com") }
+    try {
+        let _ = r.add(bgit.AddOptions { all: true })?
+        r.commit(bgit.CommitOptions { message: .Some(message.clone()), now: bgit.ident.Stamp { at: 1_700_000_000, zone: 0 }, author: who.clone(), committer: who.clone(), unsigned: true })?.oid.hex()
+    } catch { bgit.GitError { code, message: why } => fail git_refusal(bgit.GitError { code, message: why }) }
+}
+
+/// A repository with one commit of these files.
+fn seeded(dir: str, files: [(str, str)]) -> str needs { std.sys.Fs, bgit.System } fails { Refusal } {
+    let _ = bgit.init(dir, bgit.InitOptions { branch: .Some("main") }) catch { e => fail git_refusal(e) }
+    for (path, text) in files { put(dir, path, text)? }
+    commit_all(dir, "first")?
+}
+
+/// Every path below `dir` with its mode and content, `.git` too: two equal answers mean that nothing was touched.
+fn picture(dir: str) -> str needs { std.sys.Fs } fails { Refusal } {
+    let h = std.crypto.Sha256.new()
+    add_picture(dir, "", mut h)?
+    std.enc.hex_32(h.finish())
+}
+
+fn add_picture(dir: str, folder: str, mut h: std.crypto.Sha256) needs { std.sys.Fs } fails { Refusal } {
+    try {
+        for e in std.sys.Fs.list("$dir$folder")? {
+            let path = "$folder/${e.name}"
+            let st = std.sys.Fs.lstat("$dir$path")?
+            h.update("$path\0${st.mode}\0")
+            match st.kind {
+                .Dir => add_picture(dir, path, mut h) catch { Refusal { .. } => h.update("unreadable") },
+                .Symlink => h.update(std.sys.Fs.read_link("$dir$path")?),
+                _ => h.update(std.crypto.sha256(std.sys.Fs.read("$dir$path")?)),
+            }
+        }
+    } catch { e => fail broken(e) }
+}
+
+fn planted_token() -> str { std.text.join(["gh", "p_", "a1B2c3D4e5F6", "g7H8i9J0k1L2", "m3N4o5P6q7R8"], "") }
+
+fn planted_home() -> str { std.text.join(["", "Users", "kimberly", "work", "app"], "/") }

@@ -1,0 +1,183 @@
+namespace bprove
+
+test "tree hash: the value that bprep must give too" {
+    // Made with printf and shasum, not with this code.
+    let x = "73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac"
+    assert content_state("100644", "x\n") == "100644:$x"
+    let entries = [TreeEntry { path: "b.txt", state: "deleted" }, TreeEntry { path: "a b.py", state: "100644:$x" }]
+    assert tree_hash("a".repeat(40), entries) == "f2e35875721d8cdef10d9d241b12be9c1ccc9a53bc9a51f070ea9002b742abe4"
+}
+
+test "verdicts: every pair of ends" {
+    let green = Ended { code: 0, runs: 1 }
+    let red = Ended { code: 1, runs: 1 }
+    let late = Ended { timed_out: true, runs: 1 }
+    let gone = Ended { runs: 1 }
+    let table: [(bool, Ended, Ended, Verdict, u8); 11] = [
+        (false, red, green, .ProvenRedToGreen, 0), (false, green, green, .BaseAlreadyGreen, 1), (false, red, red, .HeadFailed, 1), (false, green, red, .HeadFailed, 1),
+        (true, green, green, .ProvenStillGreen, 0), (true, red, green, .BaseFailed, 1), (true, green, red, .HeadFailed, 1),
+        (false, late, green, .Timeout, 124), (false, red, late, .Timeout, 124), (false, gone, late, .Timeout, 124), (true, late, gone, .Timeout, 124),
+    ]
+    for (still, base, head, verdict, code) in table {
+        assert decide(still, base, head) == verdict && verdict.exit() == code
+    }
+}
+
+test "durations: a number and a unit" {
+    assert duration("500ms") == .Some(500_000_000) && duration("90s") == .Some(90_000_000_000) && duration("10m") == .Some(600_000_000_000) && duration("24h") == .Some(MAX_TIMEOUT_NS)
+    for text in ["", "5", "s", "ms", "-1s", "1.5s", "0s", "25h", "1d", "99999999999s", " 1s", "1 s"] { assert duration(text) is .None }
+}
+
+test "options: flags end at --, and every wrong call is named" {
+    let o = parse_options(["--base", "main", "--repo=a", "--timeout", "2m", "--repeat=5", "--no-cow-pool", "--expect-base-pass", "--", "npm", "test", "--json", "--"])?
+    assert o.base == "main" && o.repo == "a" && o.timeout_ns == 120_000_000_000 && o.repeat == 5 && !o.pool && o.expect_base_pass && !o.json
+    assert o.command == ["npm", "test", "--json", "--"]
+    let calls: [(Vec<str>, str); 9] = [
+        (["--", "true"], "--base REF is missing"), (["--base", "x"], "command is missing"), (["--base", "x", "--"], "command is missing"), (["--base", "x", "--", ""], "empty"),
+        (["--base", "x", "true"], "put -- in front"), (["--base", "x", "--json=1", "--", "a"], "no value"), (["--base", "x", "--repeat", "x", "--", "a"], "1 to 50"),
+        (["--base", "x", "--base", "y", "--", "a"], "twice"), (["--base=-x", "--", "a"], "ref"),
+    ]
+    for (args, said) in calls {
+        let why = try { let _ = parse_options(args)?; "it passes" } catch { Refusal { why } => why }
+        assert why.contains(said)
+    }
+    assert telemetry_command(["--base", "x", "--", "a", "--help"]) == "prove" && telemetry_command(["--help"]) == "help" && telemetry_command(["torture-check"]) == "torture-check"
+}
+
+test "output: no colours, no secrets, no folders, and the end of it" {
+    assert plain("\u{1b}[31mred\u{1b}[0m \u{1b}]0;title\u{7}x\r\n") == "red x\n" && plain("\u{1b}") == "" && plain("\u{1b}[") == "" && plain("\u{1b}]0") == ""
+    assert clipped("a".repeat(240)).len() == 240 && clipped("a".repeat(241)) == "${"a".repeat(240)}.."
+    assert clipped("${"a".repeat(239)}\u{e4}b") == "${"a".repeat(239)}.."
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-out")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        put(dir, "log", "${"noise\n".repeat(20_000)}\n\nat $dir/base/a.sh in ${planted_home()} with ${planted_token()}\nlast\n")?
+        let text = excerpt("$dir/log", "$dir/base")
+        assert text.lines().len() == EXCERPT_LINES && text.ends_with("\nlast") && text.contains("at <base>/a.sh in ")
+        assert !text.contains("kimberly") && !text.contains("a1B2c3")
+        assert excerpt("$dir/none", dir) == ""
+    }
+}
+
+test "variables: a hook does not reach the command, and each side has its own" {
+    let l = lane(.Base, "/b", "/log", [("GIT_DIR", "x"), ("GIT_INDEX_FILE", "x"), ("PATH", "/bin"), ("PWD", "/old"), ("BPROVE_SIDE", "head"), ("GIT_AUTHOR_NAME", "n")])
+    assert l.vars == ["PWD=/b", "BPROVE_SIDE=base", "BLOODTOOLS_PARENT_TOOL=bprove", "PATH=/bin", "GIT_AUTHOR_NAME=n"]
+}
+
+test "names that no checkout may have" {
+    for name in ["", ".", "..", ".git", ".GIT", "git~1", "a/b", "a\0b"] { assert bad_name(name) }
+    for name in [".gitignore", "git", "a b", "\u{e4}", "..."] { assert !bad_name(name) }
+}
+
+test "the base: Git finds it clean, and nothing goes into the repository" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-base")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        let repo = "$dir/repo"
+        std.sys.Fs.make_dir_all(repo)?
+        std.sys.Fs.symlink("b/c.txt", "$repo/link")?
+        let files: Vec<(str, str)> = [("a.txt", "a\n"), ("b/c.txt", "c\n"), ("b.txt", "b\n"), ("empty", ""), ("b/d/e.txt", "e\n")]
+        for i in 0..80u64 { files.push(("many/f$i.txt", "$i\n")) }
+        let sha = seeded(repo, files)?
+        put(repo, "a.txt", "changed\n")?
+        let before = picture(repo)?
+        let place = bgit.repo.find(repo)?
+        let s = survey(place, "HEAD", "")?
+        assert s.base.sha == sha && s.base.files.len() == 86 && s.base.folders == ["b", "b/d", "many"] && s.head.dirty == ["a.txt"]
+        let same = s.base.files.filter { f => f.same }
+        assert same.len() == 85 && !same.any({ f => f.path == "a.txt" })
+        for path in ["$dir/pool", "$dir/pool/runs", "$dir/pool/slots"] { private_folder(path)? }
+        let pictures: Vec<str> = []
+        for (name, pool, warm) in [("one", true, false), ("two", true, true), ("three", false, false)] {
+            let b = build_base(place, s.base, "$dir/pool", "$dir/$name", pool, 1_000_000)?
+            assert b.warm == warm && b.warnings.is_empty()
+            let r = bgit.open("$dir/$name", bgit.Options {})?
+            defer bgit.close(move r)
+            let st = r.status(bgit.StatusOptions { untracked: .Files })?
+            assert st.is_clean() && st.head == .Some(r.resolve(sha)?)
+            // Every object is there, and the history ends with this commit.
+            for f in s.base.files { assert r.show_file("HEAD", f.path)?.oid == f.oid }
+            assert r.log(bgit.LogOptions {})?.commits.len() == 1
+            assert std.sys.Fs.read_text("$dir/$name/link")? == "c\n" && std.sys.Fs.read_text("$dir/$name/a.txt")? == "a\n"
+            pictures.push(picture("$dir/$name")?)
+        }
+        assert pictures[0] == pictures[1] && pictures[1] == pictures[2]
+        // A copy that is too old does not serve any more, and its folder goes.
+        assert !build_base(place, s.base, "$dir/pool", "$dir/four", true, 1_000_001 + TTL_MS)?.warm
+        tidy_pool("$dir/pool", 1_000_002 + TTL_MS * 3)
+        assert std.sys.Fs.list("$dir/pool/slots")?.is_empty()
+        assert picture(repo)? == before
+    }
+}
+
+test "the base: files that Git changes on their way to the disk" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-lfs")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        let pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:${"0".repeat(64)}\nsize 5\n"
+        let _ = seeded("$dir/repo", [("big.bin", pointer)])?
+        let place = bgit.repo.find("$dir/repo")?
+        let s = survey(place, "HEAD", "")?
+        assert s.base.files[0].same
+        for path in ["$dir/pool", "$dir/pool/runs", "$dir/pool/slots"] { private_folder(path)? }
+        let b = build_base(place, s.base, "$dir/pool", "$dir/one", true, 1000)?
+        assert b.warnings.len() == 1 && b.warnings[0].contains("LFS pointers")
+        // With the flaw it did not go into the pool. The checkout has the file itself, and Git calls it unchanged.
+        put("$dir/repo", "big.bin", "real\n")?
+        let b = build_base(place, s.base, "$dir/pool", "$dir/two", true, 1000)?
+        assert !b.warm && b.warnings.is_empty() && std.sys.Fs.read_text("$dir/two/big.bin")? == "real\n"
+    }
+}
+
+/// An index in which `a.txt` has three stages, as a merge with a conflict leaves it.
+fn disputed_index(oid: bgit.util.Oid) -> std.bytes.Bytes {
+    let one = BaseFile { path: "a.txt", mode: bgit.tree.FILE, oid, same: false }
+    let whole = index_bytes([BaseFile { ..one.clone() }, BaseFile { ..one.clone() }, one.clone()])
+    let raw: Vec<u8> = whole.view_of()[..whole.len() - 20].to_vec()
+    // 12 bytes of header, 72 for each entry, and the stage in the 61st byte of an entry.
+    for k in 0..3u64 { raw[12 + 72 * k + 60] = ((k + 1) * 16).to_u8() }
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(raw)
+    out.push_bytes(std.crypto.sha1(raw))
+    out
+}
+
+test "an unfinished merge is refused, and so is a tree with a bad name" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-merge")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        let _ = seeded(dir, [("a.txt", "a\n")])?
+        let s = survey(bgit.repo.find(dir)?, "HEAD", "")?
+        std.sys.Fs.write_atomic("$dir/.git/index", disputed_index(s.base.files[0].oid))?
+        let o = Options { repo: dir.clone(), base: "HEAD", command: ["true"] }
+        let why = try { prove(o, std.sys.Clock.now())?.verdict } catch { Refusal { why } => why }
+        assert why.contains("unfinished merge (a.txt)")
+    }
+}
+
+test "a run: locks, sweep and a folder that others can enter" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-desk")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = tmp.path()
+        std.sys.Fs.make_dir_all("$root/runs")?
+        // A lock without a holder is what a crash leaves. A folder without a lock is a base that was to stay.
+        put(root, "runs/1-2.lock", "")?
+        put(root, "runs/1-2/base/b.txt", "b\n")?
+        put(root, "runs/3-4/base/c.txt", "c\n")?
+        let live = open_desk(root)?
+        let dir = live.dir.clone()
+        let put_there = (try put(dir, "base/a.txt", "a\n")).is_ok()
+        let swept = sweep(root) + sweep(root)
+        let alive = std.sys.Fs.exists("$dir/base/a.txt") ?? false
+        assert close_desk(move live, false) && put_there && alive && swept == 1
+        assert std.sys.Fs.exists("$root/runs/3-4/base/c.txt")? && !std.sys.Fs.exists("$root/runs/1-2")?
+        assert !std.sys.Fs.exists(dir)? && std.sys.Fs.list("$root/runs")?.len() == 1
+        std.sys.Fs.create_dir_mode("$root/open", 493)?
+        assert (try private_folder("$root/open")).is_err() && (try private_folder("$root/shut")).is_ok() && (try private_folder("$root/shut")).is_ok()
+    }
+}

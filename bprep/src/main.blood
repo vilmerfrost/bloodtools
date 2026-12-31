@@ -1,0 +1,70 @@
+namespace bprep
+
+// Counts what really reached stdout. Everything else goes to the host as it is.
+priv layer CountStdout(total: std.sync.Atomic<u64>): std.sys.Stdio needs { std.sys.Stdio } {
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } {
+        std.sys.Stdio.write_out(bytes)?
+        let _ = total.fetch_add(bytes.len(), .Relaxed)
+    }
+    ..
+}
+
+/// What the log calls this run: always one of these words, never the text of the caller.
+fn telemetry_command(args: [str]) -> str {
+    if args.len() > 0 && args[0] == "torture-check" { return "torture-check" }
+    for i in 0..args.len() {
+        if args[i] == "--help" || args[i] == "-h" { return "help" }
+        if args[i] == "--version" { return "version" }
+        for word in ["edit", "commit", "release"] {
+            if args[i] == "--tier=$word" || (args[i] == "--tier" && i + 1 < args.len() && args[i + 1] == word) { return word.clone() }
+        }
+    }
+    "commit"
+}
+
+/// The exit code, and whether the shared index was there. None for a call that checked nothing.
+@derive(Copy)
+struct Outcome { code: u8, warm: Option<bool> }
+
+fn run(args: [str], started: u64) -> Outcome needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refusal, std.sys.IoError } {
+    if args.len() > 0 && args[0] == "torture-check" { return Outcome { code: torture(args[1..])?, warm: .None } }
+    for a in args {
+        if a == "--help" || a == "-h" { std.sys.Stdio.write_out(HELP)?; return Outcome { code: 0, warm: .None } }
+        if a == "--version" { std.sys.Stdio.write_out("bprep $VERSION\n")?; return Outcome { code: 0, warm: .None } }
+    }
+    let o = parse_options(args)?
+    let r = preflight(o, started)?
+    let text = if o.handle {
+        let now = std.sys.Clock.wall().ns / 1000000
+        "${envelope(r, btelemetry.trace_id_label(std.sys.Env.var("BLOODTOOLS_TRACE_ID") ?? ""), std.num.max(now, 0).to_u64())?}\n"
+    } else if o.json { "${std.json.encode(r)}\n" } else { human(r, o.quiet) }
+    std.sys.Stdio.write_out(text)?
+    Outcome { code: if r.ok { 0 } else { 1 }, warm: .Some(r.cache_state == "warm") }
+}
+
+fn counted(args: [str], started: u64, total: std.sync.Atomic<u64>) -> Outcome needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    provide { CountStdout(total) } { guarded(args, started) }
+}
+
+fn guarded(args: [str], started: u64) -> Outcome needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    try { run(args, started)? } catch {
+        Refusal { why } => { std.sys.Stdio.eprintln("bprep: $why"); Outcome { code: 2, warm: .None } },
+        std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("bprep: ${kind.message()}"); Outcome { code: 2, warm: .None } },
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, btelemetry.TelemetrySys } {
+        let started = std.sys.Clock.now()
+        let args = std.os.args()
+        let span = btelemetry.begin("bprep", telemetry_command(args))
+        let total = std.sync.Atomic.new(0u64)
+        let end = counted(args, started, total)
+        if end.warm is .Some(hit) {
+            btelemetry.with_handle_kind(mut span, "prep")
+            btelemetry.with_cache_hit(mut span, hit)
+        }
+        btelemetry.finish_with_bytes(span, total.load(.Relaxed), end.code)
+        end.code
+    }
+}

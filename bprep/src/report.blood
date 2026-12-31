@@ -1,0 +1,54 @@
+namespace bprep
+
+/// How many findings the text form shows. `--json` has all of them.
+const SHOWN: u64 = 60
+
+fn plural(n: u64, word: str) -> str { if n == 1 { "$n $word" } else { "$n ${word}s" } }
+
+/// Tenths of a millisecond are all that a clock on a busy machine can tell.
+fn millis(ms: f64) -> str {
+    let tenths = (ms * 10.0 + 0.5).to_u64()
+    "${tenths / 10}.${tenths % 10} ms"
+}
+
+fn status_line(r: Receipt) -> str {
+    "bprep ${if r.ok { "ok" } else { "FAILED" }}: ${r.tier} tier, ${plural(r.files_checked, "file")} checked, ${plural(r.errors_count, "error")}, ${plural(r.warnings_count, "warning")}, ${millis(r.elapsed_ms)}, tree ${r.reviewed_tree_hash}"
+}
+
+pub fn human(r: Receipt, quiet: bool) -> str {
+    let out = std.bytes.Bytes.new()
+    if !quiet { out.push_str(status_line(r)); out.push_byte('\n') }
+    let last = ""
+    for i in 0..std.num.min(r.findings.len(), SHOWN) {
+        let f = r.findings[i]
+        let head = "${f.severity} ${f.path}"
+        if head != last { out.push_str("${f.path}\n"); last = head }
+        let place = if f.line > 0 { "${f.line}: " } else { "" }
+        let around = if f.symbol.is_empty() { "" } else { " [in ${f.symbol}]" }
+        out.push_str("  $place${f.severity} ${f.rule}: ${f.message}$around\n")
+    }
+    if r.findings.len() > SHOWN { out.push_str("${r.findings.len() - SHOWN} more findings; --json shows all\n") }
+    if !quiet { for n in r.notes { out.push_str("note: $n\n") } }
+    std.text.from_utf8_lossy(out)
+}
+
+/// A sealed envelope for the next tool. It is opened again before anybody gets it, so a bad one never leaves the program.
+pub fn envelope(r: Receipt, trace: str, now_ms: u64) -> str fails { Refusal } {
+    let id = bsafe.handle.scope_hash(["bprep", r.tier.clone(), r.reviewed_tree_hash.clone(), "${r.errors_count}/${r.warnings_count}"])
+    let env = bsafe.handle.HandleEnvelope {
+        kind: .Prep, handle_id: "bprep:${r.tier}:${id[0..16]}", repo_hash: r.repo_hash.clone(), tree_hash: r.reviewed_tree_hash.clone(),
+        trace_id: trace.clone(), created_epoch_ms: now_ms, ok: r.ok,
+        summary: bsafe.handle.strip_home_paths(status_line(r)), payload_json: bsafe.handle.strip_home_paths(std.json.encode(r)),
+    }
+    let text = bsafe.handle.encode_envelope(env) catch {
+        bsafe.handle.EnvelopeErr.TooLarge => {
+            // The counts stay right, and the list is left to --json.
+            let short = std.json.encode(Receipt { findings: [], notes: ["the findings are too many for a handle; use --json"], ..r.clone() })
+            bsafe.handle.encode_envelope(bsafe.handle.HandleEnvelope { payload_json: short, ..env.clone() }) catch { e => fail Refusal { why: e.message() } }
+        },
+        e => fail Refusal { why: e.message() },
+    }
+    let back = bsafe.handle.decode_envelope(text) catch { e => fail Refusal { why: e.message() } }
+    if back.tree_hash != r.reviewed_tree_hash { fail Refusal { why: "the handle does not name the tree that was checked" } }
+    text
+}

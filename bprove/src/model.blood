@@ -1,0 +1,88 @@
+namespace bprove
+
+pub const VERSION: str = "0.1.0"
+
+/// A call that cannot be carried out: a wrong flag, a wrong ref, no repository, or a command that does not start. Exit code 2.
+pub struct Refusal { why: str }
+
+@derive(Copy, Eq, Show)
+pub enum Side { Base, Head }
+
+pub fn Side.label(s: Side) -> str { match s { .Base => "base", .Head => "head" } }
+
+@derive(Copy, Eq, Show)
+pub enum Verdict { ProvenRedToGreen, ProvenStillGreen, BaseAlreadyGreen, BaseFailed, HeadFailed, Timeout }
+
+pub fn Verdict.label(v: Verdict) -> str {
+    match v {
+        .ProvenRedToGreen => "PROVEN_RED_TO_GREEN",
+        .ProvenStillGreen => "PROVEN_STILL_GREEN",
+        .BaseAlreadyGreen => "BASE_ALREADY_GREEN",
+        .BaseFailed => "BASE_FAILED",
+        .HeadFailed => "HEAD_FAILED",
+        .Timeout => "TIMEOUT",
+    }
+}
+
+pub fn Verdict.exit(v: Verdict) -> u8 { match v { .ProvenRedToGreen | .ProvenStillGreen => 0, .Timeout => 124, .BaseAlreadyGreen | .BaseFailed | .HeadFailed => 1 } }
+
+/// What the verdict means, for a reader who has not seen the words before.
+pub fn Verdict.meaning(v: Verdict) -> str {
+    match v {
+        .ProvenRedToGreen => "the command fails on the base and passes on the head",
+        .ProvenStillGreen => "the command passes on the base and on the head",
+        .BaseAlreadyGreen => "the command passes on the base too, so it does not show the fix",
+        .BaseFailed => "the command fails on the base, and --expect-base-pass asks for a pass",
+        .HeadFailed => "the command fails on the head",
+        .Timeout => "the command did not end in time",
+    }
+}
+
+/// How the command ended on one side. `code` is -1 when it was stopped, and 128 and the signal when one ended it.
+@derive(Copy, Eq, Show)
+struct Ended { code: i64 = -1, runs: u64 = 0, timed_out: bool = false, ns: u64 = 0 }
+
+/// A run that did not end proves nothing, so the time counts first. A red head counts before anything that the base says.
+fn decide(expect_base_pass: bool, base: Ended, head: Ended) -> Verdict {
+    if base.timed_out || head.timed_out { return .Timeout }
+    if head.code != 0 { return .HeadFailed }
+    if expect_base_pass { return if base.code == 0 { .ProvenStillGreen } else { .BaseFailed } }
+    if base.code == 0 { .BaseAlreadyGreen } else { .ProvenRedToGreen }
+}
+
+/// The answer of one proof, in the order in which `--json` prints it.
+@derive(std.Json)
+pub struct Receipt {
+    tool: str,
+    version: str,
+    ok: bool,
+    verdict: str,
+    exit_code: u8,
+    command: str,
+    folder: str,
+    repo_hash: str,
+    base_ref: str,
+    base_sha: str,
+    base_tree: str,
+    head_sha: str,
+    head_tree_hash: str,
+    head_tree_stable: bool,
+    base_exit: i64,
+    base_runs: u64,
+    head_exit: i64,
+    head_runs: u64,
+    repeat: u64,
+    timed_out: str,
+    setup_ms: f64,
+    base_ms: f64,
+    head_ms: f64,
+    total_ms: f64,
+    overhead_ms: f64,
+    cache_state: str,
+    cow_method: str,
+    base_files: u64,
+    base_excerpt: str,
+    head_excerpt: str,
+    kept_base: str,
+    warnings: Vec<str>,
+}

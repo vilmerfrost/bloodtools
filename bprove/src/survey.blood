@@ -1,0 +1,89 @@
+namespace bprove
+
+// What Git knows about both sides, asked in this process: the state of the checkout, and the files of the base.
+
+fn git_refusal(e: bgit.GitError) -> Refusal { Refusal { why: shown(e.message) } }
+
+/// Where Git keeps the ignore rules of the user.
+fn settings_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(dir) { return dir }
+    if std.sys.Env.var_non_empty("HOME") is .Some(home) { return "$home/.config" }
+    ""
+}
+
+/// The checkout as it is now. `hash` covers HEAD and every open edit; it is the `reviewed_tree_hash` of bprep.
+struct Head { sha: str, hash: str, dirty: Vec<str>, unmerged: Vec<str> }
+
+fn head_state(place: bgit.repo.Place, settings: str) -> Head needs { std.sys.Fs, std.tasks.Tasks } fails { Refusal } {
+    let r = bgit.open_at(place.clone(), bgit.Options { settings: settings.clone() }) catch { e => fail git_refusal(e) }
+    defer bgit.close(move r)
+    ask_head(mut r)?
+}
+
+fn ask_head(mut r: bgit.Repo) -> Head needs { std.sys.Fs, std.tasks.Tasks } fails { Refusal } {
+    let st = try { r.look_ahead()?; r.status(bgit.StatusOptions { untracked: .Files })? } catch { bgit.GitError { code, message } => fail git_refusal(bgit.GitError { code, message }) }
+    let sha = if st.head is .Some(h) { h.hex() } else { "unborn" }
+    let paths: Set<str> = Set.new()
+    let unmerged: Vec<str> = []
+    for e in st.entries {
+        paths.insert(e.path.clone())
+        if e.code.contains("U") || e.code == "AA" || e.code == "DD" { unmerged.push(e.path.clone()) }
+    }
+    // A name with a slash at its end is another repository in this folder.
+    for p in st.untracked { if !p.ends_with("/") { paths.insert(p.clone()) } }
+    let dirty = paths.items_view().to_vec()
+    let policy = bsafe.fence.FencePolicy.default()
+    let fence = bsafe.fence.CompiledFence.new(policy)
+    let top = r.place.top.clone()
+    let states = std.tasks.par_map(dirty, { p => look(top, p, fence, policy).state })
+    let entries: Vec<TreeEntry> = [TreeEntry { path: dirty[i].clone(), state: states[i].clone() } for i in 0..dirty.len()]
+    Head { hash: tree_hash(sha, entries), sha, dirty, unmerged }
+}
+
+/// One file of the base. `same`: the checkout has it too, without an edit.
+struct BaseFile { path: str, mode: u32, oid: bgit.util.Oid, same: bool }
+
+/// The base: `files` in the order of the index, with links and submodules, and `folders` parents first.
+struct Base { oid: bgit.util.Oid, sha: str, tree: str, trees: Vec<bgit.util.Oid>, files: Vec<BaseFile>, folders: Vec<str>, modules: u64 }
+
+struct Survey { head: Head, base: Base }
+
+fn survey(place: bgit.repo.Place, base_ref: str, settings: str) -> Survey needs { std.sys.Fs, std.tasks.Tasks } fails { Refusal } {
+    let r = bgit.open_at(place.clone(), bgit.Options { settings: settings.clone() }) catch { e => fail git_refusal(e) }
+    defer bgit.close(move r)
+    let oid = r.resolve(base_ref) catch { bgit.GitError { .. } => fail Refusal { why: "--base ${shown(base_ref)} names no commit" } }
+    let head = ask_head(mut r)?
+    let tree = r.graph.tree(mut r.store, oid) catch { e => fail git_refusal(e) }
+    let base = Base { oid, sha: oid.hex(), tree: tree.hex(), trees: [], files: [], folders: [], modules: 0 }
+    list_tree(mut r.store, tree, "", mut base, 0)?
+    let edited: Set<str> = Set.new()
+    for p in head.dirty { edited.insert(p.clone()) }
+    for i in 0..base.files.len() {
+        if r.index.find(base.files[i].path) is .Some(row) { base.files[i].same = r.index.rows[row].ent.oid == base.files[i].oid && !edited.contains(base.files[i].path) }
+    }
+    Survey { head, base }
+}
+
+/// Git refuses these names too. A tree that has one was made to write outside of its checkout.
+fn bad_name(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    name.is_empty() || name == "." || name == ".." || low == ".git" || low == "git~1" || name.contains("/") || name.contains("\0") || (std.os.macos() && low.starts_with(".g") && !name.is_ascii())
+}
+
+fn list_tree(mut s: bgit.odb.Store, tree: bgit.util.Oid, folder: str, mut out: Base, depth: u64) needs { std.sys.Fs } fails { Refusal } {
+    if depth > 200 { fail Refusal { why: "the folders of the base are nested too deep" } }
+    let b: Vec<u8> = []
+    try { bgit.tree.read(mut s, tree, mut b)? } catch { bgit.GitError { code, message } => fail git_refusal(bgit.GitError { code, message }) }
+    out.trees.push(tree)
+    let i: u64 = 0
+    while i < b.len() {
+        let it = bgit.tree.item(b, i) catch { e => fail git_refusal(e) }
+        i = it.next
+        let name = std.text.from_utf8_slice(b[it.from..it.to]) catch { std.Malformed { .. } => fail Refusal { why: "the base has a file name that is not UTF-8" } }
+        if bad_name(name) { fail Refusal { why: "the base has a file name that no checkout may have" } }
+        let path = if folder.is_empty() { name } else { "$folder/$name" }
+        if it.ent.mode == bgit.tree.DIR { out.folders.push(path.clone()); list_tree(mut s, it.ent.oid, path, mut out, depth + 1)?; continue }
+        if it.ent.mode == bgit.tree.GITLINK { out.folders.push(path.clone()); out.modules += 1 }
+        out.files.push(BaseFile { path, mode: it.ent.mode, oid: it.ent.oid, same: false })
+    }
+}

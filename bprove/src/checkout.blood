@@ -1,0 +1,148 @@
+namespace bprove
+
+// The base checkout. The first proof of a commit writes its files from the objects of Git, from many threads, and leaves a
+// copy in the pool. The next one clones that copy, which on APFS, Btrfs and XFS shares all blocks until something is written.
+// No git runs, and nothing is written into the repository.
+
+/// How long a base stays in the pool, and how many there may be.
+const TTL_MS: u64 = 86_400_000
+const MAX_BASES: u64 = 8
+
+/// Part of the pool key: another way to build a base must not meet the old copies.
+const LAYOUT: str = "bprove.base.v1"
+
+struct Built { warm: bool = false, method: str = "git", warnings: Vec<str> = [] }
+
+fn pool_spec(root: str, repo: str, sha: str) -> bcow.PoolSpec {
+    bcow.PoolSpec { pool_root: "$root/slots", cache_key: "${repo[0..16]}-$sha", max_entries: 1, ttl_ms: TTL_MS }
+}
+
+/// Builds the base in `dest`, which is not there yet.
+fn build_base(place: bgit.repo.Place, b: Base, root: str, dest: str, pool: bool, now_ms: u64) -> Built needs { std.os.Libc, bcow.CowSys, std.sys.Fs, std.tasks.Tasks } fails { Refusal } {
+    let out = Built {}
+    let spec = pool_spec(root, repo_hash(place.common), b.sha)
+    let mark = "$LAYOUT:${b.tree}"
+    if pool {
+        // No copy and a copy that vanished are the same: the base comes from Git then.
+        if (try bcow.acquire_checkout(spec, mark, dest, "$root/none", now_ms)) is .Ok(got) { out.warm = got.hit_pool; out.method = got.cow_method.clone() }
+    }
+    if !out.warm {
+        let odd = write_files(place, b, dest)?
+        if odd.twins > 0 { out.warnings.push("${odd.twins} files of the base are missing, because this disk does not tell their names from others") }
+        if odd.pointers > 0 { out.warnings.push("${odd.pointers} files of the base are Git LFS pointers and not the files themselves") }
+        // Only a base without a flaw may serve the next proof.
+        if pool && odd.twins + odd.pointers == 0 {
+            if (try bcow.seed_slot(spec, dest, mark, now_ms)).is_err() { out.warnings.push("the base could not be kept in the pool") }
+        }
+    }
+    // The pool keeps no links, so they are made each time.
+    write_links(place, b, dest)?
+    if b.modules > 0 { out.warnings.push("${b.modules} submodules are empty folders in the base") }
+    out
+}
+
+@derive(Copy)
+struct Odd { twins: u64, pointers: u64 }
+
+struct Share { odd: Odd, trouble: str }
+
+fn write_files(place: bgit.repo.Place, b: Base, dest: str) -> Odd needs { std.os.Libc, bcow.CowSys, std.sys.Fs, std.tasks.Tasks } fails { Refusal } {
+    try {
+        std.sys.Fs.create_dir(dest)?
+        // Two folders whose names differ only in case are one folder on some disks.
+        for f in b.folders { std.sys.Fs.create_dir("$dest/$f") catch { e => if !(e.kind is .Exists) { fail e } } }
+        start_git_folder(b, "$dest/.git")?
+    } catch { std.sys.IoError { kind, path } => fail io_refusal("a folder of the base cannot be made", std.sys.IoError { kind, path }) }
+    let files: Vec<u64> = [i for i in 0..b.files.len() if b.files[i].mode == bgit.tree.FILE || b.files[i].mode == bgit.tree.EXEC]
+    // More shares than threads, because the files are not all of one size. A share opens the object store once.
+    let count = if files.is_empty() { 0 } else { std.num.min(std.tasks.Tasks.width() * 3, files.len() / 16 + 1) }
+    let shares: Vec<(u64, u64)> = [(files.len() * k / count, files.len() * (k + 1) / count) for k in 0..count]
+    // The share without files stands for the commit and its folders.
+    shares.push((0, 0))
+    let done = std.tasks.par_map(shares, { s => write_share(place, b, files[s.0..s.1], dest) })
+    let odd = Odd { twins: 0, pointers: 0 }
+    for d in done {
+        if !d.trouble.is_empty() { fail Refusal { why: "the base cannot be written: ${shown(d.trouble)}" } }
+        odd.twins += d.odd.twins
+        odd.pointers += d.odd.pointers
+    }
+    odd
+}
+
+fn write_share(place: bgit.repo.Place, b: Base, files: [u64], dest: str) -> Share needs { std.os.Libc, bcow.CowSys, std.sys.Fs } {
+    let store = bgit.odb.store(place.root, place.common)
+    defer bgit.odb.close(move store)
+    let odd = Odd { twins: 0, pointers: 0 }
+    let trouble = try {
+        let _ = store.scan()?
+        if files.is_empty() { pack_frame(mut store, b, "$dest/.git")?; return Share { odd, trouble: "" } }
+        let oids: Set<bgit.util.Oid> = Set.new()
+        for i in files { oids.insert(b.files[i].oid) }
+        let pack = open_pack("$dest/.git/objects/pack", "files${files[0]}", oids.len())?
+        defer drop_pack(move pack)
+        let data: Vec<u8> = []
+        for i in files {
+            let f = b.files[i]
+            store.want(f.oid, bgit.odb.BLOB, mut data)?
+            pack.add(f.oid, bgit.odb.BLOB, data)?
+            let to = "$dest/${f.path}"
+            // Git changed this file on its way to the disk: line ends, LFS or a filter. The checkout has it as it has to be.
+            if f.same && differs(place.top, f.path, data.len()) && (try bcow.clone_file("${place.top}/${f.path}", to, true)).is_ok() { continue }
+            if data.len() < 1024 && std.bytes.starts_with(data, "version https://git-lfs.github.com/spec/") { odd.pointers += 1 }
+            let fd = match try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(to), .CreateNew, if f.mode == bgit.tree.EXEC { 511 } else { 438 }) {
+                .Ok(fd) => move fd,
+                .Err(e) => { if e.kind is .Exists { odd.twins += 1; continue }; fail e },
+            }
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, data)?
+        }
+        pack.finish()?
+        ""
+    } catch { bgit.GitError { message, .. } => message, std.sys.IoError { kind, .. } => kind.message() }
+    Share { odd, trouble }
+}
+
+fn differs(top: str, path: str, len: u64) -> bool needs { std.sys.Fs } {
+    if (try std.sys.Fs.lstat("$top/$path")) is .Ok(st) { st.kind is .File && st.len != len } else { false }
+}
+
+fn write_links(place: bgit.repo.Place, b: Base, dest: str) needs { std.sys.Fs } fails { Refusal } {
+    let links: Vec<u64> = [i for i in 0..b.files.len() if b.files[i].mode == bgit.tree.LINK]
+    if links.is_empty() { return }
+    let store = bgit.odb.store(place.root, place.common)
+    defer bgit.odb.close(move store)
+    try {
+        let _ = store.scan()?
+        let data: Vec<u8> = []
+        for i in links {
+            store.want(b.files[i].oid, bgit.odb.BLOB, mut data)?
+            std.sys.Fs.symlink(std.text.from_utf8_slice(data)?, "$dest/${b.files[i].path}")?
+        }
+    } catch {
+        bgit.GitError { code, message } => fail git_refusal(bgit.GitError { code, message }),
+        std.sys.IoError { kind, path } => fail io_refusal("a link of the base cannot be made", std.sys.IoError { kind, path }),
+        std.Malformed { .. } => fail Refusal { why: "a link of the base has a target that is not UTF-8" },
+    }
+}
+
+/// Removes bases that are too old, and the oldest ones when there are too many. A proof that is cloning one right now notices,
+/// and takes its base from Git.
+fn tidy_pool(root: str, now_ms: u64) needs { std.os.Libc, std.sys.Fs } {
+    let left: Vec<(i64, str)> = []
+    for e in std.sys.Fs.list("$root/slots") ?? Vec.new<std.sys.DirEntry>() {
+        if e.kind is .Dir && drop_bases(root, e.name, 1, now_ms) {
+            let ns: i64 = if (try std.sys.Fs.lstat("$root/slots/${e.name}")) is .Ok(st) { st.modified.ns } else { 0 }
+            left.push((ns, e.name.clone()))
+        }
+    }
+    left.sort_by { a, b => a.0.cmp(b.0) }
+    for k in 0..left.len() - std.num.min(left.len(), MAX_BASES) { let _ = drop_bases(root, left[k].1, 0, now_ms) }
+}
+
+/// Keeps at most `most` copies of one base. False when none is left and its folder is gone.
+fn drop_bases(root: str, key: str, most: u64, now_ms: u64) -> bool needs { std.os.Libc, std.sys.Fs } {
+    let spec = bcow.PoolSpec { pool_root: "$root/slots", cache_key: key.clone(), max_entries: most, ttl_ms: TTL_MS }
+    let .Ok(stats) = try bcow.prune_pool(spec, now_ms) else { return true }
+    // The folder of a base that another proof is just adding is not empty and stays.
+    stats.valid_slots > 0 || (try std.sys.Fs.remove("$root/slots/$key")).is_err()
+}

@@ -1,0 +1,180 @@
+namespace bprep
+
+// Mechanical rules for Blood sources, read from tokens and not from a syntax tree: the file may be half edited.
+
+const WARN_LINES: u64 = 450
+const MAX_LINES: u64 = 500
+
+@derive(Copy)
+struct Tok { from: u64, to: u64, line: u64 }
+
+/// Words, numbers and single marks of `Masks.code`. A string is one token of `IN_TEXT`.
+fn tokens(code: [u8]) -> Vec<Tok> {
+    let out: Vec<Tok> = Vec.with_capacity(code.len() / 4)
+    let line: u64 = 1
+    let i: u64 = 0
+    while i < code.len() {
+        let b = code[i]
+        if b == '\n' { line += 1; i += 1; continue }
+        if is_space(b) { i += 1; continue }
+        let from = i
+        i += 1
+        if b == IN_TEXT { while i < code.len() && code[i] == IN_TEXT { i += 1 } }
+        else if is_name(b) || b >= 128 { while i < code.len() && (is_name(code[i]) || code[i] >= 128) { i += 1 } }
+        out.push(Tok { from, to: i, line })
+    }
+    out
+}
+
+fn is_tok(code: [u8], toks: [Tok], i: u64, word: str) -> bool {
+    i < toks.len() && std.bytes.eq(code[toks[i].from..toks[i].to], word)
+}
+
+/// Whether the tokens from `i` on are exactly these.
+fn is_run(code: [u8], toks: [Tok], i: u64, words: [str]) -> bool {
+    for k in 0..words.len() { if !is_tok(code, toks, i + k, words[k]) { return false } }
+    true
+}
+
+fn is_word_tok(code: [u8], toks: [Tok], i: u64) -> bool { i < toks.len() && is_name(code[toks[i].from]) }
+
+/// The token behind the `}` that closes the `{` at `i`.
+fn past_block(code: [u8], toks: [Tok], i: u64) -> u64 {
+    let depth: u64 = 0
+    let k = i
+    while k < toks.len() {
+        if is_tok(code, toks, k, "{") { depth += 1 }
+        if is_tok(code, toks, k, "}") { depth -= 1; if depth == 0 { return k + 1 } }
+        k += 1
+    }
+    k
+}
+
+/// The `{` of the body of the function at `i`, or none for a declaration without one. Rows such as `needs { .. }` are no body.
+fn body_of(code: [u8], toks: [Tok], i: u64) -> Option<u64> {
+    let k = i + 1
+    let round: u64 = 0
+    while k < toks.len() {
+        if is_tok(code, toks, k, "(") { round += 1 }
+        if is_tok(code, toks, k, ")") && round > 0 { round -= 1 }
+        if is_tok(code, toks, k, "{") {
+            let row = false
+            for word in ["needs", "fails", "from", "ensures"] { if is_tok(code, toks, k - 1, word) { row = true } }
+            if round == 0 && !row { return .Some(k) }
+            k = past_block(code, toks, k)
+            continue
+        }
+        if round == 0 && (is_tok(code, toks, k, "}") || is_tok(code, toks, k, ";") || is_tok(code, toks, k, "fn")) { return .None }
+        k += 1
+    }
+    .None
+}
+
+/// Places in a file where the rules about host layers and slow writes do not count.
+struct Spared { tests: Vec<(u64, u64)>, mains: Vec<(u64, u64)> }
+
+fn inside(spans: [(u64, u64)], i: u64) -> bool {
+    for s in spans { if i >= s.0 && i < s.1 { return true } }
+    false
+}
+
+fn is_blood_test(path: str) -> bool {
+    let name = std.path.file_name(path) ?? path
+    name == "tests.blood" || name.ends_with("_tests.blood") || name.ends_with("_spec.blood") || name.ends_with("_test.blood")
+}
+
+/// The length of every function with a body: too many lines make a cold release build run out of memory.
+fn long_functions(path: str, code: [u8], toks: [Tok], mut out: Vec<Finding>) -> Spared {
+    let spared = Spared { tests: [], mains: [] }
+    let i: u64 = 0
+    while i < toks.len() {
+        // `test "name" {`, and not a value that is called test.
+        if is_tok(code, toks, i, "test") && i + 2 < toks.len() && code[toks[i + 1].from] == IN_TEXT && is_tok(code, toks, i + 2, "{") {
+            let end = past_block(code, toks, i + 2)
+            spared.tests.push((i, end))
+            i = end
+            continue
+        }
+        if !is_tok(code, toks, i, "fn") || !is_word_tok(code, toks, i + 1) { i += 1; continue }
+        let .Some(open) = body_of(code, toks, i) else { i += 1; continue }
+        let end = past_block(code, toks, open)
+        if is_tok(code, toks, i + 1, "main") { spared.mains.push((i, end)) }
+        let lines = toks[end - 1].line - toks[i].line + 1
+        if lines > WARN_LINES {
+            let f = finding("blood_fn_lines", if lines > MAX_LINES { ERROR } else { WARNING }, path, toks[i].line, "the function has $lines lines (warning above $WARN_LINES, error above $MAX_LINES)")
+            f.symbol = std.text.from_utf8_lossy(code[toks[i + 1].from..toks[i + 1].to])
+            out.push(f)
+        }
+        i = open + 1
+    }
+    spared
+}
+
+fn host_leaks(path: str, code: [u8], toks: [Tok], spared: Spared, mut out: Vec<Finding>) {
+    if is_blood_test(path) || (std.path.file_name(path) ?? path) == "main.blood" { return }
+    let i: u64 = 0
+    while i < toks.len() {
+        if !is_tok(code, toks, i, "provide") || !is_tok(code, toks, i + 1, "{") || inside(spared.tests, i) || inside(spared.mains, i) { i += 1; continue }
+        let end = past_block(code, toks, i + 1)
+        for k in i..end {
+            if is_run(code, toks, k, ["std", ".", "sys", ".", "Host"]) {
+                out.push(finding("blood_host_leak", ERROR, path, toks[i].line, "std.sys.Host is provided outside main.blood and tests; declare needs { .. } and let main provide it"))
+                break
+            }
+        }
+        i = end
+    }
+}
+
+/// A wildcard arm of a `catch` that drops the failure.
+fn silent_catches(path: str, code: [u8], toks: [Tok], mut out: Vec<Finding>) {
+    for i in 0..toks.len() {
+        if !is_tok(code, toks, i, "catch") || !is_run(code, toks, i + 1, ["{", "_", "=", ">"]) { continue }
+        let k = i + 5
+        let after = if is_run(code, toks, k, ["{", "}"]) || is_run(code, toks, k, ["(", ")"]) || is_run(code, toks, k, [".", "None"]) { k + 2 }
+            else if k < toks.len() && toks[k].to == toks[k].from + 2 && code[toks[k].from] == IN_TEXT { k + 1 }
+            else {
+                let plain = false
+                for word in ["false", "true", "0", "return", "continue"] { if is_tok(code, toks, k, word) { plain = true } }
+                if !plain { continue }
+                k + 1
+            }
+        if is_tok(code, toks, after, ",") || is_tok(code, toks, after, "}") {
+            out.push(finding("blood_silent_catch", ERROR, path, toks[i].line, "the wildcard arm drops every failure; name the failures or pass them on with _ => ?"))
+        }
+    }
+}
+
+/// `Fs.write` waits for the disk each time, so a loop around it takes milliseconds for every file.
+fn writes_in_loops(path: str, code: [u8], toks: [Tok], spared: Spared, mut out: Vec<Finding>) {
+    if is_blood_test(path) { return }
+    let until: u64 = 0
+    for i in 0..toks.len() {
+        if (is_tok(code, toks, i, "for") || is_tok(code, toks, i, "while") || is_tok(code, toks, i, "loop")) && !inside(spared.tests, i) {
+            // The body begins at the first `{` behind the head.
+            let k = i + 1
+            while k < toks.len() && !is_tok(code, toks, k, "{") && !is_tok(code, toks, k, "}") && toks[k].line <= toks[i].line + 4 { k += 1 }
+            if is_tok(code, toks, k, "{") { until = std.num.max(until, past_block(code, toks, k)) }
+            continue
+        }
+        if i >= until || inside(spared.tests, i) { continue }
+        if is_run(code, toks, i, ["Fs", ".", "write", "("]) || is_run(code, toks, i, ["Fs", ".", "write_durable", "("]) || is_run(code, toks, i, ["sys", ".", "write_text", "("]) {
+            out.push(finding("blood_write_in_loop", WARNING, path, toks[i].line, "this write waits for the disk in every turn of the loop; write once, or use Fs.write_atomic when a power cut may lose it"))
+        }
+    }
+}
+
+fn blood_rules(path: str, code: [u8], mut out: Vec<Finding>) {
+    let toks = tokens(code)
+    let spared = long_functions(path, code, toks, mut out)
+    host_leaks(path, code, toks, spared, mut out)
+    silent_catches(path, code, toks, mut out)
+    writes_in_loops(path, code, toks, spared, mut out)
+    for i in 0..toks.len() {
+        if !is_tok(code, toks, i, "assert") { continue }
+        let bare = is_tok(code, toks, i + 1, "true") && (i + 2 >= toks.len() || toks[i + 2].line > toks[i + 1].line || is_tok(code, toks, i + 2, "}"))
+        if bare || is_run(code, toks, i + 1, ["(", "true", ")"]) { out.push(vacuous(path, toks[i].line)) }
+    }
+}
+
+fn vacuous(path: str, line: u64) -> Finding { finding("vacuous_assert", ERROR, path, line, "this assertion can never fail, so it tests nothing") }

@@ -1,0 +1,157 @@
+namespace bprep
+
+fn rules_of(list: [Finding]) -> str { std.text.join([ "${f.rule}:${f.line}" for f in list ], " ") }
+
+/// All rules for one text, as the edit tier runs them.
+fn look_at(path: str, text: str) -> str needs { std.sys.Fs } {
+    let out: Vec<Finding> = []
+    content_rules(Job { path: path.clone(), deep: false }, "/nowhere", text, mut out)
+    out.sort_by(order_findings)
+    rules_of(out)
+}
+
+test "tree hash: the value that bprove must give too" {
+    // Made with printf and shasum, not with this code.
+    let x = "73cb3858a687a8494ca3323053016282f3dad39d42cf62ca4e79dda2aac7d9ac"
+    assert content_state("100644", "x\n") == "100644:$x"
+    let head = "a".repeat(40)
+    let entries = [TreeEntry { path: "b.txt", state: "deleted" }, TreeEntry { path: "a b.py", state: "100644:$x" }]
+    assert tree_hash(head, entries) == "f2e35875721d8cdef10d9d241b12be9c1ccc9a53bc9a51f070ea9002b742abe4"
+    // The frame has lengths, so two paths cannot pass for one.
+    assert tree_hash(head, [TreeEntry { path: "ab", state: "c" }]) != tree_hash(head, [TreeEntry { path: "a", state: "bc" }])
+    assert tree_hash(head, []) != tree_hash("b".repeat(40), [])
+}
+
+test "secrets: real shapes count, references and stand-ins do not" {
+    let token = planted_token()
+    assert token_shape("x = \"$token\"")
+    assert !token_shape("token = load_token()") && !token_shape("Authorization: Bearer <token>")
+    assert token_shape("postgres://app:${"q7Zp"}${"9Kx2"}@db.internal/app")
+    assert !token_shape("postgres://postgres:postgres@localhost/app") && !token_shape("https://example.com/a")
+    let value = std.text.join(["q7Zp9", "Kx2Lm4"], "")
+    assert secret_literal("api_key = \"$value\"", false, 8)
+    assert secret_literal("\"password\": \"$value\"", false, 8)
+    assert !secret_literal("api_key = \"your-key-1234\"", false, 8) && !secret_literal("api_key = os.getenv(\"KEY\")", false, 8)
+    assert !secret_literal("API_KEY=$value", false, 8) && secret_literal("API_KEY=$value", true, 8)
+    assert !secret_literal("password = \"$value\"", false, 24)
+    assert !secret_literal("name = \"$value\"", false, 8)
+}
+
+test "personal paths: a name in a home folder counts, an example does not" {
+    for text in [planted_home(), "file://${planted_home()}", "C:\\Users\\kimberly\\x", "cd ${std.text.join(["", "home", "kimberly"], "/")}"] { assert home_path(text, 0) < text.len() }
+    for text in ["/Users/you/app", "/home/runner/work", "/home/user", "src/home/kimberly", "/Users/<name>", "/home/$$USER/x", "/Users/", "/usr/home"] { assert home_path(text, 0) == text.len() }
+}
+
+test "conflicts: a heading in Markdown is no marker" {
+    provide { std.sys.Host } {
+        assert look_at("a.md", "Title\n${marker("=")}\n") == ""
+        assert look_at("a.py", "${marker("<")} a\n${marker("=")}\n${marker(">")} b\n") == "conflict_marker:1 conflict_marker:2 conflict_marker:3"
+        assert look_at("a.py", "x = 1 ${marker("<")}\n") == ""
+    }
+}
+
+test "blood: strings and comments set off no rule" {
+    provide { std.sys.Host } {
+        assert look_at("src/a.blood", "namespace a\nconst S: str = \"provide { std.sys.Host } catch { _ => 0 }\"\n// assert true\n") == ""
+        assert look_at("src/a.blood", "fn a() { load() catch { _ => {} } }\n") == "blood_silent_catch:1"
+        assert look_at("src/a.blood", "fn a() { load() catch { _ => return } }\n") == "blood_silent_catch:1"
+        assert look_at("src/a.blood", "fn a() { load() catch { _ => ? } }\n") == ""
+        assert look_at("src/a.blood", "fn a() { for x in y { std.sys.Fs.write(x, z)? } }\n") == "blood_write_in_loop:1"
+        assert look_at("src/a.blood", "fn a() { for x in y { b(x) }\n std.sys.Fs.write(x, z)? }\n") == ""
+        assert look_at("src/a.blood", "test \"a\" { assert(true) }\n") == "vacuous_assert:1"
+        assert look_at("src/a.blood", "test \"a\" { assert true == b }\n") == ""
+    }
+}
+
+test "blood: a function counts from fn to its brace, with rows and nested braces" {
+    let text = "fn a() -> u64 needs { std.sys.Fs } fails { E } {\n    if x { 1 } else { 2 }\n}\n\nfn b()\n"
+    let out: Vec<Finding> = []
+    let m = masks(text, .Blood)
+    let toks = tokens(m.code)
+    assert body_of(m.code, toks, 0) is .Some(_)
+    let _ = long_functions("a.blood", m.code, toks, mut out)
+    assert out.is_empty()
+    let long = blood_fn("c", 501)
+    assert long.lines().len() == 501
+    let m = masks(long, .Blood)
+    let _ = long_functions("a.blood", m.code, tokens(m.code), mut out)
+    assert out.len() == 1 && out[0].severity == ERROR && out[0].symbol == "c"
+}
+
+test "a half written file ends every rule" {
+    provide { std.sys.Host } {
+        let runs: u64 = 0
+        for text in ["fn a() {", "fn", "test \"", "provide {", "catch { _ =>", "for x in", "}}}}", "\"$${", "r#\"", "/*", "", "UPDATE", "UPDATE a SET status ="] {
+            for path in ["a.blood", "a.py", "a.ts", "a.sql", "a.sh", "a.md"] { let _ = look_at(path, text); runs += 1 }
+        }
+        assert runs == 78
+    }
+}
+
+test "sql: only a statement that forgets the old status" {
+    provide { std.sys.Host } {
+        assert look_at("a.sql", "update jobs set state = 'x' where id = 1;\n") == "sql_unguarded_status:1"
+        assert look_at("a.sql", "update jobs set status = 'x' where id = 1 and version = 2;\n") == ""
+        assert look_at("a.sql", "-- update jobs set status = 'x'\n") == ""
+        assert look_at("a.py", "# We update the row and set status = done.\n") == ""
+        assert look_at("a.py", "say(\"Then update the row and set status = done\")\n") == ""
+        assert look_at("a.py", "q = (\"UPDATE jobs SET status = 'x' \"\n     \"WHERE id = 1 AND status = 'y'\")\n") == ""
+    }
+}
+
+test "links: what a target is and what is none" {
+    assert targets("[a](b.md) `[c](d.md)` <img src=\"e.png\"> [f](g(1).md)") == ["b.md", "g(1).md", "e.png"]
+    assert targets("[a]: b.md") == ["b.md"]
+    assert is_local("a/b.md") && is_local("/a.md") && is_local("a.md#x")
+    for t in ["https://a.b", "mailto:a@b.c", "#x", "//a.b/c", "{{ url }}", ""] { assert !is_local(t) }
+    assert unescaped("a%20b.md") == "a b.md" && unescaped("a%2") == "a%2"
+}
+
+test "versions: plain ones only" {
+    assert version_parts("1.12.0") == .Some([1, 12, 0]) && version_parts("1.2.0-rc1") == .Some([1, 2, 0])
+    assert version_parts("1.2") is .None && version_parts("next") is .None && version_parts("") is .None
+    assert manifest_version("Package {\n    version: \"0.1.0\"\n}") == .Some("0.1.0") && manifest_version("x") is .None
+}
+
+test "options: every wrong call is named" {
+    let o = parse_options(["--repo", "a", "--base=main", "--tier", "release", "--files", "a,b", "--files=c", "--strict"])?
+    assert o.repo == "a" && o.base == "main" && o.tier == .Release && o.files == ["a", "b", "c"] && o.strict && !o.json
+    assert parse_options([])?.tier == .Commit
+    let bad: [(str, str); 7] = [("--nope", "--nope"), ("--json=1", "no value"), ("--base", "needs a value"), ("--base=-x", "ref"), ("--tier=x", "edit, commit or release"), ("--files=,", "names no file"), ("x", "unknown")]
+    for (arg, said) in bad {
+        let why = try { let _ = parse_options([arg.clone()])?; "it passes" } catch { Refusal { why } => why }
+        assert why.contains(said)
+    }
+    assert (try parse_options(["--json", "--json"])).is_err()
+}
+
+test "telemetry: the command is always one of a few words" {
+    assert telemetry_command([]) == "commit" && telemetry_command(["--tier", "edit"]) == "edit" && telemetry_command(["--tier=release"]) == "release"
+    assert telemetry_command(["torture-check", "--all"]) == "torture-check" && telemetry_command(["--help"]) == "help"
+    assert telemetry_command(["--repo", planted_home()]) == "commit"
+}
+
+test "a preflight in this process, with a secret file that is never read" {
+    provide { std.sys.Host, std.tasks.PoolTasks, bgit.PlainSystem } {
+        let tmp = std.r#test.TempDir.with_prefix("bprep-unit")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        let head = seeded(dir, [("a.py", "a = 1\n")])?
+        let o = Options { repo: dir.clone() }
+        let clean = preflight(o, std.sys.Clock.now())?
+        assert clean.ok && clean.files_checked == 0 && clean.reviewed_tree_hash == tree_hash(head, [])
+        put(dir, "a.py", "x\n")?
+        let r = preflight(o, std.sys.Clock.now())?
+        assert r.ok && r.files_checked == 1
+        assert r.reviewed_tree_hash == tree_hash(head, [TreeEntry { path: "a.py", state: content_state("100644", "x\n") }])
+        let secret_file = ".${"env"}"
+        put(dir, secret_file, "KEY=${planted_token()}\n")?
+        let r = preflight(o, std.sys.Clock.now())?
+        assert r.files_skipped == 1 && !std.json.encode(r).contains("a1B2")
+        assert rules_of(r.findings) == "fenced_file_visible:0"
+        assert !(human(r, false).contains(dir)) && human(clean, true) == ""
+        let fence = bsafe.fence.CompiledFence.new(bsafe.fence.FencePolicy.default())
+        let seen = look(dir, secret_file, fence, bsafe.fence.FencePolicy.default())
+        assert seen.kind == .Fenced && seen.bytes.is_empty() && seen.state.starts_with("fenced:100644:")
+    }
+}

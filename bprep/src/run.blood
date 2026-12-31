@@ -1,0 +1,144 @@
+namespace bprep
+
+// One preflight: collect the paths, look at each file once from many threads, and put the answer together.
+
+struct Checked { findings: Vec<Finding>, state: str, bytes: Vec<u8>, skipped: bool }
+
+/// Everything about one file. The bytes come back only when a finding needs a name for the function around it.
+fn check_file(j: Job, top: str, fence: bsafe.fence.CompiledFence, policy: bsafe.fence.FencePolicy) -> Checked needs { std.sys.Fs } {
+    let seen = look(top, j.path, fence, policy)
+    let out = Checked { findings: [], state: seen.state.clone(), bytes: [], skipped: false }
+    if !j.asked { return out }
+    if j.unmerged() { out.findings.push(finding("unmerged_path", ERROR, j.path, 0, "the merge of this file is not finished")) }
+    match seen.kind {
+        .Gone => { return out },
+        .Fenced => {
+            out.skipped = true
+            if j.staged != ' ' && j.staged != 'D' { out.findings.push(finding("fenced_file_staged", ERROR, j.path, 0, "a file for secrets is staged; take it out with git restore --staged and ignore it")) }
+            else if j.live == '?' && j.staged == ' ' { out.findings.push(finding("fenced_file_visible", WARNING, j.path, 0, "a file for secrets is not ignored; the next git add -A takes it")) }
+            else if j.tracked { out.findings.push(finding("fenced_file_tracked", ERROR, j.path, 0, "a file for secrets is in the repository; remove it and replace what it holds")) }
+            return out
+        },
+        .Module => { out.skipped = true; return out },
+        .Huge | .Unreadable => {
+            out.skipped = true
+            out.findings.push(finding("not_checked", WARNING, j.path, 0, if seen.kind == .Huge { "the file is over 64 MiB and was not checked" } else { "the file could not be read safely and was not checked" }))
+            return out
+        },
+        .Link => {
+            if home_path(seen.bytes, 0) < seen.bytes.len() { out.findings.push(finding("personal_path", ERROR, j.path, 0, "the link leads into somebody's home folder")) }
+            return out
+        },
+        .File => {},
+    }
+    if is_binary(seen.bytes) && !is_source(j.path) { out.skipped = true; return out }
+    content_rules(j, top, seen.bytes, mut out.findings)
+    if out.findings.len() > 0 { out.bytes = std.mem.take(mut seen.bytes) }
+    out
+}
+
+fn content_rules(j: Job, top: str, bytes: [u8], mut out: Vec<Finding>) needs { std.sys.Fs } {
+    let path = j.path
+    let starts = line_starts(bytes)
+    if is_source(path) {
+        let nul = std.bytes.find_byte(bytes, 0, bytes.len(), 0)
+        if nul < bytes.len() { out.push(finding("nul_byte", ERROR, path, line_of(starts, nul), "a source file holds a NUL byte")) }
+        if (try std.bytes.validate_utf8(bytes)) is .Err(e) { out.push(finding("broken_utf8", ERROR, path, line_of(starts, e.at), "a source file is not valid UTF-8")) }
+    }
+    let text = std.text.from_utf8_lossy(bytes)
+    let s: [u8] = text
+    // Replaced bytes are longer than what they replace.
+    if s.len() != bytes.len() { starts = line_starts(s) }
+    let is_test = bsafe.index.is_test_path(path) || is_blood_test(path)
+    conflict_markers(path, s, starts, mut out)
+    secrets_and_homes(path, text, starts, is_test, mut out)
+    let syntax = syntax_of(path)
+    if syntax is .Plain {
+        if j.full && j.deep && path.ends_with(".md") { dead_links(top, path, text, starts, mut out) }
+        return
+    }
+    if !j.full {
+        if syntax is .Blood { let m = masks(s, syntax); let _ = long_functions(path, m.code, tokens(m.code), mut out) }
+        return
+    }
+    let m = masks(s, syntax)
+    trailing_space(path, s, m, starts, mut out)
+    match syntax {
+        .Blood => blood_rules(path, m.code, mut out),
+        .Python => { python_rules(path, m.code, starts, is_test, mut out); sql_rules(path, m, starts, false, mut out) },
+        .Web => if is_script(path) { script_rules(path, m.code, starts, mut out); sql_rules(path, m, starts, false, mut out) },
+        .Sql => sql_rules(path, m, starts, true, mut out),
+        .Hash | .Plain => {},
+    }
+}
+
+const EDIT_CHECKS: [str; 7] = ["secrets", "personal_paths", "conflict_markers", "text_integrity", "blood_guards", "vacuous_asserts", "sql_status"]
+const COMMIT_CHECKS: [str; 5] = ["worktree_overlap", "staged_drift", "protected_files", "package_version", "markdown_links"]
+const RELEASE_CHECKS: [str; 2] = ["repository_hygiene", "clean_tree"]
+
+/// Runs a preflight. `started` is the monotonic time at which the program began, so that the answer counts all of its work.
+pub fn preflight(o: Options, started: u64) -> Receipt needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { Refusal } {
+    let settings = settings_dir()
+    let s = collect(o)?
+    let policy = bsafe.fence.FencePolicy.default()
+    let fence = bsafe.fence.CompiledFence.new(policy)
+    let top = s.place.top
+    let done = std.tasks.par_map(s.jobs, { j => check_file(j, top, fence, policy) })
+    let findings = s.findings.clone()
+    let entries: Vec<TreeEntry> = []
+    let bytes: Map<str, Vec<u8>> = Map.new()
+    let checked: u64 = 0
+    let skipped: u64 = 0
+    for i in 0..done.len() {
+        let j = s.jobs[i]
+        if j.dirty { entries.push(TreeEntry { path: j.path.clone(), state: done[i].state.clone() }) }
+        if !j.asked { continue }
+        if done[i].skipped { skipped += 1 } else { checked += 1 }
+        for f in done[i].findings { findings.push(f.clone()) }
+        if !done[i].bytes.is_empty() { bytes.insert(j.path.clone(), done[i].bytes.clone()) }
+    }
+    hidden_findings(s, mut findings)
+    let notes = s.notes.clone()
+    let checks: Vec<str> = [c.clone() for c in EDIT_CHECKS]
+    if !(o.tier is .Edit) {
+        let other = overlap(s, settings)
+        findings.append_move(other.findings.clone())
+        if other.skipped > 0 { notes.push("${other.skipped} linked worktrees could not be read") }
+        for c in COMMIT_CHECKS { checks.push(c.clone()) }
+    }
+    if o.tier is .Release {
+        if entries.len() > 0 { findings.push(finding("dirty_tree", ERROR, ".", 0, "${entries.len()} files differ from HEAD; a release needs a clean checkout")) }
+        for c in RELEASE_CHECKS { checks.push(c.clone()) }
+    }
+    let shared = shared_index(s.place, s.head)
+    name_symbols(mut findings, bytes, shared, s.head)
+    findings.sort_by(order_findings)
+    for f in mut findings { f.path = shown_path(f.path) }
+    if checked + skipped == 0 { notes.push("nothing differs from HEAD; use --base REF or --tier release to check more") }
+    let errors = findings.filter { f => f.severity == ERROR }.len()
+    let warnings = findings.len() - errors
+    let us = (std.sys.Clock.now() - started) / 1000
+    Receipt {
+        tool: "bprep", version: VERSION, tier: o.tier.label(), ok: errors == 0 && !(o.strict && warnings > 0), strict: o.strict,
+        repo_hash: repo_hash(s.place.common), head_sha: s.head.clone(), base_ref: shown_path(o.base), base_sha: s.base.clone(), branch: shown_path(s.branch),
+        reviewed_tree_hash: tree_hash(s.head, entries), files_checked: checked, files_skipped: skipped,
+        findings_count: findings.len(), errors_count: errors, warnings_count: warnings, elapsed_ms: us.to_f64() / 1000.0,
+        cache_state: if shared.warm { "warm" } else { "cold" }, checks_run: checks, notes, findings,
+    }
+}
+
+/// Secrets and markers that only the staged version of a file has.
+fn hidden_findings(s: Scope, mut findings: Vec<Finding>) {
+    for h in s.hidden {
+        if is_binary(h.bytes) { continue }
+        let text = std.text.from_utf8_lossy(h.bytes)
+        let starts = line_starts(text)
+        let more: Vec<Finding> = []
+        conflict_markers(h.path, text, starts, mut more)
+        secrets_and_homes(h.path, text, starts, bsafe.index.is_test_path(h.path) || is_blood_test(h.path), mut more)
+        for f in more {
+            if findings.any({ x => x.path == f.path && x.rule == f.rule }) { continue }
+            findings.push(Finding { message: "${f.message} (in the staged version)", ..f.clone() })
+        }
+    }
+}

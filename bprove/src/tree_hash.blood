@@ -1,0 +1,60 @@
+namespace bprove
+
+// The name of the exact tree that was looked at. bprep has the same functions, and both test them against one fixed
+// value: the `reviewed_tree_hash` of a preflight and the `head_tree_hash` of a proof are equal for the same checkout.
+
+/// Files above this size are named by their size and time, because hashing them would take longer than the checks.
+const MAX_HASHED: u64 = 67_108_864
+
+/// A path that differs from HEAD, and what stands there: `100644:<sha256>`, `deleted`, `120000:<sha256 of the target>`.
+@derive(Eq, Show)
+struct TreeEntry { path: str, state: str }
+
+/// SHA-256 over HEAD and the state of every changed path, by path. HEAD stands for all files that did not change.
+fn tree_hash(head: str, entries: [TreeEntry]) -> str {
+    let sorted: Vec<TreeEntry> = [e.clone() for e in entries]
+    sorted.sort_by { a, b => std.text.cmp(a.path, b.path) }
+    let h = std.crypto.Sha256.new()
+    h.update("bloodtools.tree.v1\0${head.len()}\0$head")
+    for e in sorted { h.update("\0${e.path.len()}\0${e.path}\0${e.state.len()}\0${e.state}") }
+    std.enc.hex_32(h.finish())
+}
+
+/// The same name for all worktrees of one repository. It does not show the path.
+fn repo_hash(common: str) -> str { bsafe.handle.scope_hash(["bloodtools.repo", common.clone()]) }
+
+fn content_state(mode: str, bytes: [u8]) -> str { "$mode:${std.enc.hex_32(std.crypto.sha256(bytes))}" }
+
+@derive(Copy, Eq, Show)
+enum LookKind { File, Link, Gone, Module, Fenced, Huge, Unreadable }
+
+/// What stands at one path of the checkout. `bytes` is empty for all that is no readable file.
+struct Look { state: str, bytes: Vec<u8> = [], kind: LookKind, mtime_ns: i64 = 0 }
+
+/// Reads a path once, for the hash and for all checks. The content of a fenced file (credentials, keys) is never read: its
+/// size and time stand for it, so that nobody can test a guess of a secret against the hash.
+fn look(top: str, path: str, fence: bsafe.fence.CompiledFence, policy: bsafe.fence.FencePolicy) -> Look needs { std.sys.Fs } {
+    let full = "$top/$path"
+    let .Ok(st) = try std.sys.Fs.lstat(full) else { return Look { state: "deleted", kind: .Gone } }
+    if st.kind is .Symlink {
+        let target = std.sys.Fs.read_link(full) ?? ""
+        return Look { state: content_state("120000", target), bytes: std.bytes.of_str(target), kind: .Link }
+    }
+    if st.kind is .Dir {
+        let state = try {
+            let (oid, soiled) = bgit.submodule(full, "", true)?
+            "160000:${oid.hex()}:$soiled"
+        } catch { bgit.GitError { .. } => "160000:unreadable" }
+        return Look { state, kind: .Module }
+    }
+    let mode = if st.mode & 64 != 0 { "100755" } else { "100644" }
+    if !fence.is_allowed(path) { return Look { state: "fenced:$mode:${st.len}:${st.modified.ns}", kind: .Fenced } }
+    if st.len > MAX_HASHED { return Look { state: "large:$mode:${st.len}:${st.modified.ns}", kind: .Huge } }
+    match try bsafe.pinned.read_file_safe(policy, top, path, MAX_HASHED) {
+        .Ok(file) => {
+            let bsafe.pinned.SafeFile { bytes, .. } = move file
+            Look { state: content_state(mode, bytes), bytes, kind: .File, mtime_ns: st.modified.ns }
+        },
+        .Err(_) => Look { state: "unreadable:$mode:${st.len}:${st.modified.ns}", kind: .Unreadable },
+    }
+}
