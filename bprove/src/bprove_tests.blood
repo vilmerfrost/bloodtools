@@ -338,7 +338,14 @@ test "shell wrapper scanner: finds -c scripts across sh, bash, zsh, dash, ksh, a
     assert find_shell_script_arg(["ksh", "-euo", "pipefail", "-c", "node test.cjs"]) == .Some(4)
     assert find_shell_script_arg(["/usr/bin/env", "FOO=1", "sh", "-c", "node test.cjs"]) == .Some(4)
     assert find_shell_script_arg(["sh", "test.sh"]) is .None
-    assert find_env_split_string(["env", "-S", "sh -c 'node test.cjs'"]) == .Some("sh -c 'node test.cjs'")
+    assert find_env_split(["env", "-S", "sh -c 'node test.cjs'"]) is .Some(EnvSplit { text: "sh -c 'node test.cjs'", next: 3 })
+    assert find_env_split(["env", "-S", "sh -c", "node test.cjs"]) is .Some(EnvSplit { text: "sh -c", next: 3 })
+    assert find_env_split(["env", "--split-string=sh -c", "node test.cjs"]) is .Some(EnvSplit { text: "sh -c", next: 2 })
+    assert find_env_split(["env", "-Ssh -c", "node test.cjs"]) is .Some(EnvSplit { text: "sh -c", next: 2 })
+    assert strip_pwd_prefix("$$PWD/test.cjs") == "test.cjs"
+    assert strip_pwd_prefix("$${PWD}/test.cjs") == "test.cjs"
+    assert strip_pwd_prefix("$$PWD//sub/test.cjs") == "sub/test.cjs"
+    assert strip_pwd_prefix("$$PWD_OTHER/test.cjs") == "$$PWD_OTHER/test.cjs"
 }
 
 test "shell wrapper missing-on-base, attached -I flags, and sibling path boundaries end-to-end" {
@@ -350,20 +357,39 @@ test "shell wrapper missing-on-base, attached -I flags, and sibling path boundar
         let repo_shell = "$dir/shell-only"
         let _ = seeded(repo_shell, [("app.sh", "echo 42\n")])?
         put(repo_shell, "test.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
+        put(repo_shell, "sub/nested.cjs", "test \"$$(sh ../app.sh)\" = 42\n")?
         let _ = commit_all(repo_shell, "add test only")?
         let cmds: Vec<Vec<str>> = [
             ["sh", "-c", "sh test.cjs"],
             ["bash", "-lc", "echo hi; (sh 'test.cjs' && true)"],
             ["/usr/bin/env", "sh", "-ec", "sh test.cjs"],
             ["bash", "-euo", "pipefail", "-c", "(sh 'test.cjs' && true) | cat"],
+            ["env", "-S", "sh -c", "sh test.cjs"],
+            ["env", "-S", "FOO=1 sh -c", "sh test.cjs"],
+            ["sh", "-c", "sh \"$$PWD/test.cjs\""],
+            ["sh", "-c", "sh \"$${PWD}/test.cjs\""],
+            ["env", "-S", "sh -c", "sh \"$$PWD/test.cjs\""],
         ]
         for cmd in cmds {
             let r = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", command: cmd.clone() }, std.sys.Clock.now())?
             assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
             assert r.warnings.any({ w => w.contains("does not have test.cjs") && w.contains("--carry-tests test.cjs") })
         }
+        let sub_cmds: Vec<Vec<str>> = [
+            ["sh", "-c", "cd sub && sh \"$$PWD/nested.cjs\""],
+            ["sh", "-c", "(cd sub && sh \"$${PWD}/nested.cjs\")"],
+        ]
+        for sub_cmd in sub_cmds {
+            let r_sub = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", command: sub_cmd.clone() }, std.sys.Clock.now())?
+            assert !r_sub.ok && r_sub.exit_code == 1 && r_sub.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_sub.warnings.any({ w => w.contains("does not have sub/nested.cjs") && w.contains("--carry-tests sub/nested.cjs") })
+        }
         let r_carried = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", carry_tests: ["test.cjs"], command: ["sh", "-c", "sh test.cjs"] }, std.sys.Clock.now())?
         assert !r_carried.ok && r_carried.exit_code == 1 && r_carried.verdict == "BASE_ALREADY_GREEN"
+        let r_carried_env_s = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", carry_tests: ["test.cjs"], command: ["env", "-S", "sh -c", "sh test.cjs"] }, std.sys.Clock.now())?
+        assert !r_carried_env_s.ok && r_carried_env_s.exit_code == 1 && r_carried_env_s.verdict == "BASE_ALREADY_GREEN"
+        let r_carried_pwd = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", carry_tests: ["test.cjs"], command: ["sh", "-c", "sh \"$$PWD/test.cjs\""] }, std.sys.Clock.now())?
+        assert !r_carried_pwd.ok && r_carried_pwd.exit_code == 1 && r_carried_pwd.verdict == "BASE_ALREADY_GREEN"
         // 2. Attached -I flag sanitizes base_excerpt, head_excerpt, and command.
         let repo_flags = "$dir/flags"
         let _ = seeded(repo_flags, [("a.txt", "a\n")])?
