@@ -605,5 +605,15 @@ test "invalid hub flags exit two before performing work" {
         assert run_cli("bloodtools", ["guide", "--json", "--json"], "") == 2
         assert run_cli("bloodtools", ["doctor", "--pin", "--json"], "") == 2
         assert run_cli("bloodtools", ["verify", "--file", "a", "--file", "b"], "") == 2
+        assert run_cli("bloodtools", ["pack", "compare", "--bogus-unknown-flag-xyz"], "") == 2
+        assert run_cli("bloodtools", ["pack", "compare", "--help", "--bogus"], "") == 2
+        provide { std.sys.Stdio.Capture } {
+            assert run_cli("bloodtools", ["pack", "compare", "--help"], "") == 0
+            assert std.sys.Stdio.Capture.stdout_text()?.contains("bloodtools pack compare BUNDLE.bin ARCHIVE.tar.gz")
+        }
+        provide { std.sys.Stdio.Capture } {
+            assert run_cli("bloodtools", ["pack", "compare", "-h"], "") == 0
+            assert std.sys.Stdio.Capture.stdout_text()?.contains("--json")
+        }
     }
 }

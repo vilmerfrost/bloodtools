@@ -175,7 +175,7 @@ test "a preflight in this process, with a secret file that is never read" {
 test "options: --all-files parses and conflicts with --files" {
     let o = parse_options(["--tier", "commit", "--all-files"])?
     assert o.tier == .Commit && o.all_files
-    assert HELP.contains("--all-files") && HELP.contains("changed files only")
+    assert HELP.contains("--all-files") && HELP.contains("changed files only") && HELP.contains("tracked and untracked non-ignored files")
     let bad_calls: Vec<Vec<str>> = [["--all-files=1"], ["--all-files", "--all-files"], ["--all-files", "--files", "a.py"]]
     for bad in bad_calls {
         assert (try parse_options(bad)).is_err()

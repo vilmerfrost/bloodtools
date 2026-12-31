@@ -694,6 +694,7 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             ("-test.cjs", ["sh", "-c", "f=./-test.cjs; sh \"$$f\""]),
             ("sub/test.cjs", ["sh", "-c", "d=sub; cd \"$$d\" && f=test.cjs; sh \"$$f\""]),
             ("-test.cjs", ["sh", "-c", "f=-test.cjs; sh \"$$PWD/$$f\""]),
+            ("sub/test.cjs", ["sh", "-c", "eval \"sh sub/test.cjs\""]),
         ]
         for (expected, cmd) in static_var_cases {
             let static_missing = missing_on_base(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, place, s, "", Overlays {})
@@ -710,7 +711,6 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
         }
         let dyn_cases: Vec<(str, Vec<str>)> = [
-            ("sub/test.cjs", ["sh", "-c", "eval \"sh sub/test.cjs\""]),
             ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("sub/test.cjs", ["sh", "-c", "f=./sub/test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("-test.sh", ["sh", "-c", "f=./-test.sh; if [ ! -f \"$$f\" ]; then echo \"sh: 1: $$f: not found\" >&2; exit 1; fi"]),
@@ -858,9 +858,15 @@ test "astra stress #2: dotted python modules, shell vars with suppressed stderr,
                 let rc = prove(Options { repo: repo_py.clone(), base: "HEAD", carry_tests: ["tests/test_new.py"], command: cmd.clone() }, std.sys.Clock.now())?
                 assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
             }
-            // Verify eval-wrapped command missed Layer 1 and was caught dynamically by Layer 2.
+            // Verify eval-wrapped command is caught statically by Layer 1, while dynamic importlib is caught by Layer 2.
             let static_eval = missing_on_base(Options { repo: repo_py.clone(), base: "HEAD", command: ["sh", "-c", "eval \"python3 -m unittest tests.test_new\""] }, place_py, s_py, "", Overlays {})
-            assert static_eval.is_empty()
+            assert static_eval.any({ m => m.rel == "tests/test_new.py" })
+            let dyn_py_cmd: Vec<str> = ["python3", "-c", "import importlib; importlib.import_module('tests.' + 'test_new')"]
+            let static_dyn_py = missing_on_base(Options { repo: repo_py.clone(), base: "HEAD", command: dyn_py_cmd.clone() }, place_py, s_py, "", Overlays {})
+            assert static_dyn_py.is_empty()
+            let r_dyn_py = prove(Options { repo: repo_py.clone(), base: "HEAD", command: dyn_py_cmd }, std.sys.Clock.now())?
+            assert !r_dyn_py.ok && r_dyn_py.exit_code == 1 && r_dyn_py.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_dyn_py.warnings.any({ w => w.contains("does not have tests/test_new.py") && w.contains("--carry-tests tests/test_new.py") })
         }
 
         // Blocker 2: Shell variables with suppressed stderr (2>/dev/null) + scoping rules.
@@ -930,5 +936,94 @@ test "astra stress #2: dotted python modules, shell vars with suppressed stderr,
             let r_pt = prove(Options { repo: repo_assert.clone(), base: "HEAD", command: ["pytest", "-q", "-p", "no:cacheprovider", "test_answer.py"] }, std.sys.Clock.now())?
             assert r_pt.ok && r_pt.exit_code == 0 && r_pt.verdict == "PROVEN_RED_TO_GREEN" && r_pt.warnings.is_empty()
         }
+    }
+}
+
+test "astra stress #3: recursive eval, nested sh -c, test predicates, and prefix env scoping" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-astra-stress3")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        let repo = "$dir/eval-repros"
+        let _ = seeded(repo, [
+            ("tests/__init__.py", ""),
+            ("tracked.sh", "exit 0\n"),
+            ("value", "41\n"),
+        ])?
+        put(repo, "tests/test_new.py", "import unittest\nclass Test(unittest.TestCase):\n def test_green(self):\n  self.assertEqual(1, 1)\n")?
+        put(repo, "tests/new.sh", "exit 0\n")?
+        put(repo, "tests/new.js", "process.exit(0)\n")?
+        let place = bgit.repo.find(repo)?
+        let s = survey(place, "HEAD", "")?
+
+        // Layer 1 static extraction across eval, nested sh/bash/zsh -c, env wrappers, test/[/[[, pytest, node, and var expansion.
+        let static_cases: Vec<(str, Vec<str>)> = [
+            ("tests/test_new.py", ["sh", "-c", "eval \"python3 -m unittest tests.test_new\" 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "eval \"test -f tests/new.sh\""]),
+            ("tests/new.sh", ["sh", "-c", "eval \"bash tests/new.sh\" 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "eval \"[ -f tests/new.sh ]\""]),
+            ("tests/new.sh", ["sh", "-c", "eval \"[[ -f tests/new.sh ]]\""]),
+            ("tests/test_new.py", ["sh", "-c", "eval \"pytest tests/test_new.py\" 2>/dev/null"]),
+            ("tests/new.js", ["sh", "-c", "eval \"node tests/new.js\" 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "sh -c 'bash tests/new.sh' 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "bash -c 'test -f tests/new.sh'"]),
+            ("tests/test_new.py", ["sh", "-c", "env FOO=1 zsh -c 'python3 -m unittest tests.test_new' 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "f=tests/new.sh; eval \"bash $$f\" 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "f=tests/new.sh; eval 'bash \"$$f\"' 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "eval 'cd tests'; bash new.sh 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "f=tests/new.sh eval 'test -f \"$$f\"'"]),
+            ("tests/new.sh", ["sh", "-c", "eval -- \"bash tests/new.sh\" 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "eval \"eval \\\"bash tests/new.sh\\\"\" 2>/dev/null"]),
+        ]
+        for (expected, cmd) in static_cases {
+            let static_m = missing_on_base(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, place, s, "", Overlays {})
+            assert static_m.any({ m => m.rel == expected })
+        }
+
+        // Prefix env scoping + negated test + self-referential eval depth guard must NOT false-positive or loop.
+        let safe_cases: Vec<Vec<str>> = [
+            ["sh", "-c", "f=tests/new.sh sh \"$$f\""],
+            ["sh", "-c", "f=tracked.sh; f=tests/new.sh sh \"$$f\""],
+            ["sh", "-c", "f=tests/new.sh eval \"bash $$f\""],
+            ["sh", "-c", "test ! -f tests/new.sh"],
+            ["sh", "-c", "[ ! -f tests/new.sh ]"],
+            ["sh", "-c", "[[ ! -f tests/new.sh ]]"],
+            ["sh", "-c", "x='eval \"$$x\"'; eval \"$$x\""],
+        ]
+        for cmd in safe_cases {
+            let static_m = missing_on_base(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, place, s, "", Overlays {})
+            assert static_m.is_empty()
+        }
+
+        // End-to-end proofs for the exact 3 P0 eval repros + nested sh -c + carry-tests controls.
+        let e2e_cases: Vec<(str, Vec<str>)> = [
+            ("tests/new.sh", ["sh", "-c", "eval \"test -f tests/new.sh\""]),
+            ("tests/new.sh", ["sh", "-c", "eval \"bash tests/new.sh\" 2>/dev/null"]),
+            ("tests/new.sh", ["sh", "-c", "eval \"[ -f tests/new.sh ]\""]),
+            ("tests/new.sh", ["sh", "-c", "sh -c 'bash tests/new.sh' 2>/dev/null"]),
+        ]
+        for (expected, cmd) in e2e_cases {
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("does not have $expected") && w.contains("--carry-tests $expected") })
+            let rc = prove(Options { repo: repo.clone(), base: "HEAD", carry_tests: [expected.clone()], command: cmd.clone() }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+        let py_probe = std.sys.command("python3")
+        py_probe.args = ["--version"]
+        let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        if has_py {
+            let py_eval_cmd: Vec<str> = ["sh", "-c", "eval \"python3 -m unittest tests.test_new\" 2>/dev/null"]
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", command: py_eval_cmd.clone() }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("does not have tests/test_new.py") && w.contains("--carry-tests tests/test_new.py") })
+            let rc = prove(Options { repo: repo.clone(), base: "HEAD", carry_tests: ["tests/test_new.py"], command: py_eval_cmd }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // Legitimate red-to-green fix with unrelated head-only files still proves cleanly.
+        put(repo, "value", "42\n")?
+        let r_legit = prove(Options { repo: repo.clone(), base: "HEAD", command: ["sh", "-c", "eval \"test \\\"$$(cat value)\\\" = 42\""] }, std.sys.Clock.now())?
+        assert r_legit.ok && r_legit.exit_code == 0 && r_legit.verdict == "PROVEN_RED_TO_GREEN" && r_legit.warnings.is_empty()
     }
 }

@@ -83,8 +83,13 @@ priv fn compare_release(bundle: str, archive: str) -> CompareReport needs { std.
 }
 
 priv const COMPARE_USAGE: str = "bloodtools pack compare BUNDLE.bin ARCHIVE.tar.gz [--json]"
+priv const COMPARE_HELP: str = "Prove that a single-file bundle and a release tarball install the same files.\n  bloodtools pack compare BUNDLE.bin ARCHIVE.tar.gz [--json]\n  --json    print a JSON drift report\nExits 0 when names, SHA-256 digests, modes and required files match, 1 on drift, 2 on bad flags.\n"
 
 priv fn run_pack_compare(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        write_stdout(COMPARE_HELP)
+        return 0
+    }
     let paths: Vec<str> = []
     let json = false
     for arg in args {

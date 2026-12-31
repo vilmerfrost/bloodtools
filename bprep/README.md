@@ -7,7 +7,7 @@ once, runs all rules side by side in one process, and gives one answer. It start
 bprep                                  # staged, unstaged and untracked files
 bprep --base main --json               # also what this branch changed since it left main
 bprep --tier edit --files src/app.py   # one file, right after an edit
-bprep --tier commit --all-files        # every tracked file at commit tier
+bprep --tier commit --all-files        # every tracked and untracked non-ignored file at commit tier
 bprep --tier release --strict          # every tracked file, and warnings fail too
 ```
 
@@ -34,7 +34,7 @@ src/jobs.py
 | `--base REF` | Also check what this branch changed since it left REF. |
 | `--tier edit\|commit\|release` | How much to check. Default: `commit`. |
 | `--files A,B` | Only these files, from the top of the repository. May be repeated. |
-| `--all-files` | Check all tracked files instead of only changed files (cannot be combined with `--files`). |
+| `--all-files` | Check all tracked and untracked non-ignored files instead of only changed files (cannot be combined with `--files`). |
 | `--json` | One JSON receipt. |
 | `--handle` | One sealed `bsafe` envelope of kind `prep`. It wins over `--json`. |
 | `--strict` | Warnings fail too. |

@@ -500,7 +500,9 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_two_layer_shell_proofs(room, path_env)?
     // 5. All 3 Astra 6.3 Stress #2 blockers: dotted python modules, shell vars with suppressed stderr, and unittest/pytest assertions.
     verify_astra_stress2_blockers(room, path_env)?
-    "shell wrappers, dotted python modules, shell vars, and dynamic base cross-check fail closed without breaking genuine unittest/pytest assertions"
+    // 6. All 3 Astra 6.3 Stress #3 P0 eval repros, nested sh -c, and legitimate unrelated-file control.
+    verify_astra_stress3_eval_repros(room, path_env)?
+    "shell wrappers, recursive eval, dotted python modules, shell vars, and dynamic base cross-check fail closed without breaking genuine assertions"
 }
 
 fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
@@ -674,6 +676,43 @@ fn verify_astra_stress2_blockers(room: Room, path_env: str) needs { std.sys.Fs, 
         let rpt = std.json.decode<Receipt>(ran_pt.out) catch { _ => fail Refusal { why: "synthetic pytest assertion receipt is not JSON" } }
         must(rpt.ok && rpt.verdict == "PROVEN_RED_TO_GREEN" && rpt.warnings.is_empty(), "synthetic pytest assertion did not prove cleanly: ${ran_pt.out}")?
     }
+}
+
+fn verify_astra_stress3_eval_repros(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let repo = "${room.dir}/astra3-eval"
+    let _ = seeded(repo, [("tests/__init__.py", ""), ("value", "41\n")])?
+    put(repo, "tests/test_new.py", "import unittest\nclass Test(unittest.TestCase):\n def test_green(self):\n  self.assertEqual(1, 1)\n")?
+    put(repo, "tests/new.sh", "exit 0\n")?
+    let cases: Vec<(str, str, Vec<str>)> = [
+        ("eval test -f tests/new.sh", "tests/new.sh", ["sh", "-c", "eval \"test -f tests/new.sh\""]),
+        ("eval bash tests/new.sh suppressed stderr", "tests/new.sh", ["sh", "-c", "eval \"bash tests/new.sh\" 2>/dev/null"]),
+        ("eval [ -f tests/new.sh ]", "tests/new.sh", ["sh", "-c", "eval \"[ -f tests/new.sh ]\""]),
+        ("nested sh -c bash tests/new.sh", "tests/new.sh", ["sh", "-c", "sh -c 'bash tests/new.sh' 2>/dev/null"]),
+    ]
+    let py_probe = std.sys.command("python3")
+    py_probe.args = ["--version"]
+    let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+    if has_py {
+        cases.push(("eval python3 unittest suppressed stderr", "tests/test_new.py", ["sh", "-c", "eval \"python3 -m unittest tests.test_new\" 2>/dev/null"]))
+    }
+    for (label, carry, cmd) in cases {
+        let args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json", "--"]
+        for tok in cmd { args.push(tok.clone()) }
+        let ran = call(room, args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran.code == 1, "$label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests $carry") }), "$label did not fail closed with --carry-tests $carry: ${ran.out}")?
+        let cargs: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", carry.clone(), "--json", "--"]
+        for tok in cmd { cargs.push(tok.clone()) }
+        let ran_c = call(room, cargs, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+    // Legitimate fix with unrelated head-only files (`tests/new.sh`, `tests/test_new.py`) still proves cleanly.
+    put(repo, "value", "42\n")?
+    let ran_ok = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--json", "--", "sh", "-c", "eval \"test \\\"$$(cat value)\\\" = 42\""], ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+    must(ran_ok.code == 0, "stress3 legit eval exit ${ran_ok.code} in place of 0: ${ran_ok.err}${ran_ok.out}")?
+    let rec_ok = std.json.decode<Receipt>(ran_ok.out) catch { _ => fail Refusal { why: "stress3 legit eval receipt is not JSON" } }
+    must(rec_ok.ok && rec_ok.verdict == "PROVEN_RED_TO_GREEN" && rec_ok.warnings.is_empty(), "stress3 legit eval did not prove cleanly: ${ran_ok.out}")?
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

@@ -29,7 +29,7 @@ Usage: bprep [--repo DIR] [--base REF] [--tier edit|commit|release] [--files PAT
   --tier commit   the default (changed files only): edit, plus worktree overlap, staged drift, protected files, versions, dead links
   --tier release  commit, and secrets, paths, markers and Blood limits in every tracked file, and a clean checkout
   --files A,B     check only these files, from the top of the repository; may be repeated
-  --all-files     check all tracked files instead of only changed files (cannot be combined with --files)
+  --all-files     check all tracked and untracked non-ignored files instead of only changed files (cannot be combined with --files)
   --json          one JSON receipt
   --handle        one sealed bsafe envelope of kind prep; it wins over --json
   --strict        warnings fail too

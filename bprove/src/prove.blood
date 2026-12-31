@@ -1019,8 +1019,12 @@ fn apply_popd(sub: [str], ctx: MissingScan, mut st: DirState) needs { std.sys.Fs
     }
 }
 
-priv fn check_missing_candidate(
-    ctx: MissingScan, rel_dir: str, prev_dir: str, a: str, is_prog: bool, allow_dash: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+fn is_git_meta_path(rel: str) -> bool {
+    rel == ".git" || rel.starts_with(".git/") || rel.contains("/.git/") || rel.ends_with("/.git")
+}
+
+priv fn check_missing_candidate_ex(
+    ctx: MissingScan, rel_dir: str, prev_dir: str, a: str, is_prog: bool, allow_dash: bool, skip_ignored_dep: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
     let dv = resolve_dir_var(a, rel_dir, prev_dir)
     let cand = dv.cand
@@ -1040,8 +1044,87 @@ priv fn check_missing_candidate(
         if sub_rel.is_empty() || sub_rel == "." || sub_rel.starts_with("..") || !(std.sys.Fs.exists("${ctx.top}/$sub_rel") ?? false) { return }
         (sub_rel, std.path.normalize(stripped_carry))
     }
+    if is_git_meta_path(rel) || (skip_ignored_dep && is_ignored_dep_path(rel)) { return }
     if ctx.known.contains(rel) || overlaid(rel, ctx.ov) { return }
     if seen.insert(rel.clone()) { out.push(MissingOnBase { rel, carry }) }
+}
+
+priv fn check_missing_candidate(
+    ctx: MissingScan, rel_dir: str, prev_dir: str, a: str, is_prog: bool, allow_dash: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+) needs { std.sys.Fs } {
+    check_missing_candidate_ex(ctx, rel_dir, prev_dir, a, is_prog, allow_dash, false, mut seen, mut out)
+}
+
+fn is_test_unary_file_op(tok: str) -> bool {
+    tok == "-e" || tok == "-f" || tok == "-d" || tok == "-r" || tok == "-w" || tok == "-x"
+        || tok == "-s" || tok == "-L" || tok == "-h" || tok == "-O" || tok == "-G"
+        || tok == "-S" || tok == "-p" || tok == "-b" || tok == "-c"
+        || tok == "-u" || tok == "-g" || tok == "-k" || tok == "-N"
+}
+
+fn is_test_unary_nonfile_op(tok: str) -> bool {
+    tok == "-n" || tok == "-z" || tok == "-t" || tok == "-v" || tok == "-R" || tok == "-o"
+}
+
+fn is_test_binary_nonfile_op(tok: str) -> bool {
+    tok == "=" || tok == "==" || tok == "!=" || tok == "<" || tok == ">" || tok == "=~"
+        || tok == "-eq" || tok == "-ne" || tok == "-lt" || tok == "-le" || tok == "-gt" || tok == "-ge"
+}
+
+/// Scans positive file-predicate operands of `test`, `[`, and `[[` (e.g. `test -f tests/new.sh`,
+/// `[ -f tests/new.sh ]`, `[[ -f tests/new.sh ]]`), while skipping negated checks (`! -f ...`),
+/// string/numeric comparisons, `.git` metadata, and ignored dependency directories (`node_modules`).
+fn scan_shell_test_builtin(
+    sub: [str], ctx: MissingScan, rel_dir: str, prev_dir: str, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+) needs { std.sys.Fs } {
+    if sub.len() < 2 { return }
+    let end = sub.len()
+    if path_basename(sub[0]) == "[" && sub[end - 1] == "]" { end -= 1 }
+    else if sub[0] == "[[" && sub[end - 1] == "]]" { end -= 1 }
+    let i: u64 = 1
+    let negated = false
+    while i < end {
+        let tok = sub[i]
+        if tok == "!" {
+            negated = !negated
+            i += 1
+            continue
+        }
+        if tok == "-a" || tok == "-o" || tok == "&&" || tok == "||" || tok == "(" || tok == ")" {
+            negated = false
+            i += 1
+            continue
+        }
+        if i + 2 < end && (sub[i + 1] == "-nt" || sub[i + 1] == "-ot" || sub[i + 1] == "-ef") {
+            if !negated {
+                check_missing_candidate_ex(ctx, rel_dir, prev_dir, sub[i], false, true, true, mut seen, mut out)
+                check_missing_candidate_ex(ctx, rel_dir, prev_dir, sub[i + 2], false, true, true, mut seen, mut out)
+            }
+            negated = false
+            i += 3
+            continue
+        }
+        if i + 2 < end && is_test_binary_nonfile_op(sub[i + 1]) {
+            negated = false
+            i += 3
+            continue
+        }
+        if is_test_unary_file_op(tok) && i + 1 < end {
+            if !negated {
+                check_missing_candidate_ex(ctx, rel_dir, prev_dir, sub[i + 1], false, true, true, mut seen, mut out)
+            }
+            negated = false
+            i += 2
+            continue
+        }
+        if is_test_unary_nonfile_op(tok) && i + 1 < end {
+            negated = false
+            i += 2
+            continue
+        }
+        negated = false
+        i += 1
+    }
 }
 
 fn is_python_bin(raw: str) -> bool {
@@ -1190,10 +1273,12 @@ fn scan_missing_python_modules(
     }
 }
 
+const MAX_SHELL_DEPTH: u64 = 6
+
 fn scan_missing_argv(
     argv: [str], ctx: MissingScan, rel_dir: str, prev_dir: str, vars: Map<str, str>, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
-    if argv.is_empty() || depth > 8 { return }
+    if argv.is_empty() || depth > MAX_SHELL_DEPTH { return }
     if find_env_split(argv, rel_dir) is .Some(split) {
         let parsed = parse_shell_items(split.text)
         let tail = if split.next < argv.len() { argv[split.next..].to_vec() } else { Vec.new<str>() }
@@ -1224,12 +1309,17 @@ fn scan_missing_argv(
         }
         return
     }
-    if path_basename(argv[0]) == "env" {
+    let base_bin = path_basename(argv[0])
+    if base_bin == "env" {
         let u = unwrap_env(argv, 1, rel_dir)
         if u.next < argv.len() {
             let next_vars = apply_env_unwrap_vars(u, vars)
             scan_missing_argv(argv[u.next..].to_vec(), ctx, u.dir, prev_dir, next_vars, depth + 1, mut seen, mut out)
         }
+        return
+    }
+    if base_bin == "test" || base_bin == "[" || argv[0] == "[[" {
+        scan_shell_test_builtin(argv, ctx, rel_dir, prev_dir, mut seen, mut out)
         return
     }
     let script_idx = find_shell_script_arg(argv)
@@ -1254,8 +1344,14 @@ priv fn is_var_decl_builtin(cmd: str) -> bool {
 fn scan_missing_script(
     script: str, ctx: MissingScan, initial_dir: str, initial_prev: str, initial_vars: Map<str, str>, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
-    if depth > 8 { return }
     let st = DirState { cur: initial_dir.clone(), prev: initial_prev.clone(), stack: [initial_dir.clone()], vars: clone_vars(initial_vars) }
+    scan_missing_script_state(script, ctx, mut st, depth, mut seen, mut out)
+}
+
+fn scan_missing_script_state(
+    script: str, ctx: MissingScan, mut st: DirState, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+) needs { std.sys.Fs } {
+    if depth > MAX_SHELL_DEPTH { return }
     let sub_stack: Vec<DirState> = []
     for item in parse_shell_items(script) {
         match item {
@@ -1270,9 +1366,11 @@ fn scan_missing_script(
                 while wi < words.len() && is_unquoted_keyword(words[wi]) { wi += 1 }
                 if wi >= words.len() { continue }
                 let cmd_vars = clone_vars(st.vars)
+                let prefix_new_keys: Vec<str> = []
                 let saw_assign = false
                 while wi < words.len() {
                     if split_shell_assign(words[wi], cmd_vars) is .Some((k, v)) {
+                        if !st.vars.contains(k) { prefix_new_keys.push(k.clone()) }
                         cmd_vars.insert(k, v)
                         saw_assign = true
                         wi += 1
@@ -1284,18 +1382,20 @@ fn scan_missing_script(
                     if saw_assign && !in_pipe { st.vars = cmd_vars }
                     continue
                 }
-                let head_cmd = expand_shell_word(words[wi], cmd_vars)
+                // Prefix assignments (`f=unused cmd "$f"`) apply to `cmd`'s child env, NOT outer word expansion.
+                let head_cmd = expand_shell_word(words[wi], st.vars)
                 if is_var_decl_builtin(head_cmd) {
+                    let decl_vars = clone_vars(st.vars)
                     let j = wi + 1
                     let after_dd = false
                     while j < words.len() {
                         if !after_dd {
-                            let plain = expand_shell_word(words[j], cmd_vars)
+                            let plain = expand_shell_word(words[j], decl_vars)
                             if plain == "--" { after_dd = true; j += 1; continue }
                             if plain.starts_with("-") { j += 1; continue }
                         }
-                        if split_shell_assign(words[j], cmd_vars) is .Some((k, v)) {
-                            cmd_vars.insert(k.clone(), v.clone())
+                        if split_shell_assign(words[j], decl_vars) is .Some((k, v)) {
+                            decl_vars.insert(k.clone(), v.clone())
                             if !in_pipe { st.vars.insert(k, v) }
                         }
                         j += 1
@@ -1305,19 +1405,42 @@ fn scan_missing_script(
                 if head_cmd == "unset" {
                     if !in_pipe {
                         for j in (wi + 1)..words.len() {
-                            let name = expand_shell_word(words[j], cmd_vars)
+                            let name = expand_shell_word(words[j], st.vars)
                             if !name.starts_with("-") { let _ = st.vars.remove(name) }
                         }
                     }
                     continue
                 }
-                let expanded: Vec<str> = [expand_shell_word(words[j], cmd_vars) for j in wi..words.len()]
+                let expanded: Vec<str> = [expand_shell_word(words[j], st.vars) for j in wi..words.len()]
                 let start = skip_shell_prefixes(expanded)
                 if start >= expanded.len() { continue }
                 let sub = expanded[start..].to_vec()
                 let cmd = sub[0].clone()
-                // Shell file-predicate builtins inspect filesystem state rather than running a test file.
-                if cmd == "test" || cmd == "[" || cmd == "[[" { continue }
+                if cmd == "eval" {
+                    let eval_sub = if prefix_new_keys.is_empty() {
+                        sub
+                    } else {
+                        let outer_vars = clone_vars(st.vars)
+                        for pk in prefix_new_keys { outer_vars.insert(pk.clone(), "") }
+                        let eval_exp: Vec<str> = [expand_shell_word(words[j], outer_vars) for j in wi..words.len()]
+                        eval_exp[start..].to_vec()
+                    }
+                    let ei: u64 = if eval_sub.len() > 1 && eval_sub[1] == "--" { 2 } else { 1 }
+                    if ei < eval_sub.len() {
+                        let eval_script = std.text.join(eval_sub[ei..].to_vec(), " ")
+                        if !in_pipe && !saw_assign {
+                            scan_missing_script_state(eval_script, ctx, mut st, depth + 1, mut seen, mut out)
+                        } else {
+                            let eval_st = DirState { cur: st.cur.clone(), prev: st.prev.clone(), stack: st.stack.clone(), vars: cmd_vars }
+                            scan_missing_script_state(eval_script, ctx, mut eval_st, depth + 1, mut seen, mut out)
+                        }
+                    }
+                    continue
+                }
+                if cmd == "test" || cmd == "[" || cmd == "[[" {
+                    scan_shell_test_builtin(sub, ctx, st.cur, st.prev, mut seen, mut out)
+                    continue
+                }
                 if cmd == "cd" {
                     if !in_pipe { apply_cd(sub, ctx, mut st) }
                     continue
