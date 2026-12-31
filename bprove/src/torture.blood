@@ -516,6 +516,8 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_cold_stress7(room, path_env)?
     // 13. Tracked runner failure-cause change & test-only edits (Astra run.sh stdout/stderr repro + guarded tracked runner controls).
     verify_tracked_runner_failure_change(room, path_env)?
+    // 14. v0.7.0.1 QA polish: edited test/runner-only diffs, assertion duration preservation, elapsed variance, and tightened test control.
+    verify_qa_v0701_fixes(room, path_env)?
     "shell wrappers, recursive eval, counterfactual verification, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
@@ -1351,6 +1353,104 @@ fn verify_tracked_runner_failure_change(room: Room, path_env: str) needs { std.s
             must(rec.ok && rec.verdict == "PROVEN_RED_TO_GREEN" && rec.warnings.is_empty(), "tracked guarded $runner did not prove cleanly: ${ran.out}")?
         }
     }
+}
+
+fn verify_qa_v0701_fixes(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base_env: Vec<str> = ["BLOODTOOLS_TELEMETRY=0", path_env.clone()]
+
+    // 1. P0 #1: Edited existing run.sh / tests/expected / tests/price.sh with zero prod changes & zero new test files.
+    for (slug, redir) in [("qa0701-runsh-out", ""), ("qa0701-runsh-err", " >&2")] {
+        let repo = "${room.dir}/$slug"
+        let _ = seeded(repo, [("run.sh", "echo \"FAIL: expected 10 got 12\"$redir\nexit 1\n")])?
+        put(repo, "run.sh", "exit 0\n")?
+        let _ = commit_all(repo, "edit run.sh only")?
+        let run_modes: Vec<(str, str, Vec<str>)> = [
+            ("direct-pool", "", ["sh", "run.sh"]),
+            ("direct-nopool", "--no-cow-pool", ["sh", "run.sh"]),
+            ("shc-pool", "", ["sh", "-c", "sh run.sh"]),
+            ("shc-nopool", "--no-cow-pool", ["sh", "-c", "sh run.sh"]),
+        ]
+        for (mode, extra, cmd) in run_modes {
+            let args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD~1", "--json"]
+            if !extra.is_empty() { args.push(extra.clone()) }
+            args.push("--")
+            for c in cmd { args.push(c.clone()) }
+            let ran = call(room, args, base_env)?
+            must(ran.code == 1, "$slug $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug $mode receipt not JSON" } }
+            must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests run.sh") }), "$slug $mode did not refuse: ${ran.out}")?
+        }
+        let ran_c = call(room, ["--repo", repo.clone(), "--base", "HEAD~1", "--carry-tests", "run.sh", "--json", "--", "sh", "run.sh"], base_env)?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$slug carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+
+    for (slug, edit_path, edit_body) in [
+        ("qa0701-edit-expected", "tests/expected", "42\n"),
+        ("qa0701-edit-price", "tests/price.sh", "exit 0\n"),
+    ] {
+        let repo = "${room.dir}/$slug"
+        let _ = seeded(repo, [
+            ("src/price.sh", "echo 42\n"),
+            ("tests/expected", "41\n"),
+            ("tests/price.sh", "test \"$$(sh src/price.sh)\" = \"$$(cat tests/expected)\" || { echo \"FAIL: wrong result\"; exit 1; }\n"),
+            ("run.sh", "sh tests/price.sh\n"),
+        ])?
+        put(repo, edit_path, edit_body)?
+        let _ = commit_all(repo, "edit $edit_path only")?
+        for extra in ["", "--no-cow-pool"] {
+            let args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD~1", "--json"]
+            if !extra.is_empty() { args.push(extra.clone()) }
+            args.push("--")
+            args.push("sh")
+            args.push("-c")
+            args.push("sh run.sh")
+            let ran = call(room, args, base_env)?
+            must(ran.code == 1, "$slug ($extra) exit ${ran.code}: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug receipt not JSON" } }
+            must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests $edit_path") }), "$slug ($extra) did not refuse: ${ran.out}")?
+        }
+        let ran_c = call(room, ["--repo", repo.clone(), "--base", "HEAD~1", "--carry-tests", edit_path.clone(), "--json", "--", "sh", "run.sh"], base_env)?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$slug carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+
+    // 2. P0 #2: `FAIL: timeout expected=10ms got=12ms` vs `FAIL: timeout expected=20ms got=12ms` MUST be refused.
+    let repo_ms = "${room.dir}/qa0701-assert-ms"
+    let _ = seeded(repo_ms, [
+        ("src/value", "12\n"),
+        ("run.sh", "if [ ! -f tests/extra.sh ]; then\n  echo \"FAIL: timeout expected=10ms got=12ms\"\n  exit 1\nfi\nsh tests/extra.sh\n"),
+    ])?
+    put(repo_ms, "src/value", "20\n")?
+    put(repo_ms, "tests/extra.sh", "val=$$(cat src/value)\nif [ \"$$val\" != \"20\" ]; then\n  echo \"FAIL: timeout expected=20ms got=$${val}ms\"\n  exit 1\nfi\n")?
+    let ran_ms = call(room, ["--repo", repo_ms.clone(), "--base", "HEAD", "--no-cow-pool", "--json", "--", "sh", "run.sh"], base_env)?
+    must(ran_ms.code == 1, "qa0701-assert-ms exit ${ran_ms.code}: ${ran_ms.err}${ran_ms.out}")?
+    let rec_ms = std.json.decode<Receipt>(ran_ms.out) catch { _ => fail Refusal { why: "qa0701-assert-ms receipt not JSON" } }
+    must(!rec_ms.ok && rec_ms.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_ms.warnings.any({ w => w.contains("--carry-tests tests/extra.sh") }), "qa0701-assert-ms did not refuse: ${ran_ms.out}")?
+
+    // 3. P1 #3: Genuine `elapsed: 11 ms` vs `elapsed: 35 ms` variance on real `src/value` fix -> PROVEN_RED_TO_GREEN.
+    let repo_el = "${room.dir}/qa0701-elapsed"
+    let _ = seeded(repo_el, [
+        ("src/value", "41\n"),
+        ("run.sh", "n=11\nif [ -f tests/extra.sh ]; then n=35; fi\necho \"elapsed: $$n ms\"\ntest \"$$(cat src/value)\" = 42 || { echo \"FAIL: wrong value\"; exit 1; }\n"),
+    ])?
+    put(repo_el, "src/value", "42\n")?
+    put(repo_el, "tests/extra.sh", "exit 0\n")?
+    let ran_el = call(room, ["--repo", repo_el.clone(), "--base", "HEAD", "--no-cow-pool", "--json", "--", "sh", "run.sh"], base_env)?
+    must(ran_el.code == 0, "qa0701-elapsed exit ${ran_el.code}: ${ran_el.err}${ran_el.out}")?
+    let rec_el = std.json.decode<Receipt>(ran_el.out) catch { _ => fail Refusal { why: "qa0701-elapsed receipt not JSON" } }
+    must(rec_el.ok && rec_el.verdict == "PROVEN_RED_TO_GREEN" && rec_el.warnings.is_empty(), "qa0701-elapsed did not prove cleanly: ${ran_el.out}")?
+
+    // 4. Genuine prod fix + tightened existing test file -> PROVEN_RED_TO_GREEN.
+    let repo_t = "${room.dir}/qa0701-tightened"
+    let _ = seeded(repo_t, [
+        ("src/app.sh", "echo 41\n"),
+        ("tests/test_app.sh", "test \"$$(sh src/app.sh)\" = 42 || { echo \"FAIL: expected 42\"; exit 1; }\n"),
+    ])?
+    put(repo_t, "src/app.sh", "echo 42\n")?
+    put(repo_t, "tests/test_app.sh", "val=$$(sh src/app.sh)\ntest \"$$val\" = 42 && test -n \"$$val\" || { echo \"FAIL: tightened expected=42 got=$$val\"; exit 1; }\n")?
+    let ran_t = call(room, ["--repo", repo_t.clone(), "--base", "HEAD", "--json", "--", "sh", "tests/test_app.sh"], base_env)?
+    must(ran_t.code == 0, "qa0701-tightened exit ${ran_t.code}: ${ran_t.err}${ran_t.out}")?
+    let rec_t = std.json.decode<Receipt>(ran_t.out) catch { _ => fail Refusal { why: "qa0701-tightened receipt not JSON" } }
+    must(rec_t.ok && rec_t.verdict == "PROVEN_RED_TO_GREEN" && rec_t.warnings.is_empty(), "qa0701-tightened did not prove cleanly: ${ran_t.out}")?
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

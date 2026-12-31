@@ -361,82 +361,254 @@ fn is_under_any_dir(rel: str, dirs: [str]) -> bool {
     false
 }
 
+/// True when `name` is a separator-bounded test-runner / check-harness filename such as
+/// `run.sh`, `run_tests.sh`, `run-checks.sh`, `runner.py`, `check.sh`, `verify.sh`, `smoke.sh`.
+fn is_runner_like_name(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    has_word_boundary_prefix(low, "run")
+        || has_word_boundary_prefix(low, "runner")
+        || has_word_boundary_prefix(low, "check")
+        || has_word_boundary_prefix(low, "checks")
+        || has_word_boundary_prefix(low, "verify")
+        || has_word_boundary_prefix(low, "harness")
+        || has_word_boundary_prefix(low, "suite")
+        || has_word_boundary_prefix(low, "smoke")
+        || low.contains("_runner.")
+        || low.contains("-runner.")
+        || low.ends_with("_runner")
+        || low.ends_with("-runner")
+        || low.contains("_check.")
+        || low.contains("-check.")
+        || low.contains("_checks.")
+        || low.contains("-checks.")
+        || low.contains("_verify.")
+        || low.contains("-verify.")
+}
+
+fn is_runner_like_path(rel: str) -> bool {
+    if is_in_prod_code_dir(rel) { return false }
+    is_runner_like_name(path_basename(rel))
+}
+
+fn is_script_interpreter(raw: str) -> bool {
+    let base = path_basename(raw)
+    is_shell_bin(raw)
+        || is_python_bin(raw)
+        || base == "node" || base == "deno" || base == "bun"
+        || base == "ruby" || base == "perl" || base == "php"
+}
+
+struct ScriptDirCtx { rel_dir: str, prev_dir: str, folder: str }
+
+fn record_invoked_script_path(
+    raw: str, ctx: ScriptDirCtx, allow_dash: bool, mut out: Set<str>,
+) {
+    let dv = resolve_dir_var(raw, ctx.rel_dir, ctx.prev_dir)
+    let cand = dv.cand
+    let eff_dir = dv.base_dir
+    if cand.is_empty() || cand.starts_with("/") || has_glob_chars(cand) { return }
+    if !dv.from_var && !allow_dash && cand.starts_with("-") { return }
+    let carry_raw = if eff_dir == "." { cand.clone() } else { std.path.join(eff_dir, cand) }
+    let base_dir = if ctx.folder.is_empty() { "." } else { ctx.folder }
+    let rel = std.path.normalize(std.path.join(base_dir, carry_raw))
+    if rel.is_empty() || rel == "." || rel.starts_with("..") { return }
+    let _ = out.insert(rel)
+}
+
+fn collect_invoked_scripts_argv(
+    argv: [str], ctx: ScriptDirCtx, depth: u64, mut out: Set<str>,
+) {
+    if argv.is_empty() || depth > MAX_SHELL_DEPTH { return }
+    if find_env_split(argv, ctx.rel_dir) is .Some(split) {
+        let parsed = parse_shell_items(split.text)
+        let tail = if split.next < argv.len() { argv[split.next..].to_vec() } else { Vec.new<str>() }
+        let cmds: Vec<Vec<str>> = []
+        for item in parsed {
+            if item is .Cmd { words, .. } { cmds.push([plain_shell_word(w) for w in words]) }
+        }
+        if cmds.is_empty() {
+            let u = unwrap_env(tail, 0, split.dir)
+            if u.next < tail.len() {
+                collect_invoked_scripts_argv(tail[u.next..].to_vec(), ScriptDirCtx { rel_dir: u.dir, prev_dir: ctx.prev_dir.clone(), folder: ctx.folder.clone() }, depth + 1, mut out)
+            }
+        } else if cmds.len() == 1 {
+            let combined = cmds[0].clone()
+            for extra in tail { combined.push(extra.clone()) }
+            let u = unwrap_env(combined, 0, split.dir)
+            if u.next < combined.len() {
+                collect_invoked_scripts_argv(combined[u.next..].to_vec(), ScriptDirCtx { rel_dir: u.dir, prev_dir: ctx.prev_dir.clone(), folder: ctx.folder.clone() }, depth + 1, mut out)
+            }
+        }
+        return
+    }
+    if path_basename(argv[0]) == "env" {
+        let u = unwrap_env(argv, 1, ctx.rel_dir)
+        if u.next < argv.len() {
+            collect_invoked_scripts_argv(argv[u.next..].to_vec(), ScriptDirCtx { rel_dir: u.dir, prev_dir: ctx.prev_dir.clone(), folder: ctx.folder.clone() }, depth + 1, mut out)
+        }
+        return
+    }
+    if find_shell_script_arg(argv) is .Some(si) {
+        let cur_dir = ctx.rel_dir.clone()
+        let p_dir = ctx.prev_dir.clone()
+        for item in parse_shell_items(argv[si]) {
+            if item is .Cmd { words, .. } {
+                let plain_words: Vec<str> = [plain_shell_word(w) for w in words]
+                let start = skip_shell_prefixes(plain_words)
+                if start >= plain_words.len() { continue }
+                let sub = plain_words[start..].to_vec()
+                if sub[0] == "cd" {
+                    let k: u64 = 1
+                    let dd = false
+                    while k < sub.len() {
+                        if !dd && sub[k] == "--" { dd = true; k += 1; continue }
+                        if !dd && is_cd_opt(sub[k]) { k += 1; continue }
+                        break
+                    }
+                    if k < sub.len() {
+                        if sub[k] == "-" && !dd {
+                            let tmp = cur_dir.clone()
+                            cur_dir = p_dir.clone()
+                            p_dir = tmp
+                        } else {
+                            p_dir = cur_dir.clone()
+                            cur_dir = apply_rel_dir(cur_dir, sub[k])
+                        }
+                    }
+                    continue
+                }
+                collect_invoked_scripts_argv(sub, ScriptDirCtx { rel_dir: cur_dir.clone(), prev_dir: p_dir.clone(), folder: ctx.folder.clone() }, depth + 1, mut out)
+            }
+        }
+        return
+    }
+    let prog = argv[0]
+    let dv0 = resolve_dir_var(prog, ctx.rel_dir, ctx.prev_dir)
+    if (dv0.from_var || dv0.cand.contains("/")) && !dv0.cand.starts_with("/") {
+        record_invoked_script_path(prog, ctx, false, mut out)
+        return
+    }
+    if !is_script_interpreter(prog) { return }
+    let i: u64 = 1
+    let after_dd = false
+    let is_sh = is_shell_bin(prog)
+    let is_py = is_python_bin(prog)
+    while i < argv.len() {
+        let a = argv[i]
+        if !after_dd {
+            if a == "--" { after_dd = true; i += 1; continue }
+            if a == "-" { return }
+            if is_sh {
+                if a == "-s" { return }
+                if a == "--rcfile" || a == "--init-file" { i += 2; continue }
+                if (a.starts_with("-") || a.starts_with("+")) && a.len() > 1 {
+                    let takes_opt = !a.starts_with("--") && (a.contains("o") || a.contains("O"))
+                    i += 1
+                    if takes_opt && i < argv.len() { i += 1 }
+                    continue
+                }
+            } else if is_py {
+                if a == "-c" || a == "-m" || a.starts_with("-m") { return }
+                if a == "-W" || a == "-X" || a == "--check-hash-based-pycs" { i += 2; continue }
+                if a.starts_with("-") { i += 1; continue }
+            } else {
+                if a == "-e" || a == "--eval" || a == "-p" || a == "--print" { return }
+                if a == "-r" || a == "--require" || a == "--import" || a == "-I" { i += 2; continue }
+                if a.starts_with("-") { i += 1; continue }
+            }
+        }
+        record_invoked_script_path(a, ctx, after_dd, mut out)
+        return
+    }
+}
+
+/// Extracts normalized repo-relative paths of top-level scripts directly invoked by `command`
+/// (including through `env`, `sh -c`, `bash -lc`, and `cd`), ignoring non-interpreter arguments
+/// and command substitutions.
+fn collect_invoked_scripts(command: [str], folder: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    collect_invoked_scripts_argv(command, ScriptDirCtx { rel_dir: ".", prev_dir: ".", folder: folder.clone() }, 0, mut out)
+    out
+}
+
 struct CaseACandidates {
+    head_only: Vec<str>,
+    modified_base: Vec<str>,
+    modified_base_set: Set<str>,
     paths: Vec<str>,
-    modified_base: Set<str>,
 }
 
 /// Collects Case A counterfactual candidates (sorted):
-/// - Requires at least one head-only test file (uncarried OR already carried via `--carry-tests`).
-/// - Always includes uncarried head-only test files (by path or content), eligible fixture/data files
-///   outside `src/`/`lib/`, and uncarried files inside head-only test packages named by
+/// - `head_only`: when at least one head-only test file exists (uncarried or carried), includes
+///   uncarried head-only test files (by path or content), eligible fixture/data files outside
+///   `src/`/`lib/`, and uncarried files inside head-only test packages named by
 ///   `ModuleNotFoundError` / `Cannot find module`, while NEVER including arbitrary production code
 ///   files (such as `src/helper.sh`, `src/spectrum.sh`, or `src/data/helper.sh`).
-/// - When zero non-test production files changed (every modified/deleted base file is strictly a
-///   test/fixture file and every head-only file is test/fixture/data), also includes uncarried
-///   modified base test/fixture files (such as `tests/expected`) so test-only edits + new tests
-///   cannot masquerade as a production fix.
+/// - `modified_base`: even when HEAD adds zero new test files, includes uncarried modified base
+///   test/fixture/runner files (by test/fixture path, test content markers, runner filename outside
+///   production source directories, or a directly-invoked script outside production source
+///   directories). Modified base files are tested for turning `--base` green (never for mere
+///   failure-message changes when a genuine production fix also tightens an existing test).
 fn collect_case_a_candidates(
-    place: bgit.repo.Place, s: Survey, ov: Overlays, folder: str, base_err_raw: str, base_san: PathSanitizer,
+    command: [str], place: bgit.repo.Place, s: Survey, ov: Overlays, folder: str, base_err_raw: str, base_san: PathSanitizer,
 ) -> CaseACandidates needs { std.sys.Fs } {
     let info = collect_head_only_info(place, s, ov)
-    if !info.has_any_test {
-        return CaseACandidates { paths: [], modified_base: Set.new() }
-    }
-    let known = base_known_paths(s)
-    let missing_pkg_dirs = extract_missing_pkg_dirs(base_err_raw, base_san, folder)
-    let qual_pkg_dirs: Vec<str> = []
-    for pkg_dir in missing_pkg_dirs.items_view() {
-        if known.contains(pkg_dir) || is_prod_code_dir_path(pkg_dir) { continue }
-        let has_test_child = info.all_head_only.any({ rel =>
-            rel.starts_with("$pkg_dir/") && info.test_rels.contains(rel)
-        })
-        if has_test_child { qual_pkg_dirs.push(pkg_dir.clone()) }
-    }
-    let candidates: Vec<str> = []
-    let seen: Set<str> = Set.new()
-    for rel in info.uncarried {
-        if info.test_rels.contains(rel)
-            || is_case_a_fixture_or_data_path(rel)
-            || (!qual_pkg_dirs.is_empty() && is_under_any_dir(rel, qual_pkg_dirs))
-        {
-            if seen.insert(rel.clone()) { candidates.push(rel.clone()) }
+    let head_only: Vec<str> = []
+    let seen_ho: Set<str> = Set.new()
+    if info.has_any_test {
+        let known = base_known_paths(s)
+        let missing_pkg_dirs = extract_missing_pkg_dirs(base_err_raw, base_san, folder)
+        let qual_pkg_dirs: Vec<str> = []
+        for pkg_dir in missing_pkg_dirs.items_view() {
+            if known.contains(pkg_dir) || is_prod_code_dir_path(pkg_dir) { continue }
+            let has_test_child = info.all_head_only.any({ rel =>
+                rel.starts_with("$pkg_dir/") && info.test_rels.contains(rel)
+            })
+            if has_test_child { qual_pkg_dirs.push(pkg_dir.clone()) }
         }
-    }
-    let zero_prod_changes = info.all_head_only.all({ rel =>
-        info.test_rels.contains(rel)
-            || is_case_a_fixture_or_data_path(rel)
-            || (!qual_pkg_dirs.is_empty() && is_under_any_dir(rel, qual_pkg_dirs))
-    })
-    let modified_base: Set<str> = Set.new()
-    if zero_prod_changes {
-        let canonical_top = std.sys.Fs.resolve(place.top) ?? place.top.clone()
-        let mod_tests: Vec<str> = []
-        for f in s.base.files {
-            if f.same || is_git_meta_path(f.path) || is_ignored_dep_path(f.path) { continue }
-            if !is_test_like_path(f.path) && !is_test_file_content(place.top, f.path) {
-                zero_prod_changes = false
-                break
-            }
-            if overlaid(f.path, ov) { continue }
-            let src = "${place.top}/${f.path}"
-            let .Ok(st) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src)) else { continue }
-            if !(st.kind is .File) { continue }
-            let .Ok(resolved) = try std.sys.Fs.resolve(src) else { continue }
-            if !resolved.starts_with("$canonical_top/") { continue }
-            mod_tests.push(f.path.clone())
-        }
-        if zero_prod_changes {
-            for rel in mod_tests {
-                if seen.insert(rel.clone()) {
-                    candidates.push(rel.clone())
-                    let _ = modified_base.insert(rel.clone())
-                }
+        for rel in info.uncarried {
+            if info.test_rels.contains(rel)
+                || is_case_a_fixture_or_data_path(rel)
+                || (!qual_pkg_dirs.is_empty() && is_under_any_dir(rel, qual_pkg_dirs))
+            {
+                if seen_ho.insert(rel.clone()) { head_only.push(rel.clone()) }
             }
         }
     }
-    candidates.sort_by { a, b => a.cmp(b) }
-    CaseACandidates { paths: candidates, modified_base }
+    head_only.sort_by { a, b => a.cmp(b) }
+
+    let invoked_scripts = collect_invoked_scripts(command, folder)
+    let canonical_top = std.sys.Fs.resolve(place.top) ?? place.top.clone()
+    let modified_base: Vec<str> = []
+    let modified_base_set: Set<str> = Set.new()
+    for f in s.base.files {
+        if f.same || is_git_meta_path(f.path) || is_ignored_dep_path(f.path) || overlaid(f.path, ov) { continue }
+        let is_test_or_runner = is_test_like_path(f.path)
+            || is_test_file_content(place.top, f.path)
+            || is_runner_like_path(f.path)
+            || (!is_in_prod_code_dir(f.path) && invoked_scripts.contains(f.path))
+        if !is_test_or_runner { continue }
+        let src = "${place.top}/${f.path}"
+        let .Ok(st) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src)) else { continue }
+        if !(st.kind is .File) { continue }
+        let .Ok(resolved) = try std.sys.Fs.resolve(src) else { continue }
+        if !resolved.starts_with("$canonical_top/") { continue }
+        if modified_base_set.insert(f.path.clone()) {
+            modified_base.push(f.path.clone())
+        }
+    }
+    modified_base.sort_by { a, b => a.cmp(b) }
+
+    let paths: Vec<str> = []
+    let seen_all: Set<str> = Set.new()
+    for rel in head_only {
+        if seen_all.insert(rel.clone()) { paths.push(rel.clone()) }
+    }
+    for rel in modified_base {
+        if seen_all.insert(rel.clone()) { paths.push(rel.clone()) }
+    }
+    paths.sort_by { a, b => a.cmp(b) }
+    CaseACandidates { head_only, modified_base, modified_base_set, paths }
 }
 
 fn scan_number_end(bytes: [u8], start: u64) -> u64 {
@@ -459,24 +631,29 @@ fn scan_number_end(bytes: [u8], start: u64) -> u64 {
     i
 }
 
+fn is_ident_byte(b: u8) -> bool {
+    std.text.is_ascii_alnum(b) || b == '_'
+}
+
+fn is_word_left_boundary(bytes: [u8], at: u64) -> bool {
+    at == 0 || (!is_ident_byte(bytes[at - 1]) && bytes[at - 1] != '-')
+}
+
 fn scan_time_unit_end(bytes: [u8], start: u64) -> Option<u64> {
     if start >= bytes.len() { return .None }
-    let b = bytes[start]
-    if (b == 'm' || b == 'u' || b == 'n') && start + 1 < bytes.len() && bytes[start + 1] == 's' {
-        let end = start + 2
-        if end == bytes.len() || !std.text.is_ascii_alnum(bytes[end]) { return .Some(end) }
-        return .None
-    }
     if start + 2 < bytes.len() && bytes[start + 2] == 's'
-        && ((b == 0xC2u8 && bytes[start + 1] == 0xB5u8) || (b == 0xCEu8 && bytes[start + 1] == 0xBCu8))
+        && ((bytes[start] == 0xC2u8 && bytes[start + 1] == 0xB5u8)
+            || (bytes[start] == 0xCEu8 && bytes[start + 1] == 0xBCu8))
     {
         let end = start + 3
-        if end == bytes.len() || !std.text.is_ascii_alnum(bytes[end]) { return .Some(end) }
+        if end == bytes.len() || !is_ident_byte(bytes[end]) { return .Some(end) }
         return .None
     }
-    if b == 's' {
-        let end = start + 1
-        if end == bytes.len() || !std.text.is_ascii_alnum(bytes[end]) { return .Some(end) }
+    for unit in ["seconds", "second", "minutes", "minute", "secs", "mins", "sec", "min", "ms", "us", "ns", "s", "m"] {
+        if matches_ascii_ci(bytes, start, unit) {
+            let end = start + unit.len()
+            if end == bytes.len() || !is_ident_byte(bytes[end]) { return .Some(end) }
+        }
     }
     .None
 }
@@ -496,38 +673,194 @@ fn scan_mem_unit_end(bytes: [u8], start: u64) -> Option<u64> {
     for unit in ["kib", "mib", "gib", "kb", "mb", "gb", "b"] {
         if matches_ascii_ci(bytes, start, unit) {
             let end = start + unit.len()
-            if end == bytes.len() || !std.text.is_ascii_alnum(bytes[end]) { return .Some(end) }
+            if end == bytes.len() || !is_ident_byte(bytes[end]) { return .Some(end) }
         }
     }
     .None
 }
 
-/// Normalizes volatile timing/duration and RSS numbers (`duration_ms: 0.42`, `# duration_ms 42.1`,
-/// `(0.292ms)`, `in 0.01s`, `took 0.12s`, `exec=56.24ms`, `rss=48MB`) so identical test failures
-/// on `base` and `base + S` compare equal.
-fn normalize_timing_line(line: str) -> str {
-    let bytes: [u8] = line
-    let out = std.bytes.Bytes.with_capacity(bytes.len())
-    let i: u64 = 0
-    while i < bytes.len() {
-        if matches_ascii_ci(bytes, i, "duration_ms")
-            && (i == 0 || !std.text.is_ascii_alnum(bytes[i - 1]))
-        {
-            let after = i + 11
-            let j = after
-            if j < bytes.len() && bytes[j] == ':' { j += 1 }
+const UNITLESS_TIMING_LABELS: [str; 12] = [
+    "duration_ms", "elapsed_ms", "wall_ms", "time_ms", "total_ms", "exec_ms",
+    "setup_ms", "overhead_ms", "duration_us", "elapsed_us", "duration_ns", "elapsed_ns",
+]
+
+const EXPLICIT_TIMING_LABELS: [str; 9] = [
+    "elapsed time", "wall time", "total time", "elapsed_time", "wall_time",
+    "elapsed", "duration", "wall", "took",
+]
+
+const TIMING_EQ_KEYS: [str; 6] = ["discover", "graph", "exec", "total", "setup", "overhead"]
+
+const IN_TIMING_PREV_WORDS: [str; 35] = [
+    "finished", "completed", "done", "ran", "test", "tests", "spec", "specs", "item", "items",
+    "passed", "failed", "skipped", "error", "errors", "xfailed", "xpassed",
+    "warning", "warnings", "deselected", "collected", "suite", "suites",
+    "case", "cases", "file", "files", "module", "modules", "check", "checks",
+    "ok", "pass", "fail", "total",
+]
+
+const ASSERTION_KEY_WORDS: [str; 10] = [
+    "expected", "actual", "got", "want", "target", "limit", "threshold", "max", "min", "timeout",
+]
+
+/// Returns the ASCII word immediately preceding `at` (skipping spaces/tabs), lowercased.
+fn prev_ascii_word_lower(bytes: [u8], at: u64) -> str {
+    let end = at
+    while end > 0 && (bytes[end - 1] == ' ' || bytes[end - 1] == '\t') { end -= 1 }
+    if end == 0 { return "" }
+    let start = end
+    while start > 0 && is_ident_byte(bytes[start - 1]) { start -= 1 }
+    if start == end { return "" }
+    std.text.ascii_lower_str(std.text.from_utf8_lossy(bytes[start..end]))
+}
+
+fn try_norm_unitless_label(bytes: [u8], i: u64, mut out: std.bytes.Bytes) -> Option<u64> {
+    if !is_word_left_boundary(bytes, i) { return .None }
+    for lbl in UNITLESS_TIMING_LABELS {
+        if !matches_ascii_ci(bytes, i, lbl) { continue }
+        let after = i + lbl.len()
+        if after >= bytes.len() { continue }
+        let sep = bytes[after]
+        if sep != ':' && sep != '=' && sep != ' ' && sep != '\t' { continue }
+        let j = after + 1
+        while j < bytes.len() && (bytes[j] == ' ' || bytes[j] == '\t') { j += 1 }
+        let num_end = scan_number_end(bytes, j)
+        if num_end > j {
+            out.push_bytes(bytes[i..j])
+            out.push_str("<DUR>")
+            let u = num_end
+            while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+            return .Some(scan_time_unit_end(bytes, u) ?? num_end)
+        }
+    }
+    .None
+}
+
+fn try_norm_explicit_timing(bytes: [u8], i: u64, is_err_line: bool, mut out: std.bytes.Bytes) -> Option<u64> {
+    if !is_word_left_boundary(bytes, i) { return .None }
+    // Explicit duration labels (`elapsed: 11 ms`, `elapsed=11ms`, `duration: 0.42s`, `took 120 ms`, etc.).
+    for lbl in EXPLICIT_TIMING_LABELS {
+        if !matches_ascii_ci(bytes, i, lbl) { continue }
+        let after = i + lbl.len()
+        if after >= bytes.len() { continue }
+        let sep = bytes[after]
+        if sep != ':' && sep != '=' && sep != ' ' && sep != '\t' { continue }
+        let j = after + 1
+        while j < bytes.len() && (bytes[j] == ' ' || bytes[j] == '\t') { j += 1 }
+        let num_end = scan_number_end(bytes, j)
+        if num_end > j {
+            let u = num_end
+            while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+            if scan_time_unit_end(bytes, u) is .Some(unit_end) {
+                out.push_bytes(bytes[i..j])
+                out.push_str("<DUR>")
+                return .Some(unit_end)
+            }
+        }
+    }
+    // `time: 0.14s` or `time=12ms` (strict `:`/`=` separator; never matches `timeout=10ms` or `response_time=10ms`).
+    if matches_ascii_ci(bytes, i, "time") {
+        let after = i + 4
+        if after < bytes.len() && (bytes[after] == ':' || bytes[after] == '=') {
+            let j = after + 1
             while j < bytes.len() && (bytes[j] == ' ' || bytes[j] == '\t') { j += 1 }
             let num_end = scan_number_end(bytes, j)
             if num_end > j {
-                out.push_bytes(bytes[i..j])
-                out.push_str("<DUR>")
-                i = scan_time_unit_end(bytes, num_end) ?? num_end
-                continue
+                let u = num_end
+                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+                if scan_time_unit_end(bytes, u) is .Some(unit_end) {
+                    out.push_bytes(bytes[i..j])
+                    out.push_str("<DUR>")
+                    return .Some(unit_end)
+                }
             }
         }
-        if matches_ascii_ci(bytes, i, "rss=")
-            && (i == 0 || !std.text.is_ascii_alnum(bytes[i - 1]))
-        {
+    }
+    // Timing breakdown `key=Nms` on non-error runner summary lines (`discover=0.22ms`, `exec=56.24ms`, etc.).
+    if !is_err_line {
+        for key in TIMING_EQ_KEYS {
+            if !matches_ascii_ci(bytes, i, key) { continue }
+            let eq = i + key.len()
+            if eq >= bytes.len() || bytes[eq] != '=' { continue }
+            let num_start = eq + 1
+            let num_end = scan_number_end(bytes, num_start)
+            if num_end > num_start {
+                let u = num_end
+                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+                if scan_time_unit_end(bytes, u) is .Some(unit_end) {
+                    out.push_bytes(bytes[i..num_start])
+                    out.push_str("<DUR>")
+                    return .Some(unit_end)
+                }
+            }
+        }
+    }
+    .None
+}
+
+fn try_norm_in_or_paren(bytes: [u8], i: u64, mut out: std.bytes.Bytes) -> Option<u64> {
+    if bytes[i] == '(' {
+        let num_start = i + 1
+        let num_end = scan_number_end(bytes, num_start)
+        if num_end > num_start {
+            let u = num_end
+            while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+            if scan_time_unit_end(bytes, u) is .Some(unit_end)
+                && unit_end < bytes.len() && bytes[unit_end] == ')'
+            {
+                let tail = unit_end + 1
+                let at_line_end = true
+                while tail < bytes.len() {
+                    if bytes[tail] != ' ' && bytes[tail] != '\t' { at_line_end = false; break }
+                    tail += 1
+                }
+                if at_line_end {
+                    let p = i
+                    while p > 0 && (bytes[p - 1] == ' ' || bytes[p - 1] == '\t') { p -= 1 }
+                    let bad_punct = p > 0 && (bytes[p - 1] == '=' || bytes[p - 1] == ':' || bytes[p - 1] == '<' || bytes[p - 1] == '>')
+                    let prev_w = prev_ascii_word_lower(bytes, i)
+                    let bad_word = !prev_w.is_empty() && ASSERTION_KEY_WORDS.any({ w => w == prev_w })
+                    if !bad_punct && !bad_word {
+                        out.push_str("(<DUR>)")
+                        return .Some(unit_end + 1)
+                    }
+                }
+            }
+        }
+    }
+    if matches_ascii_ci(bytes, i, "in ") && i > 0 && (bytes[i - 1] == ' ' || bytes[i - 1] == '\t') {
+        let prev_w = prev_ascii_word_lower(bytes, i)
+        if !prev_w.is_empty() && IN_TIMING_PREV_WORDS.any({ w => w == prev_w }) {
+            let num_start = i + 3
+            while num_start < bytes.len() && (bytes[num_start] == ' ' || bytes[num_start] == '\t') { num_start += 1 }
+            let num_end = scan_number_end(bytes, num_start)
+            if num_end > num_start {
+                let u = num_end
+                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+                if scan_time_unit_end(bytes, u) is .Some(unit_end) {
+                    out.push_bytes(bytes[i..num_start])
+                    out.push_str("<DUR>")
+                    return .Some(unit_end)
+                }
+            }
+        }
+    }
+    .None
+}
+
+/// Normalizes ONLY genuine runner timing/duration and RSS phrases (`duration_ms: 0.42`,
+/// `# duration_ms 42.1`, `elapsed: 11 ms`, `elapsed=11ms`, `duration: 0.42s`, `took 120 ms`,
+/// `Ran 1 test in 0.001s`, `✖ report (0.292ms)`, `time: discover=0.22ms ... rss=48MB`) while
+/// NEVER normalizing assertion operands such as `expected=10ms`, `got=12ms`, `want: 10 ms`,
+/// `actual: 20 ms`, `limit=10ms`, or `timeout=10ms`.
+fn normalize_timing_line(line: str) -> str {
+    let bytes: [u8] = line
+    let is_err_line = is_error_diagnostic_line(line)
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let i: u64 = 0
+    while i < bytes.len() {
+        if try_norm_unitless_label(bytes, i, mut out) is .Some(next) { i = next; continue }
+        if matches_ascii_ci(bytes, i, "rss=") && is_word_left_boundary(bytes, i) {
             let num_start = i + 4
             let num_end = scan_number_end(bytes, num_start)
             if num_end > num_start {
@@ -541,50 +874,8 @@ fn normalize_timing_line(line: str) -> str {
                 }
             }
         }
-        if bytes[i] == '=' {
-            let num_start = i + 1
-            let num_end = scan_number_end(bytes, num_start)
-            if num_end > num_start {
-                let u = num_end
-                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
-                if scan_time_unit_end(bytes, u) is .Some(unit_end) {
-                    out.push_byte('=')
-                    out.push_str("<DUR>")
-                    i = unit_end
-                    continue
-                }
-            }
-        }
-        if bytes[i] == '(' {
-            let num_start = i + 1
-            let num_end = scan_number_end(bytes, num_start)
-            if num_end > num_start {
-                let u = num_end
-                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
-                if scan_time_unit_end(bytes, u) is .Some(unit_end) && unit_end < bytes.len() && bytes[unit_end] == ')' {
-                    out.push_str("(<DUR>)")
-                    i = unit_end + 1
-                    continue
-                }
-            }
-        }
-        if (matches_ascii_ci(bytes, i, "in ") || matches_ascii_ci(bytes, i, "took "))
-            && (i == 0 || bytes[i - 1] == ' ' || bytes[i - 1] == '\t')
-        {
-            let kw_len: u64 = if matches_ascii_ci(bytes, i, "in ") { 3 } else { 5 }
-            let num_start = i + kw_len
-            let num_end = scan_number_end(bytes, num_start)
-            if num_end > num_start {
-                let u = num_end
-                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
-                if scan_time_unit_end(bytes, u) is .Some(unit_end) {
-                    out.push_bytes(bytes[i..num_start])
-                    out.push_str("<DUR>")
-                    i = unit_end
-                    continue
-                }
-            }
-        }
+        if try_norm_explicit_timing(bytes, i, is_err_line, mut out) is .Some(next) { i = next; continue }
+        if try_norm_in_or_paren(bytes, i, mut out) is .Some(next) { i = next; continue }
         out.push_byte(bytes[i])
         i += 1
     }
@@ -971,8 +1262,9 @@ fn empirical_verify(
     let base_out_raw = read_log_bounded(base_log) ?? ""
     let base_err_raw = if base_err_log.is_empty() { "" } else { read_log_bounded(base_err_log) ?? "" }
     let base_any_raw = if base_err_raw.is_empty() { base_out_raw.clone() } else if base_out_raw.is_empty() { base_err_raw.clone() } else { "$base_out_raw\n$base_err_raw" }
-    let case_a = collect_case_a_candidates(cf.place, cf.s, cf.ov, cf.folder, base_any_raw, base_san)
+    let case_a = collect_case_a_candidates(cf.o.command, cf.place, cf.s, cf.ov, cf.folder, base_any_raw, base_san)
     let candidates = case_a.paths
+    let head_only_cands = case_a.head_only
     let pytest_zero_tests = is_pytest_no_tests_collected(cf.o.command, base_code, base_any_raw)
     if suspected.is_empty() && candidates.is_empty() && !pytest_zero_tests { return move suspected }
     let orig_out = normalize_cf_output(base_out_raw, base_san)
@@ -1018,8 +1310,10 @@ fn empirical_verify(
     }
     if !pinned.is_empty() { return pinned }
 
-    // Case A: Catch false proofs caused by uncarried test/fixture files (head-only, plus modified
-    // base test/fixture files when zero non-test production files changed).
+    // Case A: Catch false proofs caused by uncarried test/fixture/runner files (head-only AND
+    // modified existing base test/fixture/runner files). Modified base files are checked for
+    // turning `--base` green; head-only files are checked for both turning `--base` green and
+    // changing how `--base` fails (`!cf_failure_preserved`).
     if !candidates.is_empty() && !already_checked_candidates {
         if candidates.len() > MAX_CF_OVERLAY_FILES {
             return [MissingOnBase {
@@ -1039,17 +1333,35 @@ fn empirical_verify(
             } else {
                 bisect_subset(cf, [], candidates, .TurnGreen, mut budget)
             }
-            return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base, .TurnedGreen)
+            return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, .TurnedGreen)
         }
-        if res.ok_run && !pytest_zero_tests && !cf_failure_preserved(res, base_code, orig_pair) {
-            let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
-            let goal = BisectGoal.ChangeFailure { base_code, orig: orig_pair }
-            let culprits = if candidates.len() <= 1 {
-                candidates
+        if !head_only_cands.is_empty() && !pytest_zero_tests {
+            let ho_res = if case_a.modified_base.is_empty() {
+                res
             } else {
-                bisect_subset(cf, [], candidates, goal, mut budget)
+                let r = run_cf_once(cf, head_only_cands, step)
+                step += 1
+                r
             }
-            return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base, .ChangedFailure)
+            if ho_res.ok_run && ho_res.ended.code == 0 {
+                let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
+                let culprits = if head_only_cands.len() <= 1 {
+                    head_only_cands
+                } else {
+                    bisect_subset(cf, [], head_only_cands, .TurnGreen, mut budget)
+                }
+                return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, .TurnedGreen)
+            }
+            if ho_res.ok_run && !cf_failure_preserved(ho_res, base_code, orig_pair) {
+                let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
+                let goal = BisectGoal.ChangeFailure { base_code, orig: orig_pair }
+                let culprits = if head_only_cands.len() <= 1 {
+                    head_only_cands
+                } else {
+                    bisect_subset(cf, [], head_only_cands, goal, mut budget)
+                }
+                return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, .ChangedFailure)
+            }
         }
     }
 
@@ -1066,7 +1378,7 @@ fn empirical_verify(
         if !candidates.is_empty() && candidates.len() <= MAX_TRUNCATED_CARRY_HINTS {
             for rel in candidates {
                 let carry = carry_for_rel(cf.folder, rel)
-                let note = if case_a.modified_base.contains(rel) {
+                let note = if case_a.modified_base_set.contains(rel) {
                     "the base has an older version of ${shown(rel)}; pass --carry-tests ${shown(carry)} to run it on the base"
                 } else {
                     ""

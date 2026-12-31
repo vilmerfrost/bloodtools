@@ -2053,3 +2053,127 @@ test "counterfactual: tracked runner failure-cause change and test-only edits" {
         assert r_cfg.ok && r_cfg.exit_code == 0 && r_cfg.verdict == "PROVEN_RED_TO_GREEN" && r_cfg.warnings.is_empty()
     }
 }
+
+test "counterfactual: edited test/runner-only diffs, assertion duration preservation, and elapsed variance" {
+    // 1. Pure checks: timing normalization preserves assertion operands and normalizes genuine elapsed/duration phrases.
+    assert normalize_timing_line("FAIL: timeout expected=10ms got=12ms") == "FAIL: timeout expected=10ms got=12ms"
+    assert normalize_timing_line("FAIL: timeout expected=20ms got=12ms") == "FAIL: timeout expected=20ms got=12ms"
+    assert normalize_timing_line("FAIL: timeout expected=10ms got=12ms") != normalize_timing_line("FAIL: timeout expected=20ms got=12ms")
+    assert normalize_timing_line("FAIL: want: 10 ms actual: 20 ms") == "FAIL: want: 10 ms actual: 20 ms"
+    assert normalize_timing_line("FAIL: target=5s limit=10ms threshold=2ms max=50ms min=1ms timeout=30s")
+        == "FAIL: target=5s limit=10ms threshold=2ms max=50ms min=1ms timeout=30s"
+    assert normalize_timing_line("FAIL: expected (10ms) got (12ms)") == "FAIL: expected (10ms) got (12ms)"
+    assert normalize_timing_line("FAIL: expected response in 10ms") == "FAIL: expected response in 10ms"
+    assert normalize_timing_line("FAIL: response_time=10ms") == "FAIL: response_time=10ms"
+    assert normalize_timing_line("elapsed: 11 ms") == "elapsed: <DUR>"
+    assert normalize_timing_line("elapsed: 35 ms") == "elapsed: <DUR>"
+    assert normalize_timing_line("elapsed=11ms") == "elapsed=<DUR>"
+    assert normalize_timing_line("duration: 0.42s") == "duration: <DUR>"
+    assert normalize_timing_line("duration: 1.5 secs") == "duration: <DUR>"
+    assert normalize_timing_line("wall: 120 ms") == "wall: <DUR>"
+    assert normalize_timing_line("time: 0.14s") == "time: <DUR>"
+    assert normalize_timing_line("took 120 ms") == "took <DUR>"
+    assert normalize_timing_line("finished in 0.14s") == "finished in <DUR>"
+    assert normalize_timing_line("completed in 2 min") == "completed in <DUR>"
+    assert normalize_timing_line("ok suite (12ms)") == "ok suite (<DUR>)"
+
+    // 2. Pure checks: runner classification and invoked script extraction.
+    assert is_runner_like_path("run.sh") && is_runner_like_path("scripts/run-tests.sh") && is_runner_like_path("check.py")
+    assert !is_runner_like_path("src/runner.py") && !is_runner_like_path("lib/run.sh") && !is_runner_like_path("app.sh")
+    assert collect_invoked_scripts(["sh", "run.sh"], "").contains("run.sh")
+    assert collect_invoked_scripts(["sh", "-c", "sh run.sh"], "").contains("run.sh")
+    assert collect_invoked_scripts(["./run.sh"], "").contains("run.sh")
+    assert collect_invoked_scripts(["sh", "-c", "cd sub && ./driver.sh"], "").contains("sub/driver.sh")
+    assert !collect_invoked_scripts(["sh", "-c", "test \"$$(sh app.sh)\" = 42"], "").contains("app.sh")
+    assert !collect_invoked_scripts(["sh", "-c", "test \"$$(cat value)\" = 42"], "").contains("value")
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-v0701-qa")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        // 3. P0 #1a: Edited existing `run.sh` with zero prod changes and zero head-only test files -> refused.
+        for (slug, redir) in [("runsh-only-out", ""), ("runsh-only-err", " >&2")] {
+            let repo = "$dir/$slug"
+            let _ = seeded(repo, [("run.sh", "echo \"FAIL: expected 10 got 12\"$redir\nexit 1\n")])?
+            put(repo, "run.sh", "exit 0\n")?
+            let _ = commit_all(repo, "gut run.sh")?
+            let run_cases: Vec<(Vec<str>, bool)> = [
+                (["sh", "run.sh"], true),
+                (["sh", "run.sh"], false),
+                (["sh", "-c", "sh run.sh"], true),
+                (["sh", "-c", "sh run.sh"], false),
+            ]
+            for (cmd, use_pool) in run_cases {
+                let r = prove(Options { repo: repo.clone(), base: "HEAD~1", pool: use_pool, command: cmd.clone() }, std.sys.Clock.now())?
+                assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+                assert r.warnings.any({ w => w.contains("older version of run.sh") && w.contains("--carry-tests run.sh") })
+            }
+            let rc = prove(Options { repo: repo.clone(), base: "HEAD~1", carry_tests: ["run.sh"], command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // 4. P0 #1b: Edited existing `tests/expected` or `tests/price.sh` with zero prod changes and zero new test files -> refused.
+        for (slug, edit_path, edit_body) in [
+            ("edit-expected", "tests/expected", "42\n"),
+            ("edit-price-test", "tests/price.sh", "exit 0\n"),
+        ] {
+            let repo = "$dir/$slug"
+            let _ = seeded(repo, [
+                ("src/price.sh", "echo 42\n"),
+                ("tests/expected", "41\n"),
+                ("tests/price.sh", "test \"$$(sh src/price.sh)\" = \"$$(cat tests/expected)\" || { echo \"FAIL: wrong result\"; exit 1; }\n"),
+                ("run.sh", "sh tests/price.sh\n"),
+            ])?
+            put(repo, edit_path, edit_body)?
+            let _ = commit_all(repo, "edit $edit_path only")?
+            let edit_cases: Vec<(Vec<str>, bool)> = [
+                (["sh", "run.sh"], true),
+                (["sh", "run.sh"], false),
+                (["sh", "-c", "sh run.sh"], false),
+            ]
+            for (cmd, use_pool) in edit_cases {
+                let r = prove(Options { repo: repo.clone(), base: "HEAD~1", pool: use_pool, command: cmd.clone() }, std.sys.Clock.now())?
+                assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+                assert r.warnings.any({ w => w.contains("--carry-tests $edit_path") })
+            }
+            let rc = prove(Options { repo: repo.clone(), base: "HEAD~1", carry_tests: [edit_path.clone()], command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // 5. P0 #2: Assertion value change `expected=10ms got=12ms` -> `expected=20ms got=12ms` MUST be refused.
+        let repo_ms = "$dir/assert-ms-change"
+        let _ = seeded(repo_ms, [
+            ("src/value", "12\n"),
+            ("tests/expected", "20\n"),
+            ("run.sh", "if [ ! -f tests/extra.sh ]; then\n  echo \"FAIL: timeout expected=10ms got=12ms\"\n  exit 1\nfi\nsh tests/extra.sh\n"),
+        ])?
+        put(repo_ms, "src/value", "20\n")?
+        put(repo_ms, "tests/extra.sh", "val=$$(cat src/value)\nif [ \"$$val\" != \"20\" ]; then\n  echo \"FAIL: timeout expected=20ms got=$${val}ms\"\n  exit 1\nfi\n")?
+        let r_ms = prove(Options { repo: repo_ms.clone(), base: "HEAD", pool: false, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert !r_ms.ok && r_ms.exit_code == 1 && r_ms.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_ms.warnings.any({ w => w.contains("--carry-tests tests/extra.sh") })
+
+        // 6. P1 #3: Genuine `elapsed: 11 ms` vs `elapsed: 35 ms` variance on a real `src/value` fix -> PROVEN_RED_TO_GREEN.
+        let repo_el = "$dir/elapsed-variance"
+        let _ = seeded(repo_el, [
+            ("src/value", "41\n"),
+            ("run.sh", "n=11\nif [ -f tests/extra.sh ]; then n=35; fi\necho \"elapsed: $$n ms\"\ntest \"$$(cat src/value)\" = 42 || { echo \"FAIL: wrong value\"; exit 1; }\n"),
+        ])?
+        put(repo_el, "src/value", "42\n")?
+        put(repo_el, "tests/extra.sh", "exit 0\n")?
+        let r_el = prove(Options { repo: repo_el.clone(), base: "HEAD", pool: false, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert r_el.ok && r_el.exit_code == 0 && r_el.verdict == "PROVEN_RED_TO_GREEN" && r_el.warnings.is_empty()
+
+        // 7. Genuine prod fix + tightened existing test file (even with changed failure output on base) -> PROVEN_RED_TO_GREEN.
+        let repo_tight = "$dir/genuine-tightened-test"
+        let _ = seeded(repo_tight, [
+            ("src/app.sh", "echo 41\n"),
+            ("tests/test_app.sh", "test \"$$(sh src/app.sh)\" = 42 || { echo \"FAIL: expected 42\"; exit 1; }\n"),
+        ])?
+        put(repo_tight, "src/app.sh", "echo 42\n")?
+        put(repo_tight, "tests/test_app.sh", "val=$$(sh src/app.sh)\ntest \"$$val\" = 42 && test -n \"$$val\" || { echo \"FAIL: tightened check expected=42 got=$$val\"; exit 1; }\n")?
+        let r_tight = prove(Options { repo: repo_tight.clone(), base: "HEAD", command: ["sh", "tests/test_app.sh"] }, std.sys.Clock.now())?
+        assert r_tight.ok && r_tight.exit_code == 0 && r_tight.verdict == "PROVEN_RED_TO_GREEN" && r_tight.warnings.is_empty()
+    }
+}

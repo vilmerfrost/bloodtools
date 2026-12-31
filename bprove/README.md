@@ -36,10 +36,14 @@ Any end of the command on the base that is not 0 counts as red. bprove cannot kn
 - Empirical counterfactual verification also checks uncarried head-only files in test, check, fixture, data, and sample
   directories (`tests/`, `spec/`, `checks/`, `check/`, `verify/`, `ci/`, `qa/`, `integration/`, `e2e/`, `fixtures/`,
   `testdata/`, `data/`, `samples/`, `sample/`, regardless of extension) and test-marked files outside production source
-  directories. If overlaying them turns `--base` green without production edits, binary-search bisection isolates minimal
-  culprits (with a bounded budget and an explicit superset warning if truncated). For guarded references, adding extra
-  non-error diagnostic lines on stdout or stderr preserves a genuine red-to-green proof when the base failure remains
-  intact.
+  directories, as well as modified existing test, fixture, and runner files (including directly invoked scripts outside
+  production source directories) even when no new test file was added. If overlaying them turns `--base` green without
+  production edits—or if adding head-only test/fixture files changes how `--base` fails (normalizing only explicit runner
+  timing/duration phrases like `elapsed: 11 ms` while preserving assertion operands like `expected=10ms got=12ms`)—binary-search
+  bisection isolates minimal culprits (with a bounded budget and an explicit superset warning if truncated). Tightening an
+  existing test alongside a genuine production fix still proves `PROVEN_RED_TO_GREEN` as long as `--base` stays red, and
+  guarded references adding extra non-error diagnostic lines on stdout or stderr preserve a genuine red-to-green proof when
+  the base failure remains intact.
 - Counterfactual discovery is bounded by those directories, content markers, and pytest exit `5`; a custom runner reading
   new non-test files from an unrecognized directory can still require explicit `--carry-tests`.
 - `node_modules`, `.venv`, `venv` or `vendor` is ignored by Git, so the base does not have it (pass `--link-dir DIR` to
@@ -133,7 +137,7 @@ Above about 5,000 files the first proof takes more than a second. Most of that i
 
 ## Build and verify
 
-Unit tests (`31` passing in `bprove`), torture suite (`20/20`), hazard scan, and lint:
+Unit tests (`32` passing in `bprove`), torture suite (`20/20`), hazard scan, and lint:
 
 ```sh
 blood check && blood lint
