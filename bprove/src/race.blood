@@ -165,24 +165,87 @@ priv fn path_sanitizer(roots: SanitizeRoots) -> PathSanitizer needs { std.sys.Fs
     PathSanitizer { rules }
 }
 
-fn is_path_word_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' || b == '-' || b == '.' }
+fn is_path_left_delim(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+        || b == '"' || b == '\'' || b == '`'
+        || b == '(' || b == '[' || b == '{'
+        || b == '=' || b == ':' || b == ',' || b == ';'
+        || b == '<' || b == '>' || b == '|' || b == '&'
+}
 
-/// Replaces `root` with `mark` on path boundaries so `/tmp/repo` does not rewrite `/tmp/repo2` or `/other/tmp/repo`.
+fn has_bytes_at(bytes: [u8], start: u64, pat: [u8]) -> bool {
+    if start + pat.len() > bytes.len() { return false }
+    for i in 0..pat.len() { if bytes[start + i] != pat[i] { return false } }
+    true
+}
+
+fn is_attached_flag_prefix(bytes: [u8], at: u64) -> bool {
+    if at >= 2 && bytes[at - 2] == '-' && std.text.is_ascii_alpha(bytes[at - 1]) {
+        return at == 2 || is_path_left_delim(bytes[at - 3])
+    }
+    for flag in ["-isystem", "-iquote", "-idirafter", "-imacros", "-include", "-iframework", "-sysroot"] {
+        let pat: [u8] = flag
+        let flen = pat.len()
+        if at >= flen && has_bytes_at(bytes, at - flen, pat) {
+            return at == flen || is_path_left_delim(bytes[at - flen - 1])
+        }
+    }
+    false
+}
+
+fn is_path_left_boundary(bytes: [u8], at: u64, root_abs: bool) -> bool {
+    if at == 0 { return true }
+    if is_path_left_delim(bytes[at - 1]) { return true }
+    if root_abs {
+        if at >= 3 && bytes[at - 1] == '/' && bytes[at - 2] == '/' && bytes[at - 3] == ':' { return true }
+        if is_attached_flag_prefix(bytes, at) { return true }
+    }
+    false
+}
+
+fn is_path_right_boundary(bytes: [u8], end: u64) -> bool {
+    if end >= bytes.len() { return true }
+    let b = bytes[end]
+    b == '/'
+        || b == ' ' || b == '\t' || b == '\n' || b == '\r'
+        || b == '"' || b == '\'' || b == '`'
+        || b == ':' || b == ';' || b == ','
+        || b == ')' || b == ']' || b == '}'
+        || b == '>' || b == '<' || b == '|' || b == '&' || b == '\\'
+}
+
+/// True when `text` contains `root` on valid left and right path boundaries.
+fn contains_path_root(text: str, root: str) -> bool {
+    if root.is_empty() || !text.contains(root) { return false }
+    let bytes: [u8] = text
+    let rlen = root.len()
+    let root_abs = root.starts_with("/")
+    let search: u64 = 0
+    while search < bytes.len() {
+        let .Ok(at) = try text.find_from(root, search) else { break }
+        if is_path_left_boundary(bytes, at, root_abs) && is_path_right_boundary(bytes, at + rlen) {
+            return true
+        }
+        search = at + 1
+        while search < bytes.len() && !std.text.is_char_boundary(text, search) { search += 1 }
+    }
+    false
+}
+
+/// Replaces `root` with `mark` on path boundaries so `/tmp/repo` does not rewrite `/tmp/repo2`, `/tmp/repoå`,
+/// `/tmp/repo+plus`, or `/other/tmp/repo`, while still rewriting attached flags such as `-I/tmp/repo/include`.
 fn replace_path_root(text: str, root: str, mark: str) -> str {
     if root.is_empty() || !text.contains(root) { return text.clone() }
     let bytes: [u8] = text
     let rlen = root.len()
+    let root_abs = root.starts_with("/")
     let out = std.bytes.Bytes.with_capacity(bytes.len())
     let from: u64 = 0
     let search: u64 = 0
     while search < bytes.len() {
         let .Ok(at) = try text.find_from(root, search) else { break }
-        let before_ok = at == 0 || !is_path_word_byte(bytes[at - 1])
         let end = at + rlen
-        let after_ok = end == bytes.len()
-            || !is_path_word_byte(bytes[end])
-            || (bytes[end] == '.' && (end + 1 == bytes.len() || !is_path_word_byte(bytes[end + 1])))
-        if before_ok && after_ok {
+        if is_path_left_boundary(bytes, at, root_abs) && is_path_right_boundary(bytes, end) {
             out.push_bytes(bytes[from..at])
             out.push_str(mark)
             from = end

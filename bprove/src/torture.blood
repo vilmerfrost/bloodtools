@@ -4,9 +4,9 @@ namespace bprove
 // its receipt, its cleanup and its time. Every check has a repository and a pool of its own, so they run side by side; the
 // time is measured alone.
 
-const CHECKS: [str; 18] = [
+const CHECKS: [str; 19] = [
     "true_fix", "false_test", "broken_fix", "open_edits", "still_green", "flaky_fix", "timeout_reaps_group", "crash_is_swept", "signal_cleans_up",
-    "handle_envelope", "usage_errors", "exact_base", "kept_base", "doubtful_reds", "head_excerpt_sanitized", "private_pool", "locked_folders", "telemetry_event",
+    "handle_envelope", "usage_errors", "exact_base", "kept_base", "doubtful_reds", "head_excerpt_sanitized", "shell_and_path_edges", "private_pool", "locked_folders", "telemetry_event",
 ]
 
 const LATENCY: str = "pool_and_overhead"
@@ -110,6 +110,7 @@ fn check(name: str, room: Room) -> str needs { std.sys.Clock, std.sys.Fs, std.sy
         "kept_base" => kept_base(room)?,
         "doubtful_reds" => doubtful_reds(room)?,
         "head_excerpt_sanitized" => head_excerpt_sanitized(room)?,
+        "shell_and_path_edges" => shell_and_path_edges(room)?,
         "private_pool" => private_pool(room)?,
         "locked_folders" => locked_folders(room)?,
         "telemetry_event" => telemetry_event(room)?,
@@ -384,6 +385,46 @@ fn head_excerpt_sanitized(room: Room) -> str needs { std.sys.Fs, std.sys.Process
         if !home.is_empty() && home != "/" { must(!text.contains(home), "HOME path leaked in output")? }
     }
     "both base (<base>) and head (<repo>) excerpts and text output scrub checkout and HOME paths"
+}
+
+fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let _ = wrong_app(room)?
+    let canonical_repo = std.sys.Fs.resolve(room.repo) ?? room.repo.clone()
+    // 1. Shell wrapper running a commit-added passing test (`sh -c 'node test.cjs'`) must fail closed.
+    let shim_dir = "${room.out}/bin"
+    try {
+        std.sys.Fs.make_dir_all(shim_dir)?
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$shim_dir/node"), .CreateNew, 493)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, "#!/bin/sh\ntest -f \"$$1\"\n")?
+    } catch { e => fail broken(e) }
+    let orig_path = ""
+    for kv in room.bin.vars {
+        if kv.starts_with("PATH=") { orig_path = kv[5..].clone(); break }
+    }
+    let path_env = if orig_path.is_empty() { "PATH=$shim_dir:/usr/bin:/bin" } else { "PATH=$shim_dir:$orig_path" }
+    put(room.repo, "test.cjs", "console.log('ok')\n")?
+    let _ = commit_all(room.repo, "add test only")?
+    let ran = call(room, ["--repo", room.repo.clone(), "--base", "HEAD~1", "--json", "--", "sh", "-c", "node test.cjs"], ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+    must(ran.code == 1, "shell wrapper exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+    let r = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "shell wrapper receipt is not JSON" } }
+    must(!r.ok && r.verdict == "UNPROVEN_MISSING_ON_BASE" && r.warnings.any({ w => w.contains("--carry-tests test.cjs") }), "shell wrapper did not fail closed with --carry-tests test.cjs: ${ran.out}")?
+    let ran_env = call(room, ["--repo", room.repo.clone(), "--base", "HEAD~1", "--json", "--", "env", "sh", "-ec", "node test.cjs"], ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+    must(ran_env.code == 1 && ran_env.out.contains("UNPROVEN_MISSING_ON_BASE"), "env sh -ec did not fail closed: ${ran_env.out}")?
+    let ran_carried = call(room, ["--repo", room.repo.clone(), "--base", "HEAD~1", "--carry-tests", "test.cjs", "--json", "--", "sh", "-c", "node test.cjs"], ["BLOODTOOLS_TELEMETRY=0", path_env])?
+    must(ran_carried.code == 1 && ran_carried.out.contains("BASE_ALREADY_GREEN"), "carried shell wrapper did not return BASE_ALREADY_GREEN: ${ran_carried.out}")?
+    // 2. Attached compiler flags (`-I$PWD/include`) scrub checkout paths in base_excerpt, head_excerpt, and command.
+    let r_flag = proof(room, ["--base", "HEAD"], ["sh", "-c", "echo \"-I$$PWD/include\" >&2; exit 1", "sh", "-I${room.repo}/include"], 1, "HEAD_FAILED")?
+    must(r_flag.base_excerpt == "-I<base>/include" && r_flag.head_excerpt == "-I<repo>/include", "attached flag excerpts were base=${r_flag.base_excerpt} head=${r_flag.head_excerpt}")?
+    must(r_flag.command.contains("-I<repo>/include") && !r_flag.command.contains(room.repo) && !r_flag.command.contains(canonical_repo), "attached flag leaked repo path in command: ${r_flag.command}")?
+    must(r_flag.warnings.any({ w => w.contains("full path") }), "attached -I head path did not emit head-checkout warning")?
+    // 3. Strict right-side sibling boundaries (`${PWD}å`, `$PWD+plus`, `${PWD}2`) do not corrupt paths or warn falsely.
+    let r_sib = proof(room, ["--base", "HEAD"], ["sh", "-c", "echo \"$${PWD}\u{e5} $$PWD+plus\" >&2; exit 1", "sh", "${room.repo}2"], 1, "HEAD_FAILED")?
+    must(!r_sib.base_excerpt.contains("<base>\u{e5}") && !r_sib.base_excerpt.contains("<base>+plus"), "base sibling path was corrupted: ${r_sib.base_excerpt}")?
+    must(!r_sib.head_excerpt.contains("<repo>\u{e5}") && !r_sib.head_excerpt.contains("<repo>+plus"), "head sibling path was corrupted: ${r_sib.head_excerpt}")?
+    must(!r_sib.command.contains("<repo>2"), "sibling command arg was corrupted: ${r_sib.command}")?
+    must(!r_sib.warnings.any({ w => w.contains("full path") }), "sibling arg emitted false head-checkout warning: ${std.text.join(r_sib.warnings, "; ")}")?
+    "shell wrappers fail closed, attached -I flags scrub cleanly, and sibling paths stay intact without false warnings"
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

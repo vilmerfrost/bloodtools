@@ -314,3 +314,73 @@ test "excerpts sanitize head checkout path and HOME identically to base" {
         }
     }
 }
+
+test "path sanitizer: attached compiler flags and strict sibling right boundaries" {
+    assert replace_path_root("-I/tmp/repo/include -L/tmp/repo/lib -o/tmp/repo/out -isystem/tmp/repo/inc KEY=/tmp/repo/val --flag=/tmp/repo/x \"-I/tmp/repo/q\"", "/tmp/repo", "<repo>")
+        == "-I<repo>/include -L<repo>/lib -o<repo>/out -isystem<repo>/inc KEY=<repo>/val --flag=<repo>/x \"-I<repo>/q\""
+    assert replace_path_root("/other/prefix/tmp/repo/c.js /other-I/tmp/repo/c.js /other/-I/tmp/repo/c.js foo-I/tmp/repo/c.js", "/tmp/repo", "<repo>")
+        == "/other/prefix/tmp/repo/c.js /other-I/tmp/repo/c.js /other/-I/tmp/repo/c.js foo-I/tmp/repo/c.js"
+    assert replace_path_root("/tmp/repo\u{e5} /tmp/repo+plus /tmp/repo2 /tmp/repo_bak /tmp/repo-v2 /tmp/repo.old /tmp/repo.", "/tmp/repo", "<repo>")
+        == "/tmp/repo\u{e5} /tmp/repo+plus /tmp/repo2 /tmp/repo_bak /tmp/repo-v2 /tmp/repo.old /tmp/repo."
+    assert contains_path_root("-I/tmp/repo/include", "/tmp/repo")
+    assert contains_path_root("KEY=/tmp/repo", "/tmp/repo")
+    assert !contains_path_root("/tmp/repo2", "/tmp/repo")
+    assert !contains_path_root("/tmp/repo\u{e5}", "/tmp/repo")
+    assert !contains_path_root("/tmp/repo+plus", "/tmp/repo")
+    assert !contains_path_root("/other/prefix/tmp/repo", "/tmp/repo")
+}
+
+test "shell wrapper scanner: finds -c scripts across sh, bash, zsh, dash, ksh, and env" {
+    assert find_shell_script_arg(["sh", "-c", "node test.cjs"]) == .Some(2)
+    assert find_shell_script_arg(["bash", "-lc", "node test.cjs"]) == .Some(2)
+    assert find_shell_script_arg(["/bin/zsh", "-ec", "node test.cjs"]) == .Some(2)
+    assert find_shell_script_arg(["dash", "-c", "--", "node test.cjs"]) == .Some(3)
+    assert find_shell_script_arg(["ksh", "-euo", "pipefail", "-c", "node test.cjs"]) == .Some(4)
+    assert find_shell_script_arg(["/usr/bin/env", "FOO=1", "sh", "-c", "node test.cjs"]) == .Some(4)
+    assert find_shell_script_arg(["sh", "test.sh"]) is .None
+    assert find_env_split_string(["env", "-S", "sh -c 'node test.cjs'"]) == .Some("sh -c 'node test.cjs'")
+}
+
+test "shell wrapper missing-on-base, attached -I flags, and sibling path boundaries end-to-end" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-qa-edges")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        // 1. Shell wrapper running a newly added test file missing on --base.
+        let repo_shell = "$dir/shell-only"
+        let _ = seeded(repo_shell, [("app.sh", "echo 42\n")])?
+        put(repo_shell, "test.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
+        let _ = commit_all(repo_shell, "add test only")?
+        let cmds: Vec<Vec<str>> = [
+            ["sh", "-c", "sh test.cjs"],
+            ["bash", "-lc", "echo hi; (sh 'test.cjs' && true)"],
+            ["/usr/bin/env", "sh", "-ec", "sh test.cjs"],
+            ["bash", "-euo", "pipefail", "-c", "(sh 'test.cjs' && true) | cat"],
+        ]
+        for cmd in cmds {
+            let r = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", command: cmd.clone() }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("does not have test.cjs") && w.contains("--carry-tests test.cjs") })
+        }
+        let r_carried = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", carry_tests: ["test.cjs"], command: ["sh", "-c", "sh test.cjs"] }, std.sys.Clock.now())?
+        assert !r_carried.ok && r_carried.exit_code == 1 && r_carried.verdict == "BASE_ALREADY_GREEN"
+        // 2. Attached -I flag sanitizes base_excerpt, head_excerpt, and command.
+        let repo_flags = "$dir/flags"
+        let _ = seeded(repo_flags, [("a.txt", "a\n")])?
+        let flag_arg = "-I$repo_flags/include"
+        let r_flag = prove(Options { repo: repo_flags.clone(), base: "HEAD", command: ["sh", "-c", "echo \"-I$$PWD/include\" >&2; exit 1", "sh", flag_arg] }, std.sys.Clock.now())?
+        assert !r_flag.ok && r_flag.exit_code == 1 && r_flag.verdict == "HEAD_FAILED"
+        assert r_flag.base_excerpt == "-I<base>/include" && r_flag.head_excerpt == "-I<repo>/include"
+        assert r_flag.command.contains("-I<repo>/include") && !r_flag.command.contains(repo_flags)
+        assert !r_flag.base_excerpt.contains(dir) && !r_flag.head_excerpt.contains(dir)
+        assert r_flag.warnings.any({ w => w.contains("full path") })
+        // 3. Sibling paths (${PWD}å, $PWD+plus, ${PWD}2) are neither rewritten nor flagged as head checkout.
+        let sib_arg = "${repo_flags}2"
+        let r_sib = prove(Options { repo: repo_flags.clone(), base: "HEAD", command: ["sh", "-c", "echo \"$${PWD}\u{e5} $$PWD+plus\" >&2; exit 1", "sh", sib_arg] }, std.sys.Clock.now())?
+        assert !r_sib.ok && r_sib.exit_code == 1 && r_sib.verdict == "HEAD_FAILED"
+        assert !r_sib.base_excerpt.contains("<base>\u{e5}") && !r_sib.base_excerpt.contains("<base>+plus")
+        assert !r_sib.head_excerpt.contains("<repo>\u{e5}") && !r_sib.head_excerpt.contains("<repo>+plus")
+        assert !r_sib.command.contains("<repo>2")
+        assert !r_sib.warnings.any({ w => w.contains("full path") })
+    }
+}
