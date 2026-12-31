@@ -470,11 +470,11 @@ test "cd OLDPWD swap, pushd/popd, and scoped -- across env, command, and exec" {
         let ctx = MissingScan { top: place.top.clone(), base_dir: ".", known: base_known_paths(s), ov: Overlays {} }
         let seen_dash: Set<str> = Set.new()
         let out_dash: Vec<MissingOnBase> = []
-        scan_missing_script("cd -- ./- && node \"$$PWD/in_dash.cjs\"", ctx, ".", ".", Map.new<str, str>(), 0, mut seen_dash, mut out_dash)
+        scan_missing_script("cd -- ./- && node \"$$PWD/in_dash.cjs\"", ctx, ".", ".", Map.new<str, str>(), [], 0, mut seen_dash, mut out_dash)
         assert out_dash.len() == 1 && out_dash[0].rel == "-/in_dash.cjs" && out_dash[0].carry == "-/in_dash.cjs"
         let seen_old: Set<str> = Set.new()
         let out_old: Vec<MissingOnBase> = []
-        scan_missing_script("cd sub && cd -- - && node \"$$PWD/-test.cjs\"", ctx, ".", ".", Map.new<str, str>(), 0, mut seen_old, mut out_old)
+        scan_missing_script("cd sub && cd -- - && node \"$$PWD/-test.cjs\"", ctx, ".", ".", Map.new<str, str>(), [], 0, mut seen_old, mut out_old)
         assert out_old.len() == 1 && out_old[0].rel == "-test.cjs" && out_old[0].carry == "-test.cjs"
         let cases: Vec<(str, Vec<str>)> = [
             ("-test.cjs", ["sh", "-c", "cd -- sub && cd - && sh \"$$PWD/-test.cjs\""]),
@@ -552,13 +552,13 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
     assert normalize_rel_path("<base>/tests/./assert_eq_test.cjs") == "tests/assert_eq_test.cjs"
     assert normalize_rel_path("file://<base>/tests//assert_eq_test.cjs") == "tests/assert_eq_test.cjs"
     assert normalize_rel_path("/usr/bin/node") == ""
-    let norm_q1 = extract_line_rel_paths("Could not find 'tests/./assert_eq_test.cjs'")
+    let norm_q1 = extract_line_rel_paths("Could not find 'tests/./assert_eq_test.cjs'", [])
     assert norm_q1.contains("tests/assert_eq_test.cjs")
-    let norm_q2 = extract_line_rel_paths("Could not find \"tests//assert_eq_test.cjs\"")
+    let norm_q2 = extract_line_rel_paths("Could not find \"tests//assert_eq_test.cjs\"", [])
     assert norm_q2.contains("tests/assert_eq_test.cjs")
-    let norm_unq = extract_line_rel_paths("sh: 1: tests/sub/../assert_eq_test.cjs: not found")
+    let norm_unq = extract_line_rel_paths("sh: 1: tests/sub/../assert_eq_test.cjs: not found", [])
     assert norm_unq.contains("tests/assert_eq_test.cjs")
-    let norm_bare = extract_line_rel_paths("Error: customer \"alice\" not found")
+    let norm_bare = extract_line_rel_paths("Error: customer \"alice\" not found", [])
     assert !norm_bare.contains("alice")
     assert is_shell_not_found_line("sh: 1: ./-test.sh: not found")
     assert is_shell_not_found_line("/bin/sh: 1: -test.sh: not found")
@@ -799,9 +799,9 @@ test "astra stress #2: dotted python modules, shell vars with suppressed stderr,
     // Unit checks for Layer-2 dotted module extraction and Python assertion prefixes.
     assert has_strong_missing_indicator("modulenotfounderror: no module named 'tests.test_new'")
     assert has_strong_missing_indicator("importerror: no module named \"tests.test_new\"")
-    let mod_paths = extract_line_rel_paths("ModuleNotFoundError: No module named 'tests.test_new'")
+    let mod_paths = extract_line_rel_paths("ModuleNotFoundError: No module named 'tests.test_new'", [])
     assert mod_paths.contains("tests/test_new.py") && mod_paths.contains("tests/test_new/__init__.py")
-    let mod_single = extract_line_rel_paths("ModuleNotFoundError: No module named 'test_new'")
+    let mod_single = extract_line_rel_paths("ModuleNotFoundError: No module named 'test_new'", [])
     assert mod_single.contains("test_new.py") && mod_single.contains("test_new/__init__.py")
     assert starts_with_assertion_prefix("    self.assertequal(int(path('value').read_text()),42,\"could not find 'tests/new.cjs'\")")
     assert starts_with_assertion_prefix(">       self.assertequal(int(path('value').read_text()),42,\"could not find 'tests/new.cjs'\")")
@@ -1025,5 +1025,136 @@ test "astra stress #3: recursive eval, nested sh -c, test predicates, and prefix
         put(repo, "value", "42\n")?
         let r_legit = prove(Options { repo: repo.clone(), base: "HEAD", command: ["sh", "-c", "eval \"test \\\"$$(cat value)\\\" = 42\""] }, std.sys.Clock.now())?
         assert r_legit.ok && r_legit.exit_code == 0 && r_legit.verdict == "PROVEN_RED_TO_GREEN" && r_legit.warnings.is_empty()
+    }
+}
+
+test "astra stress #4: shell param/pwd/positional/glob expansions, Node relative imports, and Bash assertion prose" {
+    // Pure unit checks for glob matching, parameter expansion, Node Require stack dirs, and Bash assertion prefixes.
+    assert glob_match_path("tests/n*.sh", "tests/new.sh")
+    assert glob_match_path("tests/n??.sh", "tests/new.sh")
+    assert glob_match_path("tests/[mn]ew.sh", "tests/new.sh")
+    assert !glob_match_path("tests/[!n]ew.sh", "tests/new.sh")
+    assert !glob_match_path("tests/*.sh", "tests/.hidden.sh")
+    assert glob_match_path("tests/.*.sh", "tests/.hidden.sh")
+    assert glob_match_path("**/new.sh", "tests/sub/new.sh")
+    assert expand_var_str("$${file:-tests/new.sh}", Map.new<str, str>()) == "tests/new.sh"
+    assert expand_var_str("$${file-tests/new.sh}", Map.new<str, str>()) == "tests/new.sh"
+    assert expand_var_str("$${file:=tests/new.sh}", Map.new<str, str>()) == "tests/new.sh"
+    assert expand_var_str("$${file:+tests/new.sh}", Map.new<str, str>()) == ""
+    let set_vars: Map<str, str> = Map.new()
+    set_vars.insert("file", "1")
+    assert expand_var_str("$${file:+tests/new.sh}", set_vars) == "tests/new.sh"
+    assert expand_var_str("$$(pwd)/tests/new.sh", Map.new<str, str>()) == "$$PWD/tests/new.sh"
+    assert expand_var_str("`pwd`/tests/new.sh", Map.new<str, str>()) == "$$PWD/tests/new.sh"
+    assert starts_with_assertion_prefix("fail: expected tests/new.sh: no such file or directory")
+    assert starts_with_assertion_prefix("expected tests/new.sh: no such file or directory")
+    assert starts_with_assertion_prefix("not ok 1 - expected tests/new.sh: no such file or directory")
+    assert !starts_with_assertion_prefix("bash: tests/new.sh: no such file or directory")
+    assert !starts_with_assertion_prefix("cat: tests/new.sh: no such file or directory")
+    assert !starts_with_assertion_prefix("error: cannot find module './new.test.js'")
+    assert !starts_with_assertion_prefix("error: enoent: no such file or directory, open 'tests/new.sh'")
+    let req_lines: Vec<str> = [
+        "# Error: Cannot find module './new.test.js'",
+        "# Require stack:",
+        "# - <base>/tests/index.test.js",
+    ]
+    let ctx_dirs = extract_line_context_dirs(req_lines, 0)
+    assert ctx_dirs == ["tests"]
+    let rel_set = extract_line_rel_paths(req_lines[0], ctx_dirs)
+    assert rel_set.contains("tests/new.test.js")
+    let ext_set = extract_line_rel_paths("Error: Cannot find module '../shared/new_helper'", ["tests/unit"])
+    assert ext_set.contains("tests/shared/new_helper.js") && ext_set.contains("tests/shared/new_helper.ts")
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-astra-stress4")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        let repo = "$dir/shell-repros"
+        let _ = seeded(repo, [
+            ("tests/keep.txt", "keep\n"),
+            ("tracked.sh", "exit 0\n"),
+            ("answer", "41\n"),
+            ("check.sh", "[[ $$(cat answer) == 42 ]] || {\n  echo \"FAIL: expected tests/new.sh: No such file or directory\"\n  exit 1\n}\n"),
+            ("real_cat.sh", "cat tests/new.sh\n"),
+        ])?
+        put(repo, "tests/new.sh", "exit 0\n")?
+        let place = bgit.repo.find(repo)?
+        let s = survey(place, "HEAD", "")?
+
+        // 1. All 4 shell-expansion/glob P1 repros + 3 QA shell cases (Layer 1 static + E2E).
+        let shell_repros: Vec<Vec<str>> = [
+            ["bash", "-c", "test -f \"$${file:-tests/new.sh}\""],
+            ["bash", "-c", "test -f \"$${file-tests/new.sh}\""],
+            ["bash", "-c", "test -f \"$${file:=tests/new.sh}\""],
+            ["bash", "-c", "file=1; test -f \"$${file:+tests/new.sh}\""],
+            ["bash", "-c", "test -f \"$$(pwd)/tests/new.sh\""],
+            ["bash", "-c", "test -f \"`pwd`/tests/new.sh\""],
+            ["bash", "-c", "test -f \"$$PWD/tests/new.sh\""],
+            ["bash", "-c", "test -f \"$$1/$$2\"", "_", "tests", "new.sh"],
+            ["bash", "-c", "test -f \"$${1}/$${2}\"", "_", "tests", "new.sh"],
+            ["bash", "-c", "test -f \"$$@\"", "_", "tests/new.sh"],
+            ["bash", "-c", "test -f tests/n*.sh"],
+            ["bash", "-c", "bash tests/n*.sh 2>/dev/null"],
+            ["bash", "-c", "test -f tests/[mn]ew.sh"],
+            ["bash", "-c", "f=unused eval 'cd tests'; test -f new.sh"],
+            ["bash", "-c", "eval eval eval eval eval eval test -f tests/new.sh"],
+        ]
+        for cmd in shell_repros {
+            let static_m = missing_on_base(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, place, s, "", Overlays {})
+            assert static_m.any({ m => m.rel == "tests/new.sh" })
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("does not have tests/new.sh") && w.contains("--carry-tests tests/new.sh") })
+            let rc = prove(Options { repo: repo.clone(), base: "HEAD", carry_tests: ["tests/new.sh"], command: cmd.clone() }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // Negated `! test -f ...` and quoted globs / base-matching globs must NOT falsely refuse.
+        let safe_shell: Vec<Vec<str>> = [
+            ["bash", "-c", "! test -f tests/new.sh || :; sh tracked.sh"],
+            ["bash", "-c", "! [ -f tests/new.sh ] || :; sh tracked.sh"],
+            ["bash", "-c", "test -f \"tests/n*.sh\" || sh tracked.sh"],
+            ["bash", "-c", "test -f tests/*"],
+            ["bash", "-c", "file=tracked.sh; test -f \"$${file:-tests/new.sh}\""],
+        ]
+        for cmd in safe_shell {
+            let static_m = missing_on_base(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, place, s, "", Overlays {})
+            assert static_m.is_empty()
+        }
+
+        // 2. Bash assertion prose control (`PROVEN_RED_TO_GREEN`) vs genuine `cat: tests/new.sh: No such file or directory` (`UNPROVEN_MISSING_ON_BASE`).
+        put(repo, "answer", "42\n")?
+        let r_prose = prove(Options { repo: repo.clone(), base: "HEAD", command: ["bash", "check.sh"] }, std.sys.Clock.now())?
+        assert r_prose.ok && r_prose.exit_code == 0 && r_prose.verdict == "PROVEN_RED_TO_GREEN" && r_prose.warnings.is_empty()
+        let r_real_cat = prove(Options { repo: repo.clone(), base: "HEAD", command: ["bash", "real_cat.sh"] }, std.sys.Clock.now())?
+        assert !r_real_cat.ok && r_real_cat.exit_code == 1 && r_real_cat.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_real_cat.warnings.any({ w => w.contains("does not have tests/new.sh") && w.contains("--carry-tests tests/new.sh") })
+
+        // 3. Node relative `require("./new.test.js")` (tap + spec) and ESM `import "./new.test.mjs"`.
+        let node_probe = std.sys.command("node")
+        node_probe.args = ["--version"]
+        let has_node = match try std.sys.Process.run_status(node_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        if has_node {
+            let repo_node = "$dir/node-rel"
+            let _ = seeded(repo_node, [
+                ("tests/index.test.js", "require(\"./new.test.js\")\n"),
+                ("tests/esm.test.mjs", "import \"./new.test.mjs\";\n"),
+            ])?
+            put(repo_node, "tests/new.test.js", "require(\"node:test\")(\"ok\", () => {})\n")?
+            put(repo_node, "tests/new.test.mjs", "import test from \"node:test\"; test(\"ok\", () => {});\n")?
+            let node_cases: Vec<(str, Vec<str>)> = [
+                ("tests/new.test.js", ["node", "--test", "--test-reporter=tap", "tests/index.test.js"]),
+                ("tests/new.test.js", ["node", "--test", "--test-reporter=spec", "tests/index.test.js"]),
+                ("tests/new.test.mjs", ["node", "--test", "--test-reporter=tap", "tests/esm.test.mjs"]),
+                ("tests/new.test.mjs", ["node", "--test", "--test-reporter=spec", "tests/esm.test.mjs"]),
+            ]
+            for (expected, cmd) in node_cases {
+                let r = prove(Options { repo: repo_node.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
+                assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+                assert r.warnings.any({ w => w.contains("does not have $expected") && w.contains("--carry-tests $expected") })
+                let rc = prove(Options { repo: repo_node.clone(), base: "HEAD", carry_tests: [expected.clone()], command: cmd.clone() }, std.sys.Clock.now())?
+                assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+            }
+        }
     }
 }

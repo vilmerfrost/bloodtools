@@ -172,7 +172,7 @@ pub fn prove(o: Options, started: u64) -> Receipt
         Refusal { why } => { unlink_overlays("$dir/base", ov); let _ = close_desk(move desk, false); fail Refusal { why } },
     }
     if !o.expect_base_pass && !done.base.timed_out && !done.head.timed_out && done.head.code == 0 && done.base.code != 0 {
-        let dyn_missing = dynamic_missing_on_base(place, s, folder, ov, "$dir/base.log", done.san, missing)
+        let dyn_missing = dynamic_missing_on_base(o.command, place, s, folder, ov, "$dir/base.log", done.san, missing)
         for m in dyn_missing { missing.push(m.clone()) }
     }
     let verdict = decide(o.expect_base_pass, done.base, done.head, !missing.is_empty())
@@ -415,23 +415,176 @@ priv fn finish_shell_word(
     if skip_next { skip_next = false } else { words.push(word) }
 }
 
-fn expand_var_str(s: str, vars: Map<str, str>) -> str {
-    if !s.contains("$") || vars.len() == 0 { return s.clone() }
+fn is_pwd_cmd_subst(inner: str) -> bool {
+    let toks: Vec<str> = []
+    for part in inner.split(" ") {
+        let t = trim_ws(part)
+        if !t.is_empty() { toks.push(t) }
+    }
+    if toks.is_empty() { return false }
+    let i: u64 = 0
+    while i < toks.len() && (toks[i] == "builtin" || toks[i] == "command") { i += 1 }
+    if i >= toks.len() || path_basename(toks[i]) != "pwd" { return false }
+    for j in (i + 1)..toks.len() {
+        let a = toks[j]
+        if a != "-P" && a != "-L" && a != "--" { return false }
+    }
+    true
+}
+
+fn find_matching_paren(bytes: [u8], open_idx: u64) -> Option<u64> {
+    let i = open_idx + 1
+    let depth: u64 = 1
+    let sq = false
+    let dq = false
+    while i < bytes.len() && depth > 0 {
+        let c = bytes[i]
+        if sq {
+            if c == '\'' { sq = false }
+            i += 1
+            continue
+        }
+        if dq {
+            if c == '\\' && i + 1 < bytes.len() { i += 2; continue }
+            if c == '"' { dq = false }
+            i += 1
+            continue
+        }
+        if c == '\\' && i + 1 < bytes.len() { i += 2; continue }
+        if c == '\'' { sq = true }
+        else if c == '"' { dq = true }
+        else if c == '(' { depth += 1 }
+        else if c == ')' {
+            depth -= 1
+            if depth == 0 { return .Some(i) }
+        }
+        i += 1
+    }
+    .None
+}
+
+fn find_matching_brace(bytes: [u8], open_idx: u64) -> Option<u64> {
+    let i = open_idx + 1
+    let depth: u64 = 1
+    let sq = false
+    let dq = false
+    while i < bytes.len() && depth > 0 {
+        let c = bytes[i]
+        if sq {
+            if c == '\'' { sq = false }
+            i += 1
+            continue
+        }
+        if dq {
+            if c == '\\' && i + 1 < bytes.len() { i += 2; continue }
+            if c == '"' { dq = false }
+            i += 1
+            continue
+        }
+        if c == '\\' && i + 1 < bytes.len() { i += 2; continue }
+        if c == '\'' { sq = true }
+        else if c == '"' { dq = true }
+        else if c == '$' && i + 1 < bytes.len() && bytes[i + 1] == '{' { depth += 1; i += 2; continue }
+        else if c == '}' {
+            depth -= 1
+            if depth == 0 { return .Some(i) }
+        }
+        i += 1
+    }
+    .None
+}
+
+fn find_matching_backtick(bytes: [u8], open_idx: u64) -> Option<u64> {
+    let i = open_idx + 1
+    while i < bytes.len() {
+        if bytes[i] == '\\' && i + 1 < bytes.len() { i += 2; continue }
+        if bytes[i] == '`' { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+fn expand_param_default_word(raw: str, vars: Map<str, str>, depth: u64, mut assigns: Vec<(str, str)>) -> str {
+    let bytes: [u8] = raw
+    if bytes.len() >= 2 && bytes[0] == '\'' && bytes[bytes.len() - 1] == '\'' {
+        return raw[1..bytes.len() - 1].clone()
+    }
+    if bytes.len() >= 2 && bytes[0] == '"' && bytes[bytes.len() - 1] == '"' {
+        return expand_var_str_ex(raw[1..bytes.len() - 1].clone(), vars, depth + 1, mut assigns)
+    }
+    expand_var_str_ex(raw, vars, depth + 1, mut assigns)
+}
+
+fn expand_var_str_ex(s: str, vars: Map<str, str>, depth: u64, mut assigns: Vec<(str, str)>) -> str {
+    if depth > 4 || (!s.contains("$") && !s.contains("`")) { return s.clone() }
     let bytes: [u8] = s
     let out = std.bytes.Bytes.new()
     let i: u64 = 0
     while i < bytes.len() {
+        if bytes[i] == '`' {
+            if find_matching_backtick(bytes, i) is .Some(end_bt) {
+                if is_pwd_cmd_subst(s[i + 1..end_bt].clone()) {
+                    out.push_str("$$PWD")
+                    i = end_bt + 1
+                    continue
+                }
+            }
+            out.push_byte('`')
+            i += 1
+            continue
+        }
         if bytes[i] == '$' && i + 1 < bytes.len() {
-            if bytes[i + 1] == '{' {
-                let j = i + 2
-                if j < bytes.len() && (std.text.is_ascii_alpha(bytes[j]) || bytes[j] == '_') {
-                    let k = j + 1
-                    while k < bytes.len() && (std.text.is_ascii_alnum(bytes[k]) || bytes[k] == '_') { k += 1 }
-                    if k < bytes.len() && bytes[k] == '}' {
-                        if vars.lookup(s[j..k].clone()) is .Some(val) {
-                            out.push_str(val)
-                            i = k + 1
-                            continue
+            if bytes[i + 1] == '(' {
+                if find_matching_paren(bytes, i + 1) is .Some(end_p) {
+                    if is_pwd_cmd_subst(s[i + 2..end_p].clone()) {
+                        out.push_str("$$PWD")
+                        i = end_p + 1
+                        continue
+                    }
+                }
+            } else if bytes[i + 1] == '{' {
+                if find_matching_brace(bytes, i + 1) is .Some(close) {
+                    let j = i + 2
+                    let k = j
+                    if j < close && (std.text.is_ascii_alpha(bytes[j]) || bytes[j] == '_') {
+                        k = j + 1
+                        while k < close && (std.text.is_ascii_alnum(bytes[k]) || bytes[k] == '_') { k += 1 }
+                    } else if j < close && std.text.is_ascii_digit(bytes[j]) {
+                        k = j + 1
+                        while k < close && std.text.is_ascii_digit(bytes[k]) { k += 1 }
+                    } else if j < close && (bytes[j] == '@' || bytes[j] == '*') {
+                        k = j + 1
+                    }
+                    if k > j {
+                        let name = s[j..k].clone()
+                        if k == close {
+                            if vars.lookup(name) is .Some(val) {
+                                out.push_str(val)
+                                i = close + 1
+                                continue
+                            }
+                        } else {
+                            let colon = bytes[k] == ':'
+                            let op_idx = if colon { k + 1 } else { k }
+                            if op_idx < close && (bytes[op_idx] == '-' || bytes[op_idx] == '=' || bytes[op_idx] == '+') {
+                                let op = bytes[op_idx]
+                                let val_opt = vars.lookup(name)
+                                let builtin_dir = (name == "PWD" || name == "OLDPWD") && (val_opt is .None)
+                                let is_set = builtin_dir || (val_opt is .Some(_))
+                                let is_nonempty = builtin_dir || match val_opt { .Some(v) => !v.is_empty(), .None => false }
+                                let use_val = if colon { is_nonempty } else { is_set }
+                                let word = expand_param_default_word(s[op_idx + 1..close].clone(), vars, depth, mut assigns)
+                                if op == '+' {
+                                    if use_val { out.push_str(word) }
+                                } else if use_val {
+                                    out.push_str(if builtin_dir { "$${$name}" } else { val_opt ?? "" })
+                                } else {
+                                    out.push_str(word)
+                                    if op == '=' && is_env_assign("$name=") { assigns.push((name, word)) }
+                                }
+                                i = close + 1
+                                continue
+                            }
                         }
                     }
                 }
@@ -444,6 +597,12 @@ fn expand_var_str(s: str, vars: Map<str, str>) -> str {
                     i = k
                     continue
                 }
+            } else if std.text.is_ascii_digit(bytes[i + 1]) || bytes[i + 1] == '@' || bytes[i + 1] == '*' {
+                if vars.lookup(s[i + 1..i + 2].clone()) is .Some(val) {
+                    out.push_str(val)
+                    i += 2
+                    continue
+                }
             }
         }
         out.push_byte(bytes[i])
@@ -452,13 +611,78 @@ fn expand_var_str(s: str, vars: Map<str, str>) -> str {
     std.text.from_utf8_lossy(out.view_of())
 }
 
-fn expand_shell_word(w: ShellWord, vars: Map<str, str>) -> str {
-    let out = std.bytes.Bytes.new()
-    for seg in w.segs {
-        if seg.kind is .Literal { out.push_str(seg.text) }
-        else { out.push_str(expand_var_str(seg.text, vars)) }
+fn expand_var_str(s: str, vars: Map<str, str>) -> str {
+    let assigns: Vec<(str, str)> = []
+    expand_var_str_ex(s, vars, 0, mut assigns)
+}
+
+fn has_glob_chars(s: str) -> bool {
+    let bytes: [u8] = s
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b == '*' || b == '?' { return true }
+        if b == '[' {
+            let j = i + 1
+            if j < bytes.len() && (bytes[j] == '!' || bytes[j] == '^') { j += 1 }
+            if j < bytes.len() { j += 1 }
+            while j < bytes.len() {
+                if bytes[j] == ']' { return true }
+                j += 1
+            }
+        }
     }
-    std.text.from_utf8_lossy(out.view_of())
+    false
+}
+
+fn expand_shell_word_ex(w: ShellWord, vars: Map<str, str>, mut assigns: Vec<(str, str)>) -> (str, bool) {
+    let out = std.bytes.Bytes.new()
+    let has_glob = false
+    for seg in w.segs {
+        if seg.kind is .Literal {
+            out.push_str(seg.text)
+        } else {
+            let exp = expand_var_str_ex(seg.text, vars, 0, mut assigns)
+            if (seg.kind is .Unquoted) && has_glob_chars(exp) { has_glob = true }
+            out.push_str(exp)
+        }
+    }
+    (std.text.from_utf8_lossy(out.view_of()), has_glob)
+}
+
+fn expand_shell_word(w: ShellWord, vars: Map<str, str>) -> str {
+    let assigns: Vec<(str, str)> = []
+    let (text, _) = expand_shell_word_ex(w, vars, mut assigns)
+    text
+}
+
+fn is_at_expansion_word(w: ShellWord) -> bool {
+    w.segs.len() == 1 && !(w.segs[0].kind is .Literal) && (w.segs[0].text == "$$@" || w.segs[0].text == "$${@}")
+}
+
+fn is_positional_var_key(k: str) -> bool {
+    if k == "@" || k == "*" { return true }
+    all_ascii_digits(k)
+}
+
+fn bind_shell_positional_vars(base_vars: Map<str, str>, argv: [str], script_idx: u64) -> (Map<str, str>, Vec<str>) {
+    let out: Map<str, str> = Map.new()
+    for k in base_vars.keys_view() {
+        if is_positional_var_key(k) { continue }
+        if base_vars.lookup(k) is .Some(v) { out.insert(k.clone(), v.clone()) }
+    }
+    let pos_args: Vec<str> = []
+    if script_idx + 1 < argv.len() {
+        out.insert("0", argv[script_idx + 1].clone())
+        for k in (script_idx + 2)..argv.len() {
+            let pos = k - (script_idx + 1)
+            out.insert("$pos", argv[k].clone())
+            pos_args.push(argv[k].clone())
+        }
+        let joined = std.text.join(pos_args, " ")
+        out.insert("@", joined.clone())
+        out.insert("*", joined)
+    }
+    (out, pos_args)
 }
 
 fn plain_shell_word(w: ShellWord) -> str {
@@ -531,13 +755,13 @@ fn parse_shell_items(script: str) -> Vec<ShellItem> {
             while i < bytes.len() && bytes[i] != '"' {
                 if bytes[i] == '\\' && i + 1 < bytes.len() {
                     let nxt = bytes[i + 1]
-                    if nxt == '$' {
+                    if nxt == '$' || nxt == '`' {
                         push_seg(mut cur, .DoubleQuoted, false, mut segs)
-                        segs.push(ShellSeg { text: "$", kind: .Literal })
+                        segs.push(ShellSeg { text: if nxt == '$' { "$" } else { "`" }, kind: .Literal })
                         i += 2
                         continue
                     }
-                    if nxt == '"' || nxt == '\\' || nxt == '`' || nxt == '\n' {
+                    if nxt == '"' || nxt == '\\' || nxt == '\n' {
                         if nxt != '\n' { cur.push_byte(nxt) }
                         i += 2
                         continue
@@ -563,6 +787,28 @@ fn parse_shell_items(script: str) -> Vec<ShellItem> {
                     i += 1
                 }
             }
+            continue
+        }
+        if b == '$' && i + 1 < bytes.len() && bytes[i + 1] == '(' {
+            let end_p = find_matching_paren(bytes, i + 1) ?? (bytes.len() - 1)
+            in_word = true
+            for p in i..(end_p + 1) { cur.push_byte(bytes[p]) }
+            i = end_p + 1
+            continue
+        }
+        if b == '$' && i + 1 < bytes.len() && bytes[i + 1] == '{' {
+            if find_matching_brace(bytes, i + 1) is .Some(end_b) {
+                in_word = true
+                for p in i..(end_b + 1) { cur.push_byte(bytes[p]) }
+                i = end_b + 1
+                continue
+            }
+        }
+        if b == '`' {
+            let end_bt = find_matching_backtick(bytes, i) ?? (bytes.len() - 1)
+            in_word = true
+            for p in i..(end_bt + 1) { cur.push_byte(bytes[p]) }
+            i = end_bt + 1
             continue
         }
         if b == '#' && !in_word {
@@ -861,7 +1107,15 @@ fn is_cd_opt(arg: str) -> bool {
     true
 }
 
-struct MissingScan { top: str, base_dir: str, known: Set<str>, ov: Overlays }
+struct MissingScan {
+    top: str,
+    base_dir: str,
+    folder: str = "",
+    known: Set<str>,
+    base_paths: Vec<str> = [],
+    head_only: Vec<str> = [],
+    ov: Overlays,
+}
 
 fn head_dir_exists(ctx: MissingScan, rel_dir: str) -> bool needs { std.sys.Fs } {
     if rel_dir.is_empty() || rel_dir.starts_with("..") { return false }
@@ -896,7 +1150,7 @@ fn parse_stack_idx(arg: str, len: u64) -> Option<u64> {
     if sign == '+' { .Some(n) } else { .Some(len - 1 - n) }
 }
 
-struct DirState { cur: str, prev: str, stack: Vec<str>, vars: Map<str, str> }
+struct DirState { cur: str, prev: str, stack: Vec<str>, vars: Map<str, str>, pos_args: Vec<str> = [] }
 
 fn rotate_stack(stack: [str], k: u64) -> Vec<str> {
     let n = stack.len()
@@ -1023,9 +1277,154 @@ fn is_git_meta_path(rel: str) -> bool {
     rel == ".git" || rel.starts_with(".git/") || rel.contains("/.git/") || rel.ends_with("/.git")
 }
 
+fn match_char_class(pat: [u8], start: u64, ch: u8) -> Option<u64> {
+    let i = start + 1
+    if i >= pat.len() { return .None }
+    let neg = pat[i] == '!' || pat[i] == '^'
+    if neg { i += 1 }
+    let matched = false
+    let first = true
+    while i < pat.len() {
+        if !first && pat[i] == ']' {
+            return if matched != neg { .Some(i + 1) } else { .None }
+        }
+        first = false
+        let lo = pat[i]
+        if i + 2 < pat.len() && pat[i + 1] == '-' && pat[i + 2] != ']' {
+            let hi = pat[i + 2]
+            if ch >= lo && ch <= hi { matched = true }
+            i += 3
+        } else {
+            if ch == lo { matched = true }
+            i += 1
+        }
+    }
+    .None
+}
+
+fn has_closing_bracket(pat: [u8], start: u64) -> bool {
+    let i = start + 1
+    if i < pat.len() && (pat[i] == '!' || pat[i] == '^') { i += 1 }
+    if i < pat.len() { i += 1 }
+    while i < pat.len() {
+        if pat[i] == ']' { return true }
+        i += 1
+    }
+    false
+}
+
+/// POSIX single-segment glob matching (`*`, `?`, `[...]`) with `FNM_PERIOD` (leading `.` must be literal).
+fn glob_match_seg(pat_str: str, text_str: str) -> bool {
+    let pat: [u8] = pat_str
+    let text: [u8] = text_str
+    if !text.is_empty() && text[0] == '.' && (pat.is_empty() || pat[0] != '.') { return false }
+    let pi: u64 = 0
+    let ti: u64 = 0
+    let star_p: Option<u64> = .None
+    let star_t: u64 = 0
+    while ti < text.len() {
+        if pi < pat.len() && pat[pi] == '*' {
+            star_p = .Some(pi)
+            star_t = ti
+            pi += 1
+        } else if pi < pat.len() && pat[pi] == '?' {
+            pi += 1
+            ti += 1
+        } else if pi < pat.len() && pat[pi] == '[' && has_closing_bracket(pat, pi) {
+            if match_char_class(pat, pi, text[ti]) is .Some(next_pi) {
+                pi = next_pi
+                ti += 1
+            } else if star_p is .Some(sp) {
+                star_t += 1
+                ti = star_t
+                pi = sp + 1
+            } else {
+                return false
+            }
+        } else if pi < pat.len() && pat[pi] == text[ti] {
+            pi += 1
+            ti += 1
+        } else if star_p is .Some(sp) {
+            star_t += 1
+            ti = star_t
+            pi = sp + 1
+        } else {
+            return false
+        }
+    }
+    while pi < pat.len() && pat[pi] == '*' { pi += 1 }
+    pi == pat.len()
+}
+
+/// POSIX pathname glob matching (`FNM_PATHNAME` + `FNM_PERIOD`), also supporting `**` segments.
+fn glob_match_path(pat: str, path: str) -> bool {
+    let psegs: Vec<str> = [s.clone() for s in pat.split("/") if !s.is_empty()]
+    let tsegs: Vec<str> = [s.clone() for s in path.split("/") if !s.is_empty()]
+    if !psegs.any({ s => s == "**" }) {
+        if psegs.len() != tsegs.len() { return false }
+        for i in 0..psegs.len() {
+            if !glob_match_seg(psegs[i], tsegs[i]) { return false }
+        }
+        return true
+    }
+    let pi: u64 = 0
+    let ti: u64 = 0
+    let star_p: Option<u64> = .None
+    let star_t: u64 = 0
+    while ti < tsegs.len() {
+        if pi < psegs.len() && psegs[pi] == "**" {
+            star_p = .Some(pi)
+            star_t = ti
+            pi += 1
+        } else if pi < psegs.len() && glob_match_seg(psegs[pi], tsegs[ti]) {
+            pi += 1
+            ti += 1
+        } else if star_p is .Some(sp) {
+            if tsegs[star_t].starts_with(".") { return false }
+            star_t += 1
+            ti = star_t
+            pi = sp + 1
+        } else {
+            return false
+        }
+    }
+    while pi < psegs.len() && psegs[pi] == "**" { pi += 1 }
+    pi == psegs.len()
+}
+
+priv fn check_missing_glob(
+    ctx: MissingScan, rel_dir: str, prev_dir: str, a: str, allow_dash: bool, skip_ignored_dep: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+) {
+    let dv = resolve_dir_var(a, rel_dir, prev_dir)
+    let cand = dv.cand
+    let eff_dir = dv.base_dir
+    if cand.is_empty() || cand.starts_with("/") || (!dv.from_var && !allow_dash && cand.starts_with("-")) || !has_glob_chars(cand) { return }
+    let carry_raw = if eff_dir == "." { cand.clone() } else { std.path.join(eff_dir, cand) }
+    let pat_rel = std.path.normalize(std.path.join(ctx.base_dir, carry_raw))
+    if pat_rel.is_empty() || pat_rel == "." || pat_rel.starts_with("..") { return }
+    for bp in ctx.base_paths {
+        if glob_match_path(pat_rel, bp) { return }
+    }
+    let matched: Vec<str> = []
+    for hp in ctx.head_only {
+        if !glob_match_path(pat_rel, hp) { continue }
+        if overlaid(hp, ctx.ov) { return }
+        if skip_ignored_dep && is_ignored_dep_path(hp) { continue }
+        matched.push(hp.clone())
+    }
+    for hp in matched {
+        if seen.insert(hp.clone()) {
+            out.push(MissingOnBase { rel: hp.clone(), carry: carry_for_rel(ctx.folder, hp) })
+        }
+    }
+}
+
 priv fn check_missing_candidate_ex(
-    ctx: MissingScan, rel_dir: str, prev_dir: str, a: str, is_prog: bool, allow_dash: bool, skip_ignored_dep: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+    ctx: MissingScan, rel_dir: str, prev_dir: str, a: str, is_prog: bool, allow_dash: bool, skip_ignored_dep: bool, allow_glob: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
+    if allow_glob && has_glob_chars(a) {
+        check_missing_glob(ctx, rel_dir, prev_dir, a, allow_dash, skip_ignored_dep, mut seen, mut out)
+    }
     let dv = resolve_dir_var(a, rel_dir, prev_dir)
     let cand = dv.cand
     let eff_dir = dv.base_dir
@@ -1050,9 +1449,9 @@ priv fn check_missing_candidate_ex(
 }
 
 priv fn check_missing_candidate(
-    ctx: MissingScan, rel_dir: str, prev_dir: str, a: str, is_prog: bool, allow_dash: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+    ctx: MissingScan, rel_dir: str, prev_dir: str, a: str, is_prog: bool, allow_dash: bool, allow_glob: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
-    check_missing_candidate_ex(ctx, rel_dir, prev_dir, a, is_prog, allow_dash, false, mut seen, mut out)
+    check_missing_candidate_ex(ctx, rel_dir, prev_dir, a, is_prog, allow_dash, false, allow_glob, mut seen, mut out)
 }
 
 fn is_test_unary_file_op(tok: str) -> bool {
@@ -1075,7 +1474,7 @@ fn is_test_binary_nonfile_op(tok: str) -> bool {
 /// `[ -f tests/new.sh ]`, `[[ -f tests/new.sh ]]`), while skipping negated checks (`! -f ...`),
 /// string/numeric comparisons, `.git` metadata, and ignored dependency directories (`node_modules`).
 fn scan_shell_test_builtin(
-    sub: [str], ctx: MissingScan, rel_dir: str, prev_dir: str, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+    sub: [str], glob_flags: [bool], ctx: MissingScan, rel_dir: str, prev_dir: str, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
     if sub.len() < 2 { return }
     let end = sub.len()
@@ -1097,8 +1496,10 @@ fn scan_shell_test_builtin(
         }
         if i + 2 < end && (sub[i + 1] == "-nt" || sub[i + 1] == "-ot" || sub[i + 1] == "-ef") {
             if !negated {
-                check_missing_candidate_ex(ctx, rel_dir, prev_dir, sub[i], false, true, true, mut seen, mut out)
-                check_missing_candidate_ex(ctx, rel_dir, prev_dir, sub[i + 2], false, true, true, mut seen, mut out)
+                let g0 = i < glob_flags.len() && glob_flags[i]
+                let g2 = i + 2 < glob_flags.len() && glob_flags[i + 2]
+                check_missing_candidate_ex(ctx, rel_dir, prev_dir, sub[i], false, true, true, g0, mut seen, mut out)
+                check_missing_candidate_ex(ctx, rel_dir, prev_dir, sub[i + 2], false, true, true, g2, mut seen, mut out)
             }
             negated = false
             i += 3
@@ -1111,7 +1512,8 @@ fn scan_shell_test_builtin(
         }
         if is_test_unary_file_op(tok) && i + 1 < end {
             if !negated {
-                check_missing_candidate_ex(ctx, rel_dir, prev_dir, sub[i + 1], false, true, true, mut seen, mut out)
+                let g1 = i + 1 < glob_flags.len() && glob_flags[i + 1]
+                check_missing_candidate_ex(ctx, rel_dir, prev_dir, sub[i + 1], false, true, true, g1, mut seen, mut out)
             }
             negated = false
             i += 2
@@ -1273,10 +1675,14 @@ fn scan_missing_python_modules(
     }
 }
 
-const MAX_SHELL_DEPTH: u64 = 6
+const MAX_SHELL_DEPTH: u64 = 10
 
-fn scan_missing_argv(
-    argv: [str], ctx: MissingScan, rel_dir: str, prev_dir: str, vars: Map<str, str>, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+fn is_non_glob_value_flag(a: str) -> bool {
+    a == "-k" || a == "-m" || a == "-e" || a == "-c" || a == "--eval" || a == "--print"
+}
+
+fn scan_missing_argv_ex(
+    argv: [str], glob_flags: [bool], ctx: MissingScan, rel_dir: str, prev_dir: str, vars: Map<str, str>, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
     if argv.is_empty() || depth > MAX_SHELL_DEPTH { return }
     if find_env_split(argv, rel_dir) is .Some(split) {
@@ -1314,27 +1720,43 @@ fn scan_missing_argv(
         let u = unwrap_env(argv, 1, rel_dir)
         if u.next < argv.len() {
             let next_vars = apply_env_unwrap_vars(u, vars)
-            scan_missing_argv(argv[u.next..].to_vec(), ctx, u.dir, prev_dir, next_vars, depth + 1, mut seen, mut out)
+            let next_globs: Vec<bool> = if u.next < glob_flags.len() { glob_flags[u.next..].to_vec() } else { [] }
+            scan_missing_argv_ex(argv[u.next..].to_vec(), next_globs, ctx, u.dir, prev_dir, next_vars, depth + 1, mut seen, mut out)
         }
         return
     }
     if base_bin == "test" || base_bin == "[" || argv[0] == "[[" {
-        scan_shell_test_builtin(argv, ctx, rel_dir, prev_dir, mut seen, mut out)
+        let eff_globs = if glob_flags.len() == argv.len() { glob_flags.to_vec() } else { [has_glob_chars(a) for a in argv] }
+        scan_shell_test_builtin(argv, eff_globs, ctx, rel_dir, prev_dir, mut seen, mut out)
         return
     }
     let script_idx = find_shell_script_arg(argv)
     let shell_bin = is_shell_bin(argv[0])
     let after_dd = false
+    let skip_glob_next = false
     for idx in 0..argv.len() {
-        if script_idx is .Some(si) && idx == si { continue }
+        if script_idx is .Some(si) && idx == si { skip_glob_next = false; continue }
         let is_shell_dash = shell_bin && argv[idx] == "-" && match script_idx { .Some(si) => idx < si, .None => true }
-        if idx > 0 && !after_dd && (argv[idx] == "--" || is_shell_dash) { after_dd = true; continue }
-        check_missing_candidate(ctx, rel_dir, prev_dir, argv[idx], idx == 0, after_dd, mut seen, mut out)
+        if idx > 0 && !after_dd && (argv[idx] == "--" || is_shell_dash) { after_dd = true; skip_glob_next = false; continue }
+        let allow_glob = if glob_flags.len() == argv.len() {
+            glob_flags[idx]
+        } else {
+            idx > 0 && !skip_glob_next && has_glob_chars(argv[idx])
+        }
+        skip_glob_next = idx > 0 && !after_dd && is_non_glob_value_flag(argv[idx])
+        check_missing_candidate(ctx, rel_dir, prev_dir, argv[idx], idx == 0, after_dd, allow_glob, mut seen, mut out)
     }
     scan_missing_python_modules(argv, ctx, rel_dir, mut seen, mut out)
     if script_idx is .Some(si) {
-        scan_missing_script(argv[si], ctx, rel_dir, prev_dir, vars, depth + 1, mut seen, mut out)
+        let (script_vars, pos_args) = bind_shell_positional_vars(vars, argv, si)
+        scan_missing_script(argv[si], ctx, rel_dir, prev_dir, script_vars, pos_args, depth + 1, mut seen, mut out)
     }
+}
+
+fn scan_missing_argv(
+    argv: [str], ctx: MissingScan, rel_dir: str, prev_dir: str, vars: Map<str, str>, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+) needs { std.sys.Fs } {
+    scan_missing_argv_ex(argv, [], ctx, rel_dir, prev_dir, vars, depth, mut seen, mut out)
 }
 
 priv fn is_var_decl_builtin(cmd: str) -> bool {
@@ -1342,10 +1764,42 @@ priv fn is_var_decl_builtin(cmd: str) -> bool {
 }
 
 fn scan_missing_script(
-    script: str, ctx: MissingScan, initial_dir: str, initial_prev: str, initial_vars: Map<str, str>, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+    script: str, ctx: MissingScan, initial_dir: str, initial_prev: str, initial_vars: Map<str, str>, pos_args: [str], depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
-    let st = DirState { cur: initial_dir.clone(), prev: initial_prev.clone(), stack: [initial_dir.clone()], vars: clone_vars(initial_vars) }
+    let st = DirState { cur: initial_dir.clone(), prev: initial_prev.clone(), stack: [initial_dir.clone()], vars: clone_vars(initial_vars), pos_args: pos_args.to_vec() }
     scan_missing_script_state(script, ctx, mut st, depth, mut seen, mut out)
+}
+
+fn expand_script_words(words: [ShellWord], wi: u64, vars: Map<str, str>, pos_args: [str], mut assigns: Vec<(str, str)>) -> (Vec<str>, Vec<bool>) {
+    let expanded: Vec<str> = []
+    let globs: Vec<bool> = []
+    for j in wi..words.len() {
+        let w = words[j]
+        if is_at_expansion_word(w) {
+            let unquoted = w.segs[0].kind is .Unquoted
+            for arg in pos_args {
+                expanded.push(arg.clone())
+                globs.push(unquoted && has_glob_chars(arg))
+            }
+        } else {
+            let (text, has_glob) = expand_shell_word_ex(w, vars, mut assigns)
+            expanded.push(text)
+            globs.push(has_glob)
+        }
+    }
+    (expanded, globs)
+}
+
+fn unwrap_leading_evals(sub: [str], globs: [bool]) -> (u64, u64) {
+    let ei: u64 = if sub.len() > 1 && sub[1] == "--" { 2 } else { 1 }
+    let steps: u64 = 0
+    while ei < sub.len() && sub[ei] == "eval" && steps < 64 {
+        ei += 1
+        if ei < sub.len() && sub[ei] == "--" { ei += 1 }
+        steps += 1
+    }
+    let _ = globs.len()
+    (ei, steps)
 }
 
 fn scan_missing_script_state(
@@ -1356,14 +1810,18 @@ fn scan_missing_script_state(
     for item in parse_shell_items(script) {
         match item {
             .EnterSub => {
-                sub_stack.push(DirState { cur: st.cur.clone(), prev: st.prev.clone(), stack: st.stack.clone(), vars: clone_vars(st.vars) })
+                sub_stack.push(DirState { cur: st.cur.clone(), prev: st.prev.clone(), stack: st.stack.clone(), vars: clone_vars(st.vars), pos_args: st.pos_args.clone() })
             },
             .LeaveSub => {
                 if (try sub_stack.pop()) is .Ok(saved) { st = saved }
             },
             .Cmd { words, in_pipe } => {
                 let wi: u64 = 0
-                while wi < words.len() && is_unquoted_keyword(words[wi]) { wi += 1 }
+                let cmd_negated = false
+                while wi < words.len() && is_unquoted_keyword(words[wi]) {
+                    if words[wi].segs[0].text == "!" { cmd_negated = !cmd_negated }
+                    wi += 1
+                }
                 if wi >= words.len() { continue }
                 let cmd_vars = clone_vars(st.vars)
                 let prefix_new_keys: Vec<str> = []
@@ -1411,34 +1869,56 @@ fn scan_missing_script_state(
                     }
                     continue
                 }
-                let expanded: Vec<str> = [expand_shell_word(words[j], st.vars) for j in wi..words.len()]
+                let param_assigns: Vec<(str, str)> = []
+                let (expanded, glob_flags) = expand_script_words(words, wi, st.vars, st.pos_args, mut param_assigns)
+                if !in_pipe {
+                    for (ak, av) in param_assigns { st.vars.insert(ak.clone(), av.clone()) }
+                }
                 let start = skip_shell_prefixes(expanded)
+                for p in 0..start {
+                    if expanded[p] == "!" { cmd_negated = !cmd_negated }
+                }
                 if start >= expanded.len() { continue }
                 let sub = expanded[start..].to_vec()
+                let sub_globs = glob_flags[start..].to_vec()
                 let cmd = sub[0].clone()
                 if cmd == "eval" {
-                    let eval_sub = if prefix_new_keys.is_empty() {
-                        sub
+                    let (eval_sub, eval_globs) = if prefix_new_keys.is_empty() {
+                        (sub, sub_globs)
                     } else {
                         let outer_vars = clone_vars(st.vars)
                         for pk in prefix_new_keys { outer_vars.insert(pk.clone(), "") }
-                        let eval_exp: Vec<str> = [expand_shell_word(words[j], outer_vars) for j in wi..words.len()]
-                        eval_exp[start..].to_vec()
+                        let dummy_assigns: Vec<(str, str)> = []
+                        let (eval_exp, eval_g) = expand_script_words(words, wi, outer_vars, st.pos_args, mut dummy_assigns)
+                        (eval_exp[start..].to_vec(), eval_g[start..].to_vec())
                     }
-                    let ei: u64 = if eval_sub.len() > 1 && eval_sub[1] == "--" { 2 } else { 1 }
+                    let (ei, _) = unwrap_leading_evals(eval_sub, eval_globs)
                     if ei < eval_sub.len() {
                         let eval_script = std.text.join(eval_sub[ei..].to_vec(), " ")
-                        if !in_pipe && !saw_assign {
+                        if depth >= MAX_SHELL_DEPTH {
+                            if eval_script != script {
+                                let rem = eval_sub[ei..].to_vec()
+                                let rem_globs = eval_globs[ei..].to_vec()
+                                scan_missing_argv_ex(rem, rem_globs, ctx, st.cur, st.prev, cmd_vars, MAX_SHELL_DEPTH, mut seen, mut out)
+                            }
+                        } else if !in_pipe && !saw_assign {
                             scan_missing_script_state(eval_script, ctx, mut st, depth + 1, mut seen, mut out)
                         } else {
-                            let eval_st = DirState { cur: st.cur.clone(), prev: st.prev.clone(), stack: st.stack.clone(), vars: cmd_vars }
+                            let eval_st = DirState { cur: st.cur.clone(), prev: st.prev.clone(), stack: st.stack.clone(), vars: cmd_vars, pos_args: st.pos_args.clone() }
                             scan_missing_script_state(eval_script, ctx, mut eval_st, depth + 1, mut seen, mut out)
+                            if !in_pipe {
+                                st.cur = eval_st.cur
+                                st.prev = eval_st.prev
+                                st.stack = eval_st.stack
+                            }
                         }
                     }
                     continue
                 }
                 if cmd == "test" || cmd == "[" || cmd == "[[" {
-                    scan_shell_test_builtin(sub, ctx, st.cur, st.prev, mut seen, mut out)
+                    if !cmd_negated {
+                        scan_shell_test_builtin(sub, sub_globs, ctx, st.cur, st.prev, mut seen, mut out)
+                    }
                     continue
                 }
                 if cmd == "cd" {
@@ -1453,7 +1933,7 @@ fn scan_missing_script_state(
                     if !in_pipe { apply_popd(sub, ctx, mut st) }
                     continue
                 }
-                scan_missing_argv(sub, ctx, st.cur, st.prev, cmd_vars, depth, mut seen, mut out)
+                scan_missing_argv_ex(sub, sub_globs, ctx, st.cur, st.prev, cmd_vars, depth, mut seen, mut out)
             },
         }
     }
@@ -1463,10 +1943,21 @@ fn scan_missing_script_state(
 /// and were not overlaid via `--carry-tests` or `--link-dir`. Also inspects shell wrapper commands
 /// such as `sh -c '...'`, `bash -lc '...'`, and `env sh -c '...'`.
 fn missing_on_base(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays) -> Vec<MissingOnBase> needs { std.sys.Fs } {
+    let known = base_known_paths(s)
+    let base_paths: Vec<str> = [f.path.clone() for f in s.base.files]
+    for d in s.base.folders { base_paths.push(d.clone()) }
+    let head_only: Vec<str> = []
+    for rel in s.head_only {
+        if is_git_meta_path(rel) || known.contains(rel) { continue }
+        if std.sys.Fs.exists("${place.top}/$rel") ?? false { head_only.push(rel.clone()) }
+    }
     let ctx = MissingScan {
         top: place.top.clone(),
         base_dir: if folder.is_empty() { "." } else { folder.clone() },
-        known: base_known_paths(s),
+        folder: folder.clone(),
+        known,
+        base_paths,
+        head_only,
         ov: ov.clone(),
     }
     let seen: Set<str> = Set.new()
@@ -1568,6 +2059,14 @@ fn is_py_self_assert_prefix(s: str) -> bool {
     i < bytes.len() && bytes[i] == '('
 }
 
+fn is_tap_not_ok_line(s: str) -> bool {
+    if !s.starts_with("not ok ") { return false }
+    let rest = strip_leading_ws(s[7..].clone())
+    if rest.is_empty() { return false }
+    let bytes: [u8] = rest
+    std.text.is_ascii_digit(bytes[0]) || bytes[0] == '-'
+}
+
 fn has_assertion_head(s: str) -> bool {
     s.starts_with("assertionerror:")
         || s.starts_with("assertionerror ")
@@ -1585,6 +2084,14 @@ fn has_assertion_head(s: str) -> bool {
         || s.starts_with("assert(")
         || s.starts_with("assert.")
         || s.starts_with("assert:")
+        || s.starts_with("expected ")
+        || s.starts_with("expected:")
+        || s.starts_with("actual ")
+        || s.starts_with("actual:")
+        || s.starts_with("got ")
+        || s.starts_with("want ")
+        || s.starts_with("wanted ")
+        || is_tap_not_ok_line(s)
         || is_py_self_assert_prefix(s)
 }
 
@@ -1826,16 +2333,155 @@ fn normalize_rel_path(raw: str) -> str {
     std.text.join(parts, "/")
 }
 
-fn push_normalized_token(raw: str, mut out: Set<str>) {
+fn has_js_ts_ext(s: str) -> bool {
+    let low = std.text.ascii_lower_str(s)
+    low.ends_with(".js") || low.ends_with(".mjs") || low.ends_with(".cjs")
+        || low.ends_with(".ts") || low.ends_with(".mts") || low.ends_with(".cts")
+        || low.ends_with(".jsx") || low.ends_with(".tsx") || low.ends_with(".json")
+}
+
+fn push_module_ext_variants(norm: str, mut out: Set<str>) {
+    if norm.is_empty() || norm == "." || norm.starts_with("..") { return }
+    let _ = out.insert(norm.clone())
+    if !has_js_ts_ext(norm) {
+        for ext in [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx", "/index.js", "/index.mjs", "/index.cjs", "/index.ts"] {
+            let _ = out.insert("$norm$ext")
+        }
+    }
+}
+
+fn is_relative_module_token(trimmed: str) -> bool {
+    !trimmed.is_empty()
+        && !trimmed.starts_with("/")
+        && !trimmed.starts_with("<base>/")
+        && !trimmed.starts_with("file://<base>/")
+        && !trimmed.contains("://")
+}
+
+fn push_normalized_token_with_dirs(raw: str, dirs: [str], mut out: Set<str>) {
     let trimmed = strip_trailing_path_punct(raw)
     if !trimmed.contains("/") { return }
     let norm = normalize_rel_path(trimmed)
-    if !norm.is_empty() { let _ = out.insert(norm) }
+    if !norm.is_empty() {
+        let _ = out.insert(norm.clone())
+        if is_relative_module_token(trimmed) { push_module_ext_variants(norm, mut out) }
+    }
+    if is_relative_module_token(trimmed) {
+        for dir in dirs {
+            if dir.is_empty() || dir == "." { continue }
+            let resolved = normalize_rel_path("$dir/$trimmed")
+            push_module_ext_variants(resolved, mut out)
+        }
+    }
     let stripped = strip_test_suffix(trimmed)
     if stripped != trimmed && stripped.contains("/") {
         let norm2 = normalize_rel_path(stripped)
-        if !norm2.is_empty() { let _ = out.insert(norm2) }
+        if !norm2.is_empty() {
+            let _ = out.insert(norm2.clone())
+            if is_relative_module_token(stripped) { push_module_ext_variants(norm2, mut out) }
+        }
+        if is_relative_module_token(stripped) {
+            for dir in dirs {
+                if dir.is_empty() || dir == "." { continue }
+                let resolved = normalize_rel_path("$dir/$stripped")
+                push_module_ext_variants(resolved, mut out)
+            }
+        }
     }
+}
+
+fn strip_tap_comment_prefix(s: str) -> str {
+    let t = strip_leading_ws(s)
+    if t.starts_with("#") { return strip_leading_ws(t[1..].clone()) }
+    t
+}
+
+fn push_parent_dir_from_path(raw: str, mut seen: Set<str>, mut dirs: Vec<str>) {
+    let cleaned = trim_ws(raw)
+    if cleaned.ends_with(",") { cleaned = cleaned[..cleaned.len() - 1].clone() }
+    cleaned = strip_yaml_quotes(cleaned)
+    let norm = normalize_rel_path(strip_test_suffix(cleaned))
+    if norm.is_empty() || norm.starts_with("..") { return }
+    let p = std.path.parent(norm) ?? ""
+    if !p.is_empty() && p != "." {
+        if seen.insert(p.clone()) { dirs.push(p) }
+    }
+}
+
+/// Extracts requiring/importing file directories from `imported from ...` or a following Node
+/// `Require stack:` / `requireStack: [...]` block so relative specifiers like `./new.test.js`
+/// resolve against the requiring module's directory.
+fn extract_line_context_dirs(lines: [str], err_idx: u64) -> Vec<str> {
+    let dirs: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    let cur = lines[err_idx]
+    let cur_low = std.text.ascii_lower_str(cur)
+    if (try cur_low.find("imported from ")) is .Ok(pos) {
+        let rest = strip_leading_ws(cur[pos + 14..].clone())
+        let bytes: [u8] = rest
+        let end: u64 = 0
+        while end < bytes.len() && !is_unquoted_path_sep(bytes[end]) { end += 1 }
+        if end > 0 { push_parent_dir_from_path(rest[..end].clone(), mut seen, mut dirs) }
+    }
+    let limit = std.num.min(lines.len(), err_idx + 12)
+    let j = err_idx + 1
+    while j < limit {
+        let t = strip_tap_comment_prefix(lines[j])
+        let t_low = std.text.ascii_lower_str(t)
+        if t_low == "require stack:" || t_low.starts_with("require stack:") {
+            let k = j + 1
+            let k_lim = std.num.min(lines.len(), j + 16)
+            while k < k_lim {
+                let kt = strip_tap_comment_prefix(lines[k])
+                if kt.starts_with("- ") {
+                    push_parent_dir_from_path(kt[2..].clone(), mut seen, mut dirs)
+                    k += 1
+                } else {
+                    break
+                }
+            }
+            j = k
+            continue
+        }
+        if t_low.starts_with("requirestack:") {
+            let k = j + 1
+            let k_lim = std.num.min(lines.len(), j + 12)
+            while k < k_lim {
+                let kt = trim_ws(strip_tap_comment_prefix(lines[k]))
+                if kt.starts_with("]") { break }
+                push_parent_dir_from_path(kt, mut seen, mut dirs)
+                k += 1
+            }
+            j = k
+            continue
+        }
+        j += 1
+    }
+    dirs
+}
+
+/// Extracts parent directories of existing test file arguments passed in `command` (e.g. `tests/index.test.js` -> `tests`).
+fn extract_command_dirs(command: [str], top: str, folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let dirs: Vec<str> = []
+    let seen: Set<str> = Set.new()
+    if !folder.is_empty() && seen.insert(folder.clone()) { dirs.push(folder.clone()) }
+    for idx in 1..command.len() {
+        let a = command[idx]
+        if a.is_empty() || a.starts_with("-") || a.starts_with("/") { continue }
+        let base_a = strip_test_suffix(a)
+        let joined = if folder.is_empty() { base_a.clone() } else { std.path.join(folder, base_a) }
+        let norm = std.path.normalize(joined)
+        if norm.is_empty() || norm == "." || norm.starts_with("..") { continue }
+        if (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str("$top/$norm"))) is .Ok(st) {
+            if st.kind is .Dir {
+                if seen.insert(norm.clone()) { dirs.push(norm) }
+            } else {
+                let p = std.path.parent(norm) ?? ""
+                if !p.is_empty() && p != "." && seen.insert(p.clone()) { dirs.push(p) }
+            }
+        }
+    }
+    dirs
 }
 
 fn is_unquoted_path_sep(b: u8) -> bool {
@@ -1879,8 +2525,8 @@ fn push_no_module_named_paths(line: str, mut out: Set<str>) {
 
 /// Extracts quoted (`'...'`, `"..."`, `` `...` ``) and unquoted path-like tokens (containing `/`),
 /// plus Python dotted module names (`tests.test_new` -> `tests/test_new.py` and `tests/test_new/__init__.py`),
-/// from a diagnostic line and returns their normalized relative forms.
-fn extract_line_rel_paths(line: str) -> Set<str> {
+/// from a diagnostic line and returns their normalized relative forms (resolved against both repo root and `dirs`).
+fn extract_line_rel_paths(line: str, dirs: [str]) -> Set<str> {
     let out: Set<str> = Set.new()
     push_no_module_named_paths(line, mut out)
     let bytes: [u8] = line
@@ -1896,7 +2542,7 @@ fn extract_line_rel_paths(line: str) -> Set<str> {
             }
             if j < bytes.len() && bytes[j] == q && j > i + 1 {
                 let tok = line[i + 1..j].clone()
-                push_normalized_token(tok, mut out)
+                push_normalized_token_with_dirs(tok, dirs, mut out)
                 if !has_ws { push_dotted_module_paths(tok, false, mut out) }
                 i = if has_ws { i + 1 } else { j + 1 }
                 continue
@@ -1912,9 +2558,9 @@ fn extract_line_rel_paths(line: str) -> Set<str> {
         while k < bytes.len() && !is_unquoted_path_sep(bytes[k]) { k += 1 }
         if k > start {
             let tok = line[start..k].clone()
-            push_normalized_token(tok, mut out)
+            push_normalized_token_with_dirs(tok, dirs, mut out)
             if (try tok.find("=")) is .Ok(eq) && eq + 1 < tok.len() {
-                push_normalized_token(tok[eq + 1..].clone(), mut out)
+                push_normalized_token_with_dirs(tok[eq + 1..].clone(), dirs, mut out)
             }
         }
     }
@@ -2061,12 +2707,13 @@ struct ErrorLine { text: str, low: str, spans: Vec<(u64, u64)>, norm_paths: Set<
 /// Layer 2 dynamic cross-check: when `--base` fails with missing-file indicators and `--head` passed,
 /// inspects `--base` output for repo-relative paths present in HEAD/worktree but missing on `--base`.
 fn dynamic_missing_on_base(
-    place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, log_path: str, san: PathSanitizer, existing: [MissingOnBase],
+    command: [str], place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, log_path: str, san: PathSanitizer, existing: [MissingOnBase],
 ) -> Vec<MissingOnBase> needs { std.sys.Fs } {
     let .Some(raw) = read_log_bounded(log_path) else { return [] }
     let clean = san.sanitize(plain(raw))
     let lines: Vec<str> = [l.clone() for l in clean.lines()]
     let tap_assertion = mark_tap_assertion_lines(lines)
+    let cmd_dirs = extract_command_dirs(command, place.top, folder)
     let err_lines: Vec<ErrorLine> = []
     let raw_err_lines: Vec<str> = []
     let assertion_base_lines: Vec<str> = []
@@ -2089,7 +2736,11 @@ fn dynamic_missing_on_base(
         }
         if strong { has_strong_line = true }
         let spans = indicator_spans(low)
-        let norm_paths = extract_line_rel_paths(line)
+        let line_dirs = extract_line_context_dirs(lines, idx)
+        for d in cmd_dirs {
+            if !line_dirs.any({ x => x == d }) { line_dirs.push(d.clone()) }
+        }
+        let norm_paths = extract_line_rel_paths(line, line_dirs)
         err_lines.push(ErrorLine { text: line.clone(), low, spans, norm_paths, strong })
         raw_err_lines.push(line.clone())
     }

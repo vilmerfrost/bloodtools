@@ -110,7 +110,7 @@ fn gather(mut r: bgit.Repo, o: Options) -> Scope needs { std.sys.Fs, std.tasks.T
         }
         for i in 0..s.jobs.len() { s.jobs[i].asked = chosen.contains(s.jobs[i].path) }
     } else if o.tier is .Release || o.all_files {
-        let full = o.all_files && !(o.tier is .Release)
+        let full = o.all_files
         for p in r.tracked([], false)?.files {
             if at.get_view_str(p) is .None { at.insert(p.clone(), s.jobs.len()); s.jobs.push(Job { path: p.clone(), full, changed: false }) }
         }

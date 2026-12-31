@@ -99,12 +99,20 @@ pub fn preflight(o: Options, started: u64) -> Receipt needs { std.sys.Clock, std
     }
     hidden_findings(s, mut findings)
     let notes = s.notes.clone()
-    let checks: Vec<str> = [c.clone() for c in EDIT_CHECKS]
+    let full_checks_ran = !(o.tier is .Release) || o.all_files || s.jobs.any({ j => j.asked && j.full })
+    let checks: Vec<str> = []
+    for c in EDIT_CHECKS {
+        if !full_checks_ran && (c == "vacuous_asserts" || c == "sql_status") { continue }
+        checks.push(c.clone())
+    }
     if !(o.tier is .Edit) {
         let other = overlap(s, settings)
         findings.append_move(other.findings.clone())
         if other.skipped > 0 { notes.push("${other.skipped} linked worktrees could not be read") }
-        for c in COMMIT_CHECKS { checks.push(c.clone()) }
+        for c in COMMIT_CHECKS {
+            if !full_checks_ran && c == "markdown_links" { continue }
+            checks.push(c.clone())
+        }
     }
     if o.tier is .Release {
         if entries.len() > 0 { findings.push(finding("dirty_tree", ERROR, ".", 0, "${entries.len()} files differ from HEAD; a release needs a clean checkout")) }

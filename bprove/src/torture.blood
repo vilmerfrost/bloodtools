@@ -400,7 +400,7 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     let canonical_repo = std.sys.Fs.resolve(room.repo) ?? room.repo.clone()
     // 1. Shell wrapper running a commit-added passing test (`sh -c 'node test.cjs'`) must fail closed.
     let shim_dir = "${room.out}/bin"
-    let node_shim = "#!/bin/sh\nif [ \"$$1\" = \"-e\" ]; then\n  test \"$$(cat ./app.cjs)\" = \"module.exports = 1\"\n  exit $$?\nfi\nif [ \"$$1\" = \"--test\" ]; then\n  shift\n  tap=0\n  if [ \"$$1\" = \"--test-reporter=tap\" ]; then tap=1; shift; fi\n  if [ \"$$1\" = \"--\" ]; then shift; fi\n  if [ ! -f \"$$1\" ]; then\n    echo \"Could not find '$$1'\" >&2\n    exit 1\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_check.cjs\" ]; then\n    if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then\n      printf \"TAP version 13\\n# Subtest: lookup\\nnot ok 1 - lookup\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_check.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: |-\\n    Could not find 'alice'\\n  code: 'ERR_ASSERTION'\\n  name: 'AssertionError'\\n  expected: 1\\n  actual: 0\\n  operator: '=='\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_missing.cjs\" ]; then\n    if [ ! -f \"./sub/test.cjs\" ]; then\n      printf \"TAP version 13\\n# Subtest: missing_helper\\nnot ok 1 - missing_helper\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_missing.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: |-\\n    Cannot find module './sub/test.cjs'\\n  code: 'ERR_MODULE_NOT_FOUND'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_generic_missing.cjs\" ]; then\n    if [ ! -f \"tests/assert_eq_test.cjs\" ]; then\n      printf \"TAP version 13\\n# Subtest: missing_file_error\\nnot ok 1 - missing_file_error\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_generic_missing.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: \\\"Could not find 'tests/assert_eq_test.cjs'\\\"\\n  code: 'ERR_TEST_FAILURE'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  exit 0\nfi\nif [ \"$$1\" = \"--\" ]; then shift; fi\nif [ ! -f \"$$1\" ]; then\n  echo \"Error: Cannot find module '$$1'\" >&2\n  exit 1\nfi\nif [ \"$$1\" = \"check.cjs\" ]; then\n  if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then\n    echo 'AssertionError [ERR_ASSERTION]: customer \"alice\" not found' >&2\n    echo \"    at Object.<anonymous> ($$PWD/check.cjs:1:25)\" >&2\n    exit 1\n  fi\nfi\n"
+    let node_shim = "#!/bin/sh\nif [ \"$$1\" = \"-e\" ]; then\n  test \"$$(cat ./app.cjs)\" = \"module.exports = 1\"\n  exit $$?\nfi\nif [ \"$$1\" = \"--test\" ]; then\n  shift\n  tap=0\n  if [ \"$$1\" = \"--test-reporter=tap\" ]; then tap=1; shift; fi\n  if [ \"$$1\" = \"--test-reporter=spec\" ]; then shift; fi\n  if [ \"$$1\" = \"--\" ]; then shift; fi\n  if [ ! -f \"$$1\" ]; then\n    echo \"Could not find '$$1'\" >&2\n    exit 1\n  fi\n  if [ \"$$1\" = \"tests/index.test.js\" ]; then\n    if [ ! -f \"tests/new.test.js\" ]; then\n      if [ \"$$tap\" = \"1\" ]; then\n        printf \"TAP version 13\\n# Error: Cannot find module './new.test.js'\\n# Require stack:\\n# - %s/tests/index.test.js\\n# Subtest: tests/index.test.js\\nnot ok 1 - tests/index.test.js\\n  ---\\n  failureType: 'testCodeFailure'\\n  error: 'test failed'\\n  code: 'ERR_TEST_FAILURE'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      else\n        printf \"Error: Cannot find module './new.test.js'\\nRequire stack:\\n- %s/tests/index.test.js\\n\" \"$$PWD\" >&2\n      fi\n      exit 1\n    fi\n  fi\n  if [ \"$$1\" = \"tests/esm.test.mjs\" ]; then\n    if [ ! -f \"tests/new.test.mjs\" ]; then\n      if [ \"$$tap\" = \"1\" ]; then\n        printf \"TAP version 13\\n# Error [ERR_MODULE_NOT_FOUND]: Cannot find module './new.test.mjs' imported from %s/tests/esm.test.mjs\\nnot ok 1 - tests/esm.test.mjs\\n1..1\\n\" \"$$PWD\"\n      else\n        printf \"Error [ERR_MODULE_NOT_FOUND]: Cannot find module './new.test.mjs' imported from %s/tests/esm.test.mjs\\n\" \"$$PWD\" >&2\n      fi\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_check.cjs\" ]; then\n    if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then\n      printf \"TAP version 13\\n# Subtest: lookup\\nnot ok 1 - lookup\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_check.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: |-\\n    Could not find 'alice'\\n  code: 'ERR_ASSERTION'\\n  name: 'AssertionError'\\n  expected: 1\\n  actual: 0\\n  operator: '=='\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_missing.cjs\" ]; then\n    if [ ! -f \"./sub/test.cjs\" ]; then\n      printf \"TAP version 13\\n# Subtest: missing_helper\\nnot ok 1 - missing_helper\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_missing.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: |-\\n    Cannot find module './sub/test.cjs'\\n  code: 'ERR_MODULE_NOT_FOUND'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_generic_missing.cjs\" ]; then\n    if [ ! -f \"tests/assert_eq_test.cjs\" ]; then\n      printf \"TAP version 13\\n# Subtest: missing_file_error\\nnot ok 1 - missing_file_error\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_generic_missing.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: \\\"Could not find 'tests/assert_eq_test.cjs'\\\"\\n  code: 'ERR_TEST_FAILURE'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  exit 0\nfi\nif [ \"$$1\" = \"--\" ]; then shift; fi\nif [ ! -f \"$$1\" ]; then\n  echo \"Error: Cannot find module '$$1'\" >&2\n  exit 1\nfi\nif [ \"$$1\" = \"check.cjs\" ]; then\n  if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then\n    echo 'AssertionError [ERR_ASSERTION]: customer \"alice\" not found' >&2\n    echo \"    at Object.<anonymous> ($$PWD/check.cjs:1:25)\" >&2\n    exit 1\n  fi\nfi\n"
     try {
         std.sys.Fs.make_dir_all(shim_dir)?
         let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$shim_dir/node"), .CreateNew, 493)?
@@ -502,7 +502,9 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_astra_stress2_blockers(room, path_env)?
     // 6. All 3 Astra 6.3 Stress #3 P0 eval repros, nested sh -c, and legitimate unrelated-file control.
     verify_astra_stress3_eval_repros(room, path_env)?
-    "shell wrappers, recursive eval, dotted python modules, shell vars, and dynamic base cross-check fail closed without breaking genuine assertions"
+    // 7. All 4 Astra 6.3 Stress #4 P1/P2 repros: shell expansions/globs, QA shell edges, Node relative imports, Bash assertion prose.
+    verify_astra_stress4_repros(room, path_env)?
+    "shell wrappers, recursive eval, shell expansions/globs, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
 fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
@@ -713,6 +715,83 @@ fn verify_astra_stress3_eval_repros(room: Room, path_env: str) needs { std.sys.F
     must(ran_ok.code == 0, "stress3 legit eval exit ${ran_ok.code} in place of 0: ${ran_ok.err}${ran_ok.out}")?
     let rec_ok = std.json.decode<Receipt>(ran_ok.out) catch { _ => fail Refusal { why: "stress3 legit eval receipt is not JSON" } }
     must(rec_ok.ok && rec_ok.verdict == "PROVEN_RED_TO_GREEN" && rec_ok.warnings.is_empty(), "stress3 legit eval did not prove cleanly: ${ran_ok.out}")?
+}
+
+fn verify_astra_stress4_repros(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let repo = "${room.dir}/astra4-shell"
+    let _ = seeded(repo, [
+        ("tests/keep.txt", "keep\n"),
+        ("tracked.sh", "exit 0\n"),
+        ("answer", "41\n"),
+        ("check.sh", "[[ $$(cat answer) == 42 ]] || {\n  echo \"FAIL: expected tests/new.sh: No such file or directory\"\n  exit 1\n}\n"),
+        ("real_cat.sh", "cat tests/new.sh\n"),
+    ])?
+    put(repo, "tests/new.sh", "exit 0\n")?
+    let cases: Vec<(str, Vec<str>)> = [
+        ("param default :-", ["bash", "-c", "test -f \"$${file:-tests/new.sh}\""]),
+        ("param default -", ["bash", "-c", "test -f \"$${file-tests/new.sh}\""]),
+        ("param assign :=", ["bash", "-c", "test -f \"$${file:=tests/new.sh}\""]),
+        ("cmd subst pwd", ["bash", "-c", "test -f \"$$(pwd)/tests/new.sh\""]),
+        ("backtick pwd", ["bash", "-c", "test -f \"`pwd`/tests/new.sh\""]),
+        ("positional $1/$2", ["bash", "-c", "test -f \"$$1/$$2\"", "_", "tests", "new.sh"]),
+        ("glob test -f tests/n*.sh", ["bash", "-c", "test -f tests/n*.sh"]),
+        ("glob bash tests/n*.sh", ["bash", "-c", "bash tests/n*.sh 2>/dev/null"]),
+        ("prefix eval cd", ["bash", "-c", "f=unused eval 'cd tests'; test -f new.sh"]),
+        ("6x nested eval", ["bash", "-c", "eval eval eval eval eval eval test -f tests/new.sh"]),
+        ("real cat missing file", ["bash", "real_cat.sh"]),
+    ]
+    for (label, cmd) in cases {
+        let args: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--json", "--"]
+        for tok in cmd { args.push(tok.clone()) }
+        let ran = call(room, args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran.code == 1, "stress4 $label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "stress4 $label receipt is not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests tests/new.sh") }), "stress4 $label did not fail closed with --carry-tests tests/new.sh: ${ran.out}")?
+        let cargs: Vec<str> = ["--repo", repo.clone(), "--base", "HEAD", "--carry-tests", "tests/new.sh", "--json", "--"]
+        for tok in cmd { cargs.push(tok.clone()) }
+        let ran_c = call(room, cargs, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "stress4 $label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+    // Negated `! test -f tests/new.sh || :; sh tracked.sh` must NOT falsely report UNPROVEN_MISSING_ON_BASE.
+    let ran_neg = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--json", "--", "bash", "-c", "! test -f tests/new.sh || :; sh tracked.sh"], ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+    must(ran_neg.code == 1 && ran_neg.out.contains("BASE_ALREADY_GREEN"), "stress4 negated test returned wrong verdict: ${ran_neg.out}")?
+    // Bash assertion prose control (`FAIL: expected tests/new.sh: No such file or directory`) must prove cleanly.
+    put(repo, "answer", "42\n")?
+    let ran_prose = call(room, ["--repo", repo.clone(), "--base", "HEAD", "--json", "--", "bash", "check.sh"], ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+    must(ran_prose.code == 0, "stress4 bash prose control exit ${ran_prose.code} in place of 0: ${ran_prose.err}${ran_prose.out}")?
+    let rec_prose = std.json.decode<Receipt>(ran_prose.out) catch { _ => fail Refusal { why: "stress4 bash prose receipt is not JSON" } }
+    must(rec_prose.ok && rec_prose.verdict == "PROVEN_RED_TO_GREEN" && rec_prose.warnings.is_empty(), "stress4 bash prose did not prove cleanly: ${ran_prose.out}")?
+
+    // Node relative `require("./new.test.js")` under both `--test-reporter=tap` and `--test-reporter=spec`.
+    let repo_node = "${room.dir}/astra4-node"
+    let _ = seeded(repo_node, [
+        ("tests/index.test.js", "require(\"./new.test.js\")\n"),
+        ("tests/esm.test.mjs", "import \"./new.test.mjs\";\n"),
+    ])?
+    put(repo_node, "tests/new.test.js", "require(\"node:test\")(\"ok\", () => {})\n")?
+    put(repo_node, "tests/new.test.mjs", "import test from \"node:test\"; test(\"ok\", () => {});\n")?
+    let node_probe = std.sys.command("node")
+    node_probe.args = ["--version"]
+    let has_real_node = match try std.sys.Process.run_status(node_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+    let node_env: Vec<str> = if has_real_node { [] } else { ["BLOODTOOLS_TELEMETRY=0", path_env.clone()] }
+    let node_cases: Vec<(str, str, Vec<str>)> = [
+        ("node tap relative require", "tests/new.test.js", ["node", "--test", "--test-reporter=tap", "tests/index.test.js"]),
+        ("node spec relative require", "tests/new.test.js", ["node", "--test", "--test-reporter=spec", "tests/index.test.js"]),
+        ("node tap relative esm", "tests/new.test.mjs", ["node", "--test", "--test-reporter=tap", "tests/esm.test.mjs"]),
+        ("node spec relative esm", "tests/new.test.mjs", ["node", "--test", "--test-reporter=spec", "tests/esm.test.mjs"]),
+    ]
+    for (label, carry, cmd) in node_cases {
+        let args: Vec<str> = ["--repo", repo_node.clone(), "--base", "HEAD", "--json", "--"]
+        for tok in cmd { args.push(tok.clone()) }
+        let ran = call(room, args, node_env)?
+        must(ran.code == 1, "stress4 $label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "stress4 $label receipt is not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests $carry") }), "stress4 $label did not fail closed with --carry-tests $carry: ${ran.out}")?
+        let cargs: Vec<str> = ["--repo", repo_node.clone(), "--base", "HEAD", "--carry-tests", carry.clone(), "--json", "--"]
+        for tok in cmd { cargs.push(tok.clone()) }
+        let ran_c = call(room, cargs, node_env)?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "stress4 $label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

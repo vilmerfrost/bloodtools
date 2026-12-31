@@ -305,9 +305,21 @@ fn release_hygiene(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Proce
     expect(r, "blood_fn_lines", 1)?
     expect(r, "dirty_tree", 0)?
     must(r.files_checked == 3, "${r.files_checked} files checked in place of 3")?
+    must(!r.checks_run.any({ c => c == "vacuous_asserts" }), "plain --tier release advertised vacuous_asserts without running it")?
     put(dir, "ok.txt", "changed\n")?
     expect(receipt(bin, dir, ["--tier", "release"], 1)?, "dirty_tree", 1)?
-    "old leaks, old long functions and open edits"
+    // Clean committed repo with a vacuous assert: `--tier release --all-files` must detect it and stay consistent with checks_run.
+    let clean_dir = "$dir-all-files"
+    let _ = seeded(clean_dir, [("test_price.py", "def test_price():\n    assert True\n")])?
+    let rc_all = receipt(bin, clean_dir, ["--tier", "commit", "--all-files"], 1)?
+    expect(rc_all, "vacuous_assert", 1)?
+    must(rc_all.checks_run.any({ c => c == "vacuous_asserts" }), "commit --all-files missing vacuous_asserts in checks_run")?
+    let rr_all = receipt(bin, clean_dir, ["--tier", "release", "--all-files"], 1)?
+    expect(rr_all, "vacuous_assert", 1)?
+    must(rr_all.checks_run.any({ c => c == "vacuous_asserts" }), "release --all-files missing vacuous_asserts in checks_run")?
+    let rr_plain = receipt(bin, clean_dir, ["--tier", "release"], 0)?
+    must(rr_plain.findings.is_empty() && !rr_plain.checks_run.any({ c => c == "vacuous_asserts" }), "plain release on clean repo must omit vacuous_asserts from checks_run")?
+    "old leaks, old long functions, open edits and --tier release --all-files"
 }
 
 fn text_integrity(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

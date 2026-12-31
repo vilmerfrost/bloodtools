@@ -251,3 +251,30 @@ test "links: Vite vite.config.cts web root resolves /src/components/Foo.vue with
         assert out.code == 0
     }
 }
+
+test "release tier with --all-files scans vacuous_asserts and without --all-files keeps checks_run honest" {
+    provide { std.sys.Host, std.tasks.PoolTasks, bgit.PlainSystem } {
+        let tmp = std.r#test.TempDir.with_prefix("bprep-release-all-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        let _ = seeded(dir, [
+            ("test_price.py", "def test_price():\n    assert True\n"),
+        ])?
+        let commit_all = preflight(Options { repo: dir.clone(), tier: .Commit, all_files: true }, std.sys.Clock.now())?
+        assert !commit_all.ok && rules_of(commit_all.findings) == "vacuous_assert:2"
+        assert commit_all.checks_run.any({ c => c == "vacuous_asserts" })
+
+        let rel_all = preflight(Options { repo: dir.clone(), tier: .Release, all_files: true }, std.sys.Clock.now())?
+        assert !rel_all.ok && rules_of(rel_all.findings) == "vacuous_assert:2"
+        assert rel_all.checks_run.any({ c => c == "vacuous_asserts" })
+        assert rel_all.checks_run.any({ c => c == "clean_tree" })
+
+        let rel_plain = preflight(Options { repo: dir.clone(), tier: .Release }, std.sys.Clock.now())?
+        assert rel_plain.ok && rel_plain.findings.is_empty()
+        assert !rel_plain.checks_run.any({ c => c == "vacuous_asserts" })
+        assert !rel_plain.checks_run.any({ c => c == "sql_status" })
+        assert !rel_plain.checks_run.any({ c => c == "markdown_links" })
+        assert rel_plain.checks_run.any({ c => c == "repository_hygiene" })
+        assert rel_plain.checks_run.any({ c => c == "clean_tree" })
+    }
+}
