@@ -536,18 +536,37 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
     assert !contains_bare_filename(err_line, err_low, err_spans, "or")
     assert !contains_bare_filename(err_line, err_low, err_spans, "-e")
     assert has_strong_missing_indicator("could not find 'sub/test.cjs'")
+    assert has_strong_missing_indicator("could not find \"tests/assert_eq_test.cjs\"")
     assert has_strong_missing_indicator("unable to open foo.sh")
     assert has_strong_missing_indicator("failed to open foo.sh")
     assert has_strong_missing_indicator("file or directory not found: foo.sh")
     assert !has_strong_missing_indicator("customer \"alice\" not found")
     assert has_weak_missing_indicator("customer \"alice\" not found")
     assert has_weak_missing_indicator("cannot find sub/test.cjs")
+    assert normalize_rel_path("tests/./assert_eq_test.cjs") == "tests/assert_eq_test.cjs"
+    assert normalize_rel_path("tests//assert_eq_test.cjs") == "tests/assert_eq_test.cjs"
+    assert normalize_rel_path("tests/sub/../assert_eq_test.cjs") == "tests/assert_eq_test.cjs"
+    assert normalize_rel_path("./tests/./assert_eq_test.cjs:") == "tests/assert_eq_test.cjs"
+    assert normalize_rel_path("./tests//assert_eq_test.cjs,") == "tests/assert_eq_test.cjs"
+    assert normalize_rel_path("sub/../-test.cjs") == "-test.cjs"
+    assert normalize_rel_path("<base>/tests/./assert_eq_test.cjs") == "tests/assert_eq_test.cjs"
+    assert normalize_rel_path("file://<base>/tests//assert_eq_test.cjs") == "tests/assert_eq_test.cjs"
+    assert normalize_rel_path("/usr/bin/node") == ""
+    let norm_q1 = extract_line_rel_paths("Could not find 'tests/./assert_eq_test.cjs'")
+    assert norm_q1.contains("tests/assert_eq_test.cjs")
+    let norm_q2 = extract_line_rel_paths("Could not find \"tests//assert_eq_test.cjs\"")
+    assert norm_q2.contains("tests/assert_eq_test.cjs")
+    let norm_unq = extract_line_rel_paths("sh: 1: tests/sub/../assert_eq_test.cjs: not found")
+    assert norm_unq.contains("tests/assert_eq_test.cjs")
+    let norm_bare = extract_line_rel_paths("Error: customer \"alice\" not found")
+    assert !norm_bare.contains("alice")
     assert is_shell_not_found_line("sh: 1: ./-test.sh: not found")
     assert is_shell_not_found_line("/bin/sh: 1: -test.sh: not found")
     assert !is_shell_not_found_line("sh: customer \"alice\" not found")
     assert !is_shell_not_found_line("assertionerror [err_assertion]: customer \"alice\" not found")
     assert is_assertion_line("assertionerror [err_assertion]: customer \"alice\" not found")
     assert is_assertion_line("assertionerror: could not find 'alice'")
+    assert is_assertion_line("assertionerror: could not find \"alice\"")
     assert is_assertion_line("e       assertionerror: could not find 'alice'")
     assert is_assertion_line("e       assert \"alice\" not found")
     assert is_assertion_line("thread 'main' panicked at 'assertion failed: alice not found'")
@@ -556,15 +575,63 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
     assert starts_with_assertion_prefix("e       assertionerror: could not find 'alice'")
     assert starts_with_assertion_prefix("err: assertionerror: could not find 'alice'")
     assert !starts_with_assertion_prefix("could not find 'tests/assert_eq_test.cjs'")
+    assert !starts_with_assertion_prefix("could not find \"tests/assert_eq_test.cjs\"")
     assert !starts_with_assertion_prefix("could not find 'assertionerror.cjs'")
+    assert !starts_with_assertion_prefix("could not find \"assertionerror.cjs\"")
     assert !starts_with_assertion_prefix("could not find 'err_assertion.cjs'")
     assert !starts_with_assertion_prefix("sh: 1: ./assertionerror.sh: not found")
     assert !is_assertion_line("could not find 'tests/assert_test.cjs'")
     assert !is_assertion_line("could not find 'tests/assert_eq_test.cjs'")
+    assert !is_assertion_line("could not find \"tests/assert_eq_test.cjs\"")
     assert !is_assertion_line("could not find 'assertionerror.cjs'")
+    assert !is_assertion_line("could not find \"assertionerror.cjs\"")
     assert !is_assertion_line("could not find 'err_assertion.cjs'")
+    assert !is_assertion_line("could not find \"err_assertion.cjs\"")
     assert !is_assertion_line("python3: can't open file 'tests/assert_eq_test.py': [errno 2] no such file or directory")
+    assert !is_assertion_line("python3: can't open file \"tests/assert_eq_test.py\": [errno 2] no such file or directory")
     assert !is_assertion_line("sh: 1: ./assert.sh: not found")
+    let tap_assert_lines: Vec<str> = [
+        "TAP version 13",
+        "not ok 1 - lookup",
+        "  ---",
+        "  duration_ms: 0.42",
+        "  type: 'test'",
+        "  failureType: 'testCodeFailure'",
+        "  error: |-",
+        "    Could not find 'alice'",
+        "  code: 'ERR_ASSERTION'",
+        "  name: 'AssertionError'",
+        "  expected: 1",
+        "  actual: 0",
+        "  operator: '=='",
+        "  ...",
+        "Could not find 'tests/assert_eq_test.cjs'",
+    ]
+    let tap_assert_flags = mark_tap_assertion_lines(tap_assert_lines)
+    assert !tap_assert_flags[1]
+    assert tap_assert_flags[7]
+    assert !tap_assert_flags[14]
+    let tap_missing_lines: Vec<str> = [
+        "not ok 1 - missing",
+        "  ---",
+        "  failureType: 'testCodeFailure'",
+        "  error: |-",
+        "    Cannot find module './sub/test.cjs'",
+        "  code: 'ERR_MODULE_NOT_FOUND'",
+        "  ...",
+    ]
+    let tap_missing_flags = mark_tap_assertion_lines(tap_missing_lines)
+    assert !tap_missing_flags[4]
+    let tap_enoent_lines: Vec<str> = [
+        "not ok 1 - missing_fs",
+        "  ---",
+        "  failureType: 'testCodeFailure'",
+        "  error: \"ENOENT: no such file or directory, open './sub/test.cjs'\"",
+        "  code: 'ENOENT'",
+        "  ...",
+    ]
+    let tap_enoent_flags = mark_tap_assertion_lines(tap_enoent_lines)
+    assert !tap_enoent_flags[3]
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
         let tmp = std.r#test.TempDir.with_prefix("bprove-two-layer")?
         defer std.r#test.TempDir.close(move tmp)?
@@ -575,6 +642,7 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
         put(repo, "-test.cjs", "exit 0\n")?
         put(repo, "sub/test.cjs", "exit 0\n")?
         put(repo, "-test.sh", "exit 0\n")?
+        put(repo, "tests/sub/keep", "keep\n")?
         put(repo, "tests/assert_eq_test.cjs", "exit 0\n")?
         put(repo, "AssertionError.cjs", "exit 0\n")?
         put(repo, "err_assertion.cjs", "exit 0\n")?
@@ -616,11 +684,18 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then echo \"AssertionError [ERR_ASSERTION]: missing $$PWD/$$f not found\" >&2; exit 1; fi"]),
             ("tests/assert_eq_test.cjs", ["sh", "-c", "f=tests/assert_eq_test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("tests/assert_eq_test.cjs", ["sh", "-c", "f=./tests/assert_eq_test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
+            ("tests/assert_eq_test.cjs", ["sh", "-c", "f=tests/./assert_eq_test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
+            ("tests/assert_eq_test.cjs", ["sh", "-c", "f=tests//assert_eq_test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
+            ("tests/assert_eq_test.cjs", ["sh", "-c", "f=tests/sub/../assert_eq_test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
+            ("tests/assert_eq_test.cjs", ["sh", "-c", "f=tests/assert_eq_test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find \\\"$$f\\\"\" >&2; exit 1; fi"]),
             ("AssertionError.cjs", ["sh", "-c", "f=AssertionError.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
+            ("AssertionError.cjs", ["sh", "-c", "f=AssertionError.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find \\\"$$f\\\"\" >&2; exit 1; fi"]),
             ("AssertionError.cjs", ["sh", "-c", "f=./AssertionError.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("err_assertion.cjs", ["sh", "-c", "f=err_assertion.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("err_assertion.cjs", ["sh", "-c", "f=./err_assertion.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("AssertionError.sh", ["sh", "-c", "f=./AssertionError.sh; if [ ! -f \"$$f\" ]; then echo \"sh: 1: $$f: not found\" >&2; exit 1; fi"]),
+            ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then printf 'not ok 1 - missing\\n  ---\\n  failureType: '\''testCodeFailure'\''\\n  error: |-\\n    Cannot find module '\''./sub/./test.cjs'\''\\n  code: '\''ERR_MODULE_NOT_FOUND'\''\\n  ...\\n'; exit 1; fi"]),
+            ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then printf 'not ok 1 - missing\\n  ---\\n  failureType: '\''testCodeFailure'\''\\n  error: \"ENOENT: no such file or directory, open '\''./sub/test.cjs'\''\"\\n  code: '\''ENOENT'\''\\n  ...\\n'; exit 1; fi"]),
         ]
         for (expected, cmd) in dyn_cases {
             // Confirm Layer 1 static scan misses it, proving Layer 2 catches it dynamically.
@@ -632,7 +707,7 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             let rc = prove(Options {
                 repo: repo.clone(),
                 base: "HEAD",
-                carry_tests: ["./-test.cjs", "sub/test.cjs", "./-test.sh", "tests/assert_eq_test.cjs", "AssertionError.cjs", "err_assertion.cjs", "AssertionError.sh"],
+                carry_tests: ["./-test.cjs", "sub/test.cjs", "./-test.sh", "tests/assert_eq_test.cjs", "tests/sub/keep", "AssertionError.cjs", "err_assertion.cjs", "AssertionError.sh"],
                 command: cmd.clone(),
             }, std.sys.Clock.now())?
             assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
@@ -656,6 +731,7 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'Error: customer \"alice\" not found' >&2; exit 1; fi"],
             ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'FAIL: user \"alice\" does not exist' >&2; exit 1; fi"],
             ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'Error: non-existent flag -e not found in No such file or directory' >&2; exit 1; fi"],
+            ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then printf 'TAP version 13\\nnot ok 1 - lookup\\n  ---\\n  duration_ms: 0.42\\n  type: '\''test'\''\\n  failureType: '\''testCodeFailure'\''\\n  error: |-\\n    Could not find '\''alice'\''\\n  code: '\''ERR_ASSERTION'\''\\n  name: '\''AssertionError'\''\\n  expected: 1\\n  actual: 0\\n  operator: '\''=='\''\\n  ...\\n'; exit 1; fi"],
         ]
         for cmd in ctl_cmds {
             let r = prove(Options { repo: repo_ctl.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?

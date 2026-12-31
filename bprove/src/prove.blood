@@ -1005,7 +1005,7 @@ fn missing_on_base(o: Options, place: bgit.repo.Place, s: Survey, folder: str, o
 
 // ---- Layer 2: Dynamic fail-closed `--base` missing-file cross-check
 
-const STRONG_MISSING_FILE_INDICATORS: [str; 17] = [
+const STRONG_MISSING_FILE_INDICATORS: [str; 18] = [
     "cannot find module",
     "enoent",
     "no such file or directory",
@@ -1023,6 +1023,7 @@ const STRONG_MISSING_FILE_INDICATORS: [str; 17] = [
     "module_not_found",
     "command not found",
     "could not find '",
+    "could not find \"",
 ]
 
 const WEAK_MISSING_FILE_INDICATORS: [str; 4] = [
@@ -1116,26 +1117,29 @@ fn starts_with_assertion_prefix(line_low: str) -> bool {
         || s.starts_with("assert:")
 }
 
-/// Replaces single-quoted whitespace-free tokens (such as `'tests/assert_eq_test.cjs'` or
-/// `'AssertionError.cjs'`) with `''` so quoted filenames do not match assertion keywords.
-fn strip_single_quoted_filenames(s: str) -> str {
-    if !s.contains("'") { return s.clone() }
+/// Replaces single- and double-quoted whitespace-free tokens (such as `'tests/assert_eq_test.cjs'`,
+/// `"tests/assert_eq_test.cjs"`, or `"AssertionError.cjs"`) with empty quotes so quoted filenames
+/// do not match assertion keywords.
+fn strip_quoted_filenames(s: str) -> str {
+    if !s.contains("'") && !s.contains("\"") { return s.clone() }
     let bytes: [u8] = s
     let out = ""
     let keep_from: u64 = 0
     let i: u64 = 0
     while i < bytes.len() {
-        if bytes[i] == '\'' && (i == 0 || is_token_left_delim(bytes[i - 1])) {
+        let q = bytes[i]
+        if (q == '\'' || q == '"') && (i == 0 || is_token_left_delim(bytes[i - 1])) {
             let j = i + 1
             let has_ws = false
-            while j < bytes.len() && bytes[j] != '\'' {
+            while j < bytes.len() && bytes[j] != q {
                 if bytes[j] == ' ' || bytes[j] == '\t' || bytes[j] == '\r' || bytes[j] == '\n' {
                     has_ws = true
                 }
                 j += 1
             }
-            if j < bytes.len() && bytes[j] == '\'' && j > i + 1 && !has_ws {
-                out = "$out${s[keep_from..i]}''"
+            if j < bytes.len() && bytes[j] == q && j > i + 1 && !has_ws {
+                let empty = if q == '\'' { "''" } else { "\"\"" }
+                out = "$out${s[keep_from..i]}$empty"
                 i = j + 1
                 keep_from = i
                 continue
@@ -1149,7 +1153,7 @@ fn strip_single_quoted_filenames(s: str) -> str {
 
 /// Identifies test assertion failure lines whose prose often mentions domain values alongside `"not found"`.
 fn is_assertion_line(line_low: str) -> bool {
-    let scrubbed = strip_single_quoted_filenames(line_low)
+    let scrubbed = strip_quoted_filenames(line_low)
     if scrubbed.contains("assertionerror")
         || scrubbed.contains("err_assertion")
         || scrubbed.contains("assertion failed")
@@ -1160,6 +1164,217 @@ fn is_assertion_line(line_low: str) -> bool {
         return true
     }
     starts_with_assertion_prefix(scrubbed)
+}
+
+fn trim_ws(s: str) -> str {
+    let bytes: [u8] = s
+    let lo: u64 = 0
+    while lo < bytes.len() && (bytes[lo] == ' ' || bytes[lo] == '\t' || bytes[lo] == '\r') { lo += 1 }
+    let hi = bytes.len()
+    while hi > lo && (bytes[hi - 1] == ' ' || bytes[hi - 1] == '\t' || bytes[hi - 1] == '\r') { hi -= 1 }
+    s[lo..hi].clone()
+}
+
+fn leading_indent(s: str) -> u64 {
+    let bytes: [u8] = s
+    let i: u64 = 0
+    while i < bytes.len() && (bytes[i] == ' ' || bytes[i] == '\t') { i += 1 }
+    i
+}
+
+fn yaml_key_val(trimmed_low: str, key: str) -> Option<str> {
+    if !trimmed_low.starts_with(key) { return .None }
+    .Some(trim_ws(trimmed_low[key.len()..].clone()))
+}
+
+fn strip_yaml_quotes(s: str) -> str {
+    let t = trim_ws(s)
+    if t.len() >= 2 {
+        let bytes: [u8] = t
+        let first = bytes[0]
+        let last = bytes[bytes.len() - 1]
+        if (first == '\'' && last == '\'') || (first == '"' && last == '"') {
+            return trim_ws(t[1..t.len() - 1].clone())
+        }
+    }
+    t
+}
+
+fn has_block_os_missing_indicator(low: str) -> bool {
+    low.contains("cannot find module")
+        || low.contains("enoent")
+        || low.contains("no such file or directory")
+        || low.contains("no such file")
+        || low.contains("filenotfounderror")
+        || low.contains("modulenotfounderror")
+        || low.contains("module_not_found")
+        || low.contains("can't open file")
+        || low.contains("cannot find file")
+        || low.contains("file not found")
+}
+
+/// Classifies the body `lines[body_start..body_end]` of an indented TAP/YAML diagnostic block (`---` .. `...`).
+/// Returns `true` for assertion/test-failure diagnostic blocks while preserving blocks whose error is
+/// genuinely `ERR_MODULE_NOT_FOUND`, `MODULE_NOT_FOUND`, or `ENOENT`.
+fn is_tap_assertion_block(lines: [str], body_start: u64, body_end: u64) -> bool {
+    let key_indent: Option<u64> = .None
+    let has_missing_code = false
+    let has_assertion_marker = false
+    let has_test_code_failure = false
+    let has_os_missing = false
+    for k in body_start..body_end {
+        let trimmed_raw = trim_ws(lines[k])
+        if trimmed_raw.is_empty() { continue }
+        let ind = leading_indent(lines[k])
+        if key_indent is .None { key_indent = .Some(ind) }
+        let trimmed = std.text.ascii_lower_str(trimmed_raw)
+        if has_block_os_missing_indicator(trimmed) { has_os_missing = true }
+        if key_indent is .Some(ki) && ind == ki {
+            if yaml_key_val(trimmed, "code:") is .Some(v) {
+                let unq = strip_yaml_quotes(v)
+                if unq == "enoent" || unq == "module_not_found" || unq == "err_module_not_found" {
+                    has_missing_code = true
+                }
+                if unq == "err_assertion" { has_assertion_marker = true }
+            } else if yaml_key_val(trimmed, "name:") is .Some(v) {
+                let unq = strip_yaml_quotes(v)
+                if unq == "filenotfounderror" || unq == "modulenotfounderror" {
+                    has_missing_code = true
+                }
+                if unq == "assertionerror" || unq.starts_with("assertionerror ") || unq.starts_with("assertionerror[") {
+                    has_assertion_marker = true
+                }
+            } else if yaml_key_val(trimmed, "failuretype:") is .Some(v) {
+                if strip_yaml_quotes(v) == "testcodefailure" { has_test_code_failure = true }
+            } else if trimmed.starts_with("operator:") || trimmed.starts_with("expected:") || trimmed.starts_with("actual:") {
+                has_assertion_marker = true
+            }
+        }
+    }
+    !has_missing_code && (has_assertion_marker || (has_test_code_failure && !has_os_missing))
+}
+
+/// Marks lines lying inside indented TAP/YAML assertion diagnostic blocks (`---` .. `...`).
+fn mark_tap_assertion_lines(lines: [str]) -> Vec<bool> {
+    let flags: Vec<bool> = [false for _ in 0..lines.len()]
+    let i: u64 = 0
+    while i < lines.len() {
+        let ind = leading_indent(lines[i])
+        if ind > 0 && trim_ws(lines[i]) == "---" {
+            let j = i + 1
+            let closed = false
+            while j < lines.len() {
+                let t = trim_ws(lines[j])
+                if t.is_empty() { j += 1; continue }
+                let cur_ind = leading_indent(lines[j])
+                if t == "..." && cur_ind <= ind {
+                    closed = true
+                    break
+                }
+                if cur_ind < ind { break }
+                j += 1
+            }
+            if is_tap_assertion_block(lines, i + 1, j) {
+                let stop = if closed { j + 1 } else { j }
+                for k in i..stop { flags[k] = true }
+            }
+            i = if closed { j + 1 } else { j }
+            continue
+        }
+        i += 1
+    }
+    flags
+}
+
+fn strip_trailing_path_punct(s: str) -> str {
+    let bytes: [u8] = s
+    let hi = bytes.len()
+    while hi > 0 && (bytes[hi - 1] == ':' || bytes[hi - 1] == ',' || bytes[hi - 1] == ';') { hi -= 1 }
+    s[..hi].clone()
+}
+
+/// Normalizes a relative path token for Layer-2 matching: strips trailing `:`/`,`, optional `file://<base>/`
+/// or `<base>/`, and collapses leading `./`, repeated `//`, internal `/./`, and `dir/../` segments.
+fn normalize_rel_path(raw: str) -> str {
+    let s = strip_trailing_path_punct(raw)
+    if s.starts_with("file://<base>/") { s = s[7..].clone() }
+    let had_base = s.starts_with("<base>/")
+    if had_base { s = s[7..].clone() }
+    if s.is_empty() || s.starts_with("/") || s.contains("://") { return "" }
+    let parts: Vec<str> = []
+    for seg in s.split("/") {
+        if seg.is_empty() || seg == "." { continue }
+        if seg == ".." {
+            if !parts.is_empty() && parts[parts.len() - 1] != ".." {
+                match try parts.pop() { .Ok(_) => (), .Err(_) => () }
+            } else {
+                parts.push("..")
+            }
+        } else {
+            parts.push(seg.clone())
+        }
+    }
+    if parts.is_empty() || (had_base && parts[0] == "..") { return "" }
+    std.text.join(parts, "/")
+}
+
+fn push_normalized_token(raw: str, mut out: Set<str>) {
+    let trimmed = strip_trailing_path_punct(raw)
+    if !trimmed.contains("/") { return }
+    let norm = normalize_rel_path(trimmed)
+    if !norm.is_empty() { let _ = out.insert(norm) }
+    let stripped = strip_test_suffix(trimmed)
+    if stripped != trimmed && stripped.contains("/") {
+        let norm2 = normalize_rel_path(stripped)
+        if !norm2.is_empty() { let _ = out.insert(norm2) }
+    }
+}
+
+fn is_unquoted_path_sep(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+        || b == '\'' || b == '"' || b == '`'
+        || b == '(' || b == ')' || b == '[' || b == ']' || b == '{' || b == '}'
+        || b == ';' || b == ','
+}
+
+/// Extracts quoted (`'...'`, `"..."`, `` `...` ``) and unquoted path-like tokens (containing `/`)
+/// from a diagnostic line and returns their normalized relative forms.
+fn extract_line_rel_paths(line: str) -> Set<str> {
+    let out: Set<str> = Set.new()
+    if !line.contains("/") { return out }
+    let bytes: [u8] = line
+    let i: u64 = 0
+    while i < bytes.len() {
+        let q = bytes[i]
+        if (q == '\'' || q == '"' || q == '`') && (i == 0 || is_token_left_delim(bytes[i - 1])) {
+            let j = i + 1
+            let has_ws = false
+            while j < bytes.len() && bytes[j] != q {
+                if bytes[j] == ' ' || bytes[j] == '\t' || bytes[j] == '\r' || bytes[j] == '\n' { has_ws = true }
+                j += 1
+            }
+            if j < bytes.len() && bytes[j] == q && j > i + 1 {
+                push_normalized_token(line[i + 1..j].clone(), mut out)
+                i = if has_ws { i + 1 } else { j + 1 }
+                continue
+            }
+        }
+        i += 1
+    }
+    let k: u64 = 0
+    while k < bytes.len() {
+        while k < bytes.len() && is_unquoted_path_sep(bytes[k]) { k += 1 }
+        let start = k
+        while k < bytes.len() && !is_unquoted_path_sep(bytes[k]) { k += 1 }
+        if k > start {
+            let tok = line[start..k].clone()
+            push_normalized_token(tok, mut out)
+            if (try tok.find("=")) is .Ok(eq) && eq + 1 < tok.len() {
+                push_normalized_token(tok[eq + 1..].clone(), mut out)
+            }
+        }
+    }
+    out
 }
 
 fn is_token_left_delim(b: u8) -> bool {
@@ -1297,7 +1512,7 @@ fn extract_base_log_paths(
     }
 }
 
-struct ErrorLine { text: str, low: str, spans: Vec<(u64, u64)>, strong: bool }
+struct ErrorLine { text: str, low: str, spans: Vec<(u64, u64)>, norm_paths: Set<str>, strong: bool }
 
 /// Layer 2 dynamic cross-check: when `--base` fails with missing-file indicators and `--head` passed,
 /// inspects `--base` output for repo-relative paths present in HEAD/worktree but missing on `--base`.
@@ -1306,15 +1521,22 @@ fn dynamic_missing_on_base(
 ) -> Vec<MissingOnBase> needs { std.sys.Fs } {
     let .Some(raw) = read_log_bounded(log_path) else { return [] }
     let clean = san.sanitize(plain(raw))
+    let lines: Vec<str> = [l.clone() for l in clean.lines()]
+    let tap_assertion = mark_tap_assertion_lines(lines)
     let err_lines: Vec<ErrorLine> = []
     let raw_err_lines: Vec<str> = []
     let assertion_base_lines: Vec<str> = []
     let has_strong_line = false
-    for line in clean.lines() {
+    for idx in 0..lines.len() {
+        let line = lines[idx]
         let low = std.text.ascii_lower_str(line)
         let strong = has_strong_missing_indicator(low) || is_shell_not_found_line(low)
         let weak = !strong && has_weak_missing_indicator(low)
         if !strong && !weak { continue }
+        if tap_assertion[idx] {
+            if line.contains("<base>/") { assertion_base_lines.push(line.clone()) }
+            continue
+        }
         let strong_loader = strong && !starts_with_assertion_prefix(low)
         if !strong_loader && is_assertion_line(low) {
             if line.contains("<base>/") { assertion_base_lines.push(line.clone()) }
@@ -1322,7 +1544,8 @@ fn dynamic_missing_on_base(
         }
         if strong { has_strong_line = true }
         let spans = indicator_spans(low)
-        err_lines.push(ErrorLine { text: line.clone(), low, spans, strong })
+        let norm_paths = extract_line_rel_paths(line)
+        err_lines.push(ErrorLine { text: line.clone(), low, spans, norm_paths, strong })
         raw_err_lines.push(line.clone())
     }
     if err_lines.is_empty() && assertion_base_lines.is_empty() { return [] }
@@ -1337,13 +1560,18 @@ fn dynamic_missing_on_base(
     let out: Vec<MissingOnBase> = []
     for rel in candidates {
         let carry = carry_for_rel(folder, rel)
+        let norm_rel = normalize_rel_path(rel)
+        let norm_carry = normalize_rel_path(carry)
         let matched = has_strong_line && contains_delimited(clean, "<base>/$rel", true)
         if !matched {
             for el in err_lines {
                 if contains_delimited(el.text, "<base>/$rel", true)
                     || contains_delimited(el.text, "./$rel", false)
                     || (rel.contains("/") && contains_delimited(el.text, rel, false))
-                    || (!folder.is_empty() && (contains_delimited(el.text, "./$carry", false) || (carry.contains("/") && contains_delimited(el.text, carry, false))))
+                    || (!norm_rel.is_empty() && el.norm_paths.contains(norm_rel))
+                    || (!folder.is_empty() && (contains_delimited(el.text, "./$carry", false)
+                        || (carry.contains("/") && contains_delimited(el.text, carry, false))
+                        || (!norm_carry.is_empty() && el.norm_paths.contains(norm_carry))))
                     || (el.strong && !rel.contains("/") && contains_bare_filename(el.text, el.low, el.spans, rel))
                     || (el.strong && !folder.is_empty() && !carry.contains("/") && contains_bare_filename(el.text, el.low, el.spans, carry))
                 {
