@@ -582,8 +582,10 @@ fn guarded_failure_preserved(orig: StreamPair, cf: StreamPair) -> bool {
     out_ok && err_ok
 }
 
-/// True when `argv` invokes `pytest` directly (`pytest`, `py.test`), via Python (`python3 -m pytest`),
-/// via `btest pytest`, or wrapped in `env` / `sh -c` / `bash -lc`.
+/// True when `argv` invokes `pytest` as a single direct command (`pytest`, `py.test`,
+/// `python3 -m pytest`, `btest pytest`, or wrapped in `env` / single-command `sh -c` / `bash -lc`).
+/// Compound shell chains (`&&`, `||`, `;`, `|`, `&`, multiple lines) return `false` so a non-pytest
+/// chained command exiting `5` is never misattributed to pytest zero-test collection.
 fn command_invokes_pytest(argv: [str], depth: u64) -> bool {
     if argv.is_empty() || depth > MAX_SHELL_DEPTH { return false }
     if find_env_split(argv, ".") is .Some(split) {
@@ -591,7 +593,8 @@ fn command_invokes_pytest(argv: [str], depth: u64) -> bool {
         let tail = if split.next < argv.len() { argv[split.next..].to_vec() } else { Vec.new<str>() }
         let cmds: Vec<Vec<str>> = []
         for item in parsed {
-            if item is .Cmd { words, .. } {
+            if item is .Cmd { words, in_pipe, or_guarded } {
+                if in_pipe || or_guarded { return false }
                 cmds.push([plain_shell_word(w) for w in words])
             }
         }
@@ -599,15 +602,11 @@ fn command_invokes_pytest(argv: [str], depth: u64) -> bool {
             let u = unwrap_env(tail, 0, ".")
             return u.next < tail.len() && command_invokes_pytest(tail[u.next..].to_vec(), depth + 1)
         }
-        for idx in 0..cmds.len() {
-            let combined = cmds[idx].clone()
-            if idx + 1 == cmds.len() {
-                for extra in tail { combined.push(extra.clone()) }
-            }
+        if cmds.len() == 1 {
+            let combined = cmds[0].clone()
+            for extra in tail { combined.push(extra.clone()) }
             let u = unwrap_env(combined, 0, ".")
-            if u.next < combined.len() && command_invokes_pytest(combined[u.next..].to_vec(), depth + 1) {
-                return true
-            }
+            return u.next < combined.len() && command_invokes_pytest(combined[u.next..].to_vec(), depth + 1)
         }
         return false
     }
@@ -641,27 +640,61 @@ fn command_invokes_pytest(argv: [str], depth: u64) -> bool {
         return false
     }
     if find_shell_script_arg(argv) is .Some(si) {
+        let cmds: Vec<Vec<str>> = []
         for item in parse_shell_items(argv[si]) {
-            if item is .Cmd { words, .. } {
-                let plain_words: Vec<str> = [plain_shell_word(w) for w in words]
-                let start = skip_shell_prefixes(plain_words)
-                if start < plain_words.len() && command_invokes_pytest(plain_words[start..].to_vec(), depth + 1) {
-                    return true
-                }
+            if item is .Cmd { words, in_pipe, or_guarded } {
+                if in_pipe || or_guarded { return false }
+                cmds.push([plain_shell_word(w) for w in words])
             }
+        }
+        if cmds.len() == 1 {
+            let start = skip_shell_prefixes(cmds[0])
+            return start < cmds[0].len() && command_invokes_pytest(cmds[0][start..].to_vec(), depth + 1)
         }
     }
     false
 }
 
-/// True when `--base` exited with pytest's `EXIT_NOTESTSCOLLECTED` (5) — either because the command
-/// invokes pytest directly/via `python -m pytest`/`btest pytest` or because base output reports
-/// pytest's zero-test collection summary (`no tests ran` / `collected 0 items`).
+/// True when lowercased output contains a positive pytest test-outcome count such as `1 passed`,
+/// `2 failed`, or `1 error`, proving pytest actually collected and ran tests.
+fn has_positive_pytest_count(low: str) -> bool {
+    let bytes: [u8] = low
+    let n = bytes.len()
+    let i: u64 = 0
+    while i < n {
+        if std.text.is_ascii_digit(bytes[i]) && (i == 0 || (!std.text.is_ascii_alnum(bytes[i - 1]) && bytes[i - 1] != '_')) {
+            let nonzero = false
+            while i < n && std.text.is_ascii_digit(bytes[i]) {
+                if bytes[i] != '0' { nonzero = true }
+                i += 1
+            }
+            if nonzero && i < n && bytes[i] == ' ' {
+                let rest = low[(i + 1)..]
+                for kw in ["passed", "failed", "error", "errors", "skipped", "xfailed", "xpassed"] {
+                    if rest.starts_with(kw) {
+                        let after = i + 1 + kw.len()
+                        if after >= n || (!std.text.is_ascii_alnum(bytes[after]) && bytes[after] != '_') {
+                            return true
+                        }
+                    }
+                }
+            }
+            continue
+        }
+        i += 1
+    }
+    false
+}
+
+/// True when `--base` exited with pytest's `EXIT_NOTESTSCOLLECTED` (5) — either because base output
+/// explicitly reports zero tests collected (`no tests ran` / `collected 0 items`), or because a direct
+/// single-command pytest invocation exited `5` without reporting positive test counts.
 fn is_pytest_no_tests_collected(command: [str], base_code: i64, base_any_raw: str) -> bool {
     if base_code != 5 { return false }
-    if command_invokes_pytest(command, 0) { return true }
     let low = std.text.ascii_lower_str(plain(base_any_raw))
-    low.contains("no tests ran") || low.contains("collected 0 items")
+    if low.contains("no tests ran") || low.contains("collected 0 items") { return true }
+    if has_positive_pytest_count(low) { return false }
+    command_invokes_pytest(command, 0)
 }
 
 /// Runs the command once on a fresh disposable base checkout `$dir/cf-<step_id>` overlaid with `extra_files`.

@@ -1830,3 +1830,82 @@ test "counterfactual Cold Stress #7: pytest exit 5, arbitrary fixtures, checks/*
         }
     }
 }
+
+test "counterfactual: chained pytest exit 5 after passing tests" {
+    // Compound shell commands are not treated as direct pytest invocations.
+    assert !command_invokes_pytest(["sh", "-c", "python3 -m pytest -q && python3 check.py"], 0)
+    assert !command_invokes_pytest(["sh", "-c", "python3 -m pytest -q; python3 check.py"], 0)
+    assert !command_invokes_pytest(["sh", "-c", "python3 -m pytest -q | cat"], 0)
+    assert !command_invokes_pytest(["sh", "-c", "python3 -m pytest -q || exit 5"], 0)
+    assert has_positive_pytest_count(".\n1 passed in 0.01s\n")
+    assert has_positive_pytest_count("=== 2 failed, 1 passed in 0.02s ===")
+    assert has_positive_pytest_count("1 error in 0.01s")
+    assert !has_positive_pytest_count("0 passed in 0.00s")
+    assert !has_positive_pytest_count("no tests ran in 0.00s")
+    assert !is_pytest_no_tests_collected(["sh", "-c", "python3 -m pytest -q && python3 check.py"], 5, ".\n1 passed in 0.01s\n")
+    assert !is_pytest_no_tests_collected(["sh", "-c", "python3 -m pytest -q && python3 check.py"], 5, "")
+    assert !is_pytest_no_tests_collected(["pytest", "-q"], 5, ".\n1 passed in 0.01s\n")
+    assert is_pytest_no_tests_collected(["sh", "-c", "python3 -m pytest -q && python3 check.py"], 5, "no tests ran in 0.00s\n")
+    assert is_pytest_no_tests_collected(["sh", "-c", "python3 -m pytest -q && python3 check.py"], 5, "1 passed in 0.01s\nno tests ran in 0.00s\n")
+    assert is_pytest_no_tests_collected(["python3", "-m", "pytest", "-q"], 5, "no tests ran in 0.00s\n")
+    assert is_pytest_no_tests_collected(["python3", "-m", "pytest", "-q"], 5, "")
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-cf-chain5")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        // Unconditional stub pytest so this runs on every host even without system pytest.
+        let stub_dir = "$dir/stub-bin"
+        std.sys.Fs.make_dir_all(stub_dir)?
+        let stub_pytest = "$stub_dir/pytest"
+        {
+            let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(stub_pytest), .CreateNew, 493u32)?
+            defer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, "#!/bin/sh\nif [ ! -f tests/test_smoke.py ]; then\n  echo 'no tests ran in 0.00s'\n  exit 5\nfi\necho '.'\necho '1 passed in 0.01s'\nexit 0\n")?
+        }
+
+        // Chained command where pytest passes (`1 passed`) and check.sh exits 5 on base -> PROVEN_RED_TO_GREEN.
+        let repo_stub = "$dir/chain5-stub"
+        let _ = seeded(repo_stub, [
+            ("cost.sh", "echo 41\n"),
+            ("tests/test_smoke.py", "def test_smoke():\n    assert True\n"),
+            ("check.sh", "test \"$$(sh cost.sh)\" = 42 || exit 5\n"),
+        ])?
+        put(repo_stub, "cost.sh", "echo 42\n")?
+        let r_stub = prove(Options { repo: repo_stub.clone(), base: "HEAD", command: ["sh", "-c", "$stub_pytest -q && sh check.sh"] }, std.sys.Clock.now())?
+        assert r_stub.ok && r_stub.exit_code == 0 && r_stub.verdict == "PROVEN_RED_TO_GREEN"
+        assert r_stub.base_exit == 5 && r_stub.warnings.is_empty()
+
+        // Control: direct pytest with 0 tests on base (`no tests ran`) -> STILL UNPROVEN_MISSING_ON_BASE.
+        let repo_zero = "$dir/chain5-stub-zero"
+        let _ = seeded(repo_zero, [("cost.sh", "echo 42\n")])?
+        put(repo_zero, "tests/test_smoke.py", "def test_smoke():\n    assert True\n")?
+        let r_zero = prove(Options { repo: repo_zero.clone(), base: "HEAD", command: [stub_pytest.clone(), "-q"] }, std.sys.Clock.now())?
+        assert !r_zero.ok && r_zero.exit_code == 1 && r_zero.verdict == "UNPROVEN_MISSING_ON_BASE" && r_zero.base_exit == 5
+
+        // Real pytest + python3 check.py when pytest is available on the host.
+        let py_with_pytest = ""
+        for py_bin in ["python3", "python3.14", "python3.13", "python3.12", "python3.11"] {
+            let probe = std.sys.command(py_bin)
+            probe.args = ["-m", "pytest", "--version"]
+            if match try std.sys.Process.run_status(probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false } {
+                py_with_pytest = py_bin.clone()
+                break
+            }
+        }
+        if !py_with_pytest.is_empty() {
+            let repo_py = "$dir/chain5-pytest"
+            let _ = seeded(repo_py, [
+                (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+                ("cost.py", "def price():\n    return 41\n"),
+                ("tests/test_smoke.py", "def test_smoke():\n    assert True\n"),
+                ("check.py", "import sys\nfrom cost import price\nsys.exit(0 if price() == 42 else 5)\n"),
+            ])?
+            put(repo_py, "cost.py", "def price():\n    return 42\n")?
+            let r_py = prove(Options { repo: repo_py.clone(), base: "HEAD", command: ["sh", "-c", "$py_with_pytest -m pytest -q && $py_with_pytest check.py"] }, std.sys.Clock.now())?
+            assert r_py.ok && r_py.exit_code == 0 && r_py.verdict == "PROVEN_RED_TO_GREEN"
+            assert r_py.base_exit == 5 && r_py.warnings.is_empty()
+        }
+    }
+}

@@ -1242,6 +1242,40 @@ fn verify_cold_stress7(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Pr
         let ran_diff = call(room, ["--repo", repo_g.clone(), "--base", "HEAD", "--json", "--", "sh", "-c", "if [ -f test_cost.py ]; then python3 check.py; else echo 'FileNotFoundError: test_cost.py' >&2; exit 1; fi"], base_env)?
         must(ran_diff.code == 1 && ran_diff.out.contains("UNPROVEN_MISSING_ON_BASE"), "s7 guarded changed failure did not refuse: ${ran_diff.out}")?
     }
+
+    // 5. Chained pytest + check exit 5 (`1 passed` then check exits 5 on base -> PROVEN_RED_TO_GREEN).
+    let stub_pass = "$stub_dir/pytest-pass"
+    try {
+        let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(stub_pass), .CreateNew, 493u32)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, "#!/bin/sh\necho '.'\necho '1 passed in 0.01s'\nexit 0\n")?
+    } catch { e => fail broken(e) }
+    let repo_c5s = "${room.dir}/s7-chain5-stub"
+    let _ = seeded(repo_c5s, [
+        ("cost.sh", "echo 41\n"),
+        ("check.sh", "test \"$$(sh cost.sh)\" = 42 || exit 5\n"),
+    ])?
+    put(repo_c5s, "cost.sh", "echo 42\n")?
+    let ran_c5s = call(room, ["--repo", repo_c5s.clone(), "--base", "HEAD", "--json", "--", "sh", "-c", "$stub_pass -q && sh check.sh"], base_env)?
+    must(ran_c5s.code == 0, "s7 chain5-stub exit ${ran_c5s.code}: ${ran_c5s.err}${ran_c5s.out}")?
+    let rec_c5s = std.json.decode<Receipt>(ran_c5s.out) catch { _ => fail Refusal { why: "s7 chain5-stub receipt not JSON" } }
+    must(rec_c5s.ok && rec_c5s.verdict == "PROVEN_RED_TO_GREEN" && rec_c5s.base_exit == 5 && rec_c5s.warnings.is_empty(), "s7 chain5-stub did not prove cleanly: ${ran_c5s.out}")?
+
+    if !pytest_cmd.is_empty() {
+        let py_bin = pytest_cmd[0]
+        let repo_c5 = "${room.dir}/s7-chain5-pytest"
+        let _ = seeded(repo_c5, [
+            (".gitignore", "__pycache__/\n.pytest_cache/\n"),
+            ("cost.py", "def price():\n    return 41\n"),
+            ("tests/test_smoke.py", "def test_smoke():\n    assert True\n"),
+            ("check.py", "import sys\nfrom cost import price\nsys.exit(0 if price() == 42 else 5)\n"),
+        ])?
+        put(repo_c5, "cost.py", "def price():\n    return 42\n")?
+        let ran_c5 = call(room, ["--repo", repo_c5.clone(), "--base", "HEAD", "--json", "--", "sh", "-c", "$py_bin -m pytest -q && $py_bin check.py"], base_env)?
+        must(ran_c5.code == 0, "s7 chain5-pytest exit ${ran_c5.code}: ${ran_c5.err}${ran_c5.out}")?
+        let rec_c5 = std.json.decode<Receipt>(ran_c5.out) catch { _ => fail Refusal { why: "s7 chain5-pytest receipt not JSON" } }
+        must(rec_c5.ok && rec_c5.verdict == "PROVEN_RED_TO_GREEN" && rec_c5.base_exit == 5 && rec_c5.warnings.is_empty(), "s7 chain5-pytest did not prove cleanly: ${ran_c5.out}")?
+    }
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {

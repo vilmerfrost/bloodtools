@@ -3,25 +3,35 @@
 # bjq 1.3.0 and bpython 0.2.0 with its library.
 # Compares every shim call with the real tool, in a temporary directory. Nothing outside it changes.
 set -eu
-cd "$(dirname "$0")"
-tmp=$(cd "$(mktemp -d)" && pwd -P)
+tmp=
 parity=
 cleanup() {
-  trap - EXIT INT TERM
+  trap '' INT TERM
+  trap - EXIT
   if [ -n "$parity" ]; then
-    kill -TERM "$parity" 2> /dev/null || true
+    kill -TERM -- "-$parity" 2> /dev/null || kill -TERM "$parity" 2> /dev/null || true
+    if command -v pkill > /dev/null 2>&1; then
+      pkill -TERM -P "$parity" 2> /dev/null || true
+    fi
     wait "$parity" 2> /dev/null || true
   fi
-  rm -rf "$tmp"
+  if [ -n "$tmp" ]; then
+    rm -rf "$tmp" 2> /dev/null || { sleep 0.1 2> /dev/null || sleep 1; rm -rf "$tmp"; }
+  fi
 }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
+cd "$(dirname "$0")"
+tmp_root=${TMPDIR:-/tmp}
+tmp=$(cd "$(mktemp -d "${tmp_root%/}/btools-e2e.XXXXXX")" && pwd -P)
 mkdir "$tmp/bin" "$tmp/real" "$tmp/home" "$tmp/parity-tmp"
 cp "${BLOODTOOLS_BIN:-./bloodtools}" "$tmp/bin/bloodtools"
 # The matrix of grep, rg and git calls runs beside the checks below. Their results come at the end.
+set -m 2> /dev/null || true
 TMPDIR="$tmp/parity-tmp" BLOODTOOLS_BIN="$tmp/bin/bloodtools" ./shims_parity.sh > "$tmp/parity" 2>&1 &
 parity=$!
+set +m 2> /dev/null || true
 log="$tmp/log"
 # Each tool runs behind a script that notes its name, so the log shows the route.
 note() { printf '#!/bin/sh\necho %s >> "%s"\nexec "%s" "$@"\n' "$1" "$log" "$3" > "$2/$1"; chmod +x "$2/$1"; }

@@ -5,26 +5,34 @@
 # Without arguments the parts run side by side. PARITY_LOG=FILE lists the calls that Blood left.
 # Needs bgit 2.8.0 for git, and rg for rg. Everything happens in a temporary directory.
 set -eu
-cd "$(dirname "$0")"
-here=$(pwd -P)
-tmp=$(cd "$(mktemp -d)" && pwd -P)
+tmp=
 pids=
 cleanup() {
-  trap - EXIT INT TERM
+  trap '' INT TERM
+  trap - EXIT
   if [ -n "$pids" ]; then
     # shellcheck disable=SC2086
     kill -TERM $pids 2> /dev/null || true
-    # shellcheck disable=SC2086
-    wait $pids 2> /dev/null || true
   fi
-  rm -rf "$tmp"
+  if command -v pkill > /dev/null 2>&1; then
+    pkill -TERM -P "$$" 2> /dev/null || true
+  fi
+  wait 2> /dev/null || true
+  if [ -n "$tmp" ]; then
+    rm -rf "$tmp" 2> /dev/null || { sleep 0.1 2> /dev/null || sleep 1; rm -rf "$tmp"; }
+  fi
 }
 trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
+cd "$(dirname "$0")"
+here=$(pwd -P)
+tmp_root=${TMPDIR:-/tmp}
+tmp=$(cd "$(mktemp -d "${tmp_root%/}/btools-parity.XXXXXX")" && pwd -P)
 case "${BLOODTOOLS_BIN:-./bloodtools}" in /*) hub=$BLOODTOOLS_BIN ;; *) hub="$here/${BLOODTOOLS_BIN:-bloodtools}" ;; esac
 if [ "$#" = 0 ]; then
   export BLOODTOOLS_BIN="$hub"
+  mkdir "$tmp/workers"
   code=0
   # Eight parts at once keep eight processors busy at most. A smaller machine gets four and four.
   set -- 'grep:1/2 grep:2/2 rg:1/1 git:1/5 git:2/5 git:3/5 git:4/5 git:5/5'
@@ -32,7 +40,7 @@ if [ "$#" = 0 ]; then
   for batch in "$@"; do
     pids=
     for part in $batch; do
-      "$here/shims_parity.sh" "${part%%:*}" "${part#*:}" > "$tmp/$(echo "$part" | tr ':/' '--')" 2>&1 &
+      TMPDIR="$tmp/workers" "$here/shims_parity.sh" "${part%%:*}" "${part#*:}" > "$tmp/$(echo "$part" | tr ':/' '--')" 2>&1 &
       pids="$pids $!"
     done
     for pid in $pids; do wait "$pid" || code=1; done
