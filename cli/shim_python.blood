@@ -62,10 +62,10 @@ priv fn unittest_args(args: Vec<str>) -> Option<Vec<str>> {
     if modules { .Some(move out) } else { .None }
 }
 
-// Modules of the standard library that behave alike in bpython and CPython and need no compiled extension
-// of their own. Everything else, such as an installed package or a module beside the script, is for the
-// real interpreter.
-priv const SHARED_MODULES: str = " abc argparse base64 binascii bisect calendar collections collections.abc configparser contextlib copy csv dataclasses datetime decimal difflib enum fnmatch fractions functools glob hashlib heapq html io itertools json math operator os os.path pathlib random re secrets shutil statistics string struct sys tempfile textwrap time tomllib typing urllib.parse uuid __future__ "
+// Modules of the standard library that behave alike in bpython and CPython and need no third-party
+// C extension. Everything else, such as an installed package, ctypes/numpy/psycopg, or a module
+// beside the script, stays on the real interpreter.
+priv const SHARED_MODULES: str = " abc argparse array base64 binascii bisect bz2 calendar collections collections.abc concurrent concurrent.futures configparser contextlib contextvars copy csv dataclasses datetime decimal difflib enum fnmatch fractions functools glob gzip hashlib heapq hmac html html.entities html.parser io itertools json logging lzma math operator os os.path pathlib pickle queue random re secrets shlex shutil sqlite3 statistics string struct sys tarfile tempfile textwrap threading time tomllib typing unittest urllib urllib.error urllib.parse uuid weakref xml xml.dom xml.dom.minidom xml.etree xml.etree.ElementTree xml.sax zipfile zlib __future__ "
 // Names that reach other code, or that tell the interpreters apart.
 priv const PYTHON_DIVIDES: [str; 16] = ["__import__", "eval", "exec", "compile", "version", "version_info", "hexversion", "implementation", "executable",
     "prefix", "base_prefix", "settrace", "setprofile", "getrefcount", "getsizeof", "_getframe"]

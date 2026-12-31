@@ -181,3 +181,77 @@ test "a run: locks, sweep and a folder that others can enter" {
         assert (try private_folder("$root/open")).is_err() && (try private_folder("$root/shut")).is_ok() && (try private_folder("$root/shut")).is_ok()
     }
 }
+
+test "options: --carry-tests and --link-dir accept repeatable and comma-separated values" {
+    let o = parse_options(["--base", "main", "--carry-tests", "tests/a.py,tests/b.py", "--carry-tests=tests/c.py", "--link-dir", "node_modules", "--link-dir=.venv", "--", "pytest"])?
+    assert o.carry_tests == ["tests/a.py", "tests/b.py", "tests/c.py"]
+    assert o.link_dirs == ["node_modules", ".venv"]
+    assert HELP.contains("--carry-tests") && HELP.contains("--link-dir")
+    for bad in [
+        ["--base", "main", "--carry-tests", "--", "true"],
+        ["--base", "main", "--carry-tests=,", "--", "true"],
+        ["--base", "main", "--link-dir", "--", "true"],
+        ["--base", "main", "--link-dir=,,", "--", "true"],
+    ] {
+        assert (try parse_options(bad)).is_err()
+    }
+}
+
+test "carry-tests and link-dir: path validation rejects traversal, symlinks outside repo, and .git" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-overlay-bad")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        let repo = "$dir/repo"
+        let _ = seeded(repo, [("app.sh", "echo 1\n"), ("tracked_dir/x.txt", "x\n")])?
+        put(dir, "outside.txt", "secret\n")?
+        std.sys.Fs.make_dir_all("$dir/outside_dir")?
+        std.sys.Fs.symlink("$dir/outside.txt", "$repo/escape_file.txt")?
+        std.sys.Fs.symlink("$dir/outside_dir", "$repo/escape_dir")?
+        put(repo, "plain.txt", "hi\n")?
+        std.sys.Fs.make_dir_all("$repo/deps/sub")?
+        for bad_carry in ["../outside.txt", "a/../../outside.txt", "/etc/hosts", ".git/HEAD", "missing.sh", "escape_file.txt"] {
+            let o = Options { repo: repo.clone(), base: "HEAD", carry_tests: [bad_carry.clone()], command: ["true"] }
+            assert (try prepare_overlays(repo, "", o)).is_err()
+        }
+        for bad_link in ["../outside_dir", "/tmp", ".git", "plain.txt", "missing_dir", "escape_dir"] {
+            let o = Options { repo: repo.clone(), base: "HEAD", link_dirs: [bad_link.clone()], command: ["true"] }
+            assert (try prepare_overlays(repo, "", o)).is_err()
+        }
+        // Overlapping --link-dir or --carry-tests inside --link-dir are refused.
+        assert (try prepare_overlays(repo, "", Options { repo: repo.clone(), base: "HEAD", link_dirs: ["deps", "deps/sub"], command: ["true"] })).is_err()
+        assert (try prepare_overlays(repo, "", Options { repo: repo.clone(), base: "HEAD", carry_tests: ["deps/sub"], link_dirs: ["deps"], command: ["true"] })).is_err()
+        // Linking over a directory that already exists in the base fails cleanly with exit 2 refusal.
+        let r = try prove(Options { repo: repo.clone(), base: "HEAD", link_dirs: ["tracked_dir"], command: ["true"] }, std.sys.Clock.now())
+        assert r is .Err(Refusal { why }) && why.contains("already exists in the base")
+    }
+}
+
+test "carry-tests and link-dir: single-command proof carries tests, links deps, keeps pool and head clean" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-overlay-ok")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        let repo = "$dir/repo"
+        let _ = seeded(repo, [(".gitignore", "node_modules/\n"), ("app.sh", "echo 41\n")])?
+        // Head fixes app.sh, adds a brand-new regression test, and has an ignored node_modules dir.
+        put(repo, "app.sh", "echo 42\n")?
+        put(repo, "tests/test_fix.sh", "test -f node_modules/dep.txt || exit 9\ntest \"$$(sh ./app.sh)\" = 42\n")?
+        put(repo, "node_modules/dep.txt", "keep-me\n")?
+        let o = Options {
+            repo: repo.clone(),
+            base: "HEAD",
+            carry_tests: ["tests/test_fix.sh"],
+            link_dirs: ["node_modules"],
+            command: ["sh", "tests/test_fix.sh"],
+        }
+        let r = prove(o, std.sys.Clock.now())?
+        assert r.ok && r.verdict == "PROVEN_RED_TO_GREEN" && r.base_exit == 1 && r.head_exit == 0
+        assert r.warnings.is_empty()
+        // Cleanup must never delete files inside the head's symlinked dependency directory.
+        assert std.sys.Fs.read_text("$repo/node_modules/dep.txt")? == "keep-me\n"
+        // The warm CoW pool must not retain carried tests or linked dirs on subsequent proofs.
+        let r2 = prove(Options { repo: repo.clone(), base: "HEAD", command: ["sh", "-c", "test $$BPROVE_SIDE = head || { test ! -e tests/test_fix.sh && test ! -e node_modules; exit 7; }"] }, std.sys.Clock.now())?
+        assert r2.ok && r2.base_exit == 7
+    }
+}

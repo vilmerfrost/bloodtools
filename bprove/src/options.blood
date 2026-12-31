@@ -10,6 +10,8 @@ pub struct Options {
     json: bool = false
     handle: bool = false
     keep_base: bool = false
+    carry_tests: Vec<str> = []
+    link_dirs: Vec<str> = []
     command: Vec<str> = []
 }
 
@@ -18,11 +20,12 @@ const MAX_TIMEOUT_NS: u64 = 86_400_000_000_000
 
 const HELP: str = r#"Use this instead of git stash, git worktree and two test runs by hand to show that a fix is one.
   bprove --base main -- blood test
-  bprove --base HEAD -- pytest tests/test_login.py
+  bprove --base HEAD --carry-tests tests/test_login.py --link-dir .venv -- pytest tests/test_login.py
   bprove --base main --repeat 5 --timeout 2m --json -- npm test
 
 Usage: bprove --base REF [--repo DIR] [--timeout DUR] [--repeat N] [--no-cow-pool] [--expect-base-pass]
-              [--json] [--handle] [--keep-base-on-fail] [--help] [--version] -- CMD [ARGS...]
+              [--carry-tests PATH[,...]] [--link-dir DIR] [--json] [--handle] [--keep-base-on-fail]
+              [--help] [--version] -- CMD [ARGS...]
        bprove torture-check --all [--json]
 
 Runs CMD at the same time in a throwaway checkout of REF (the base) and in your checkout as it is now (the head),
@@ -34,11 +37,14 @@ with your open edits. It proves a fix when CMD fails on the base and passes on t
   --repeat N           1 to 50 runs on each side, and every one has to agree
   --no-cow-pool        build the base from Git and keep no copy for the next proof
   --expect-base-pass   both sides have to pass, for a change that must not alter anything
+  --carry-tests PATH   copy new or edited test files from the head into the base (repeatable or comma-separated)
+  --link-dir DIR       symlink a heavy dependency directory (e.g. node_modules, .venv) into the base (repeatable)
   --json               one JSON receipt
   --handle             one sealed bsafe envelope of kind prove; it wins over --json
   --keep-base-on-fail  leave the base checkout there when the proof fails, and say where
 
-A test that only the head has is no proof: CMD would fail on the base because the file is missing. bprove warns then.
+A test that only the head has is no proof unless carried with --carry-tests: CMD would fail on the base because
+the file is missing. bprove warns then.
 CMD sees BPROVE_SIDE=base or head, for a port or a database of its own. No shell runs: use -- sh -c '...' for one.
 Exit 0 proven, 1 not proven, 2 a wrong flag, ref or command, 124 timeout.
 "#
@@ -72,7 +78,8 @@ pub fn parse_options(args: [str]) -> Options fails { Refusal } {
             if eq < flag.len() { inline = .Some(flag[eq + 1..].clone()); flag = flag[..eq].clone() }
         }
         i += 1
-        if !seen.insert(flag.clone()) { fail Refusal { why: "${shown(flag)} is there twice" } }
+        let repeatable = flag == "--carry-tests" || flag == "--link-dir"
+        if !repeatable && !seen.insert(flag.clone()) { fail Refusal { why: "${shown(flag)} is there twice" } }
         let plain = true
         match flag.clone() {
             "--json" => { o.json = true },
@@ -86,7 +93,7 @@ pub fn parse_options(args: [str]) -> Options fails { Refusal } {
             if inline is .Some(_) { fail Refusal { why: "$flag takes no value" } }
             continue
         }
-        if flag != "--repo" && flag != "--base" && flag != "--timeout" && flag != "--repeat" {
+        if flag != "--repo" && flag != "--base" && flag != "--timeout" && flag != "--repeat" && !repeatable {
             fail Refusal { why: if flag.starts_with("-") { "unknown flag ${shown(flag)} (try bprove --help)" } else { "put -- in front of the command: bprove --base REF -- ${shown(flag)} .." } }
         }
         let value: str = if inline is .Some(v) { v.clone() } else { "" }
@@ -100,6 +107,18 @@ pub fn parse_options(args: [str]) -> Options fails { Refusal } {
             "--repo" => { o.repo = value.clone() },
             "--base" => { if value.starts_with("-") { fail Refusal { why: "--base needs a ref such as main" } }; o.base = value.clone() },
             "--timeout" => { o.timeout_ns = duration(value) ?? fail Refusal { why: "--timeout takes a time such as 500ms, 90s, 10m or 1h, and 24h at most" } },
+            "--carry-tests" => {
+                let _ = seen.insert(flag.clone())
+                let added: u64 = 0
+                for p in value.split(",") { if !p.is_empty() { o.carry_tests.push(p.clone()); added += 1 } }
+                if added == 0 { fail Refusal { why: "--carry-tests names no path" } }
+            },
+            "--link-dir" => {
+                let _ = seen.insert(flag.clone())
+                let added: u64 = 0
+                for p in value.split(",") { if !p.is_empty() { o.link_dirs.push(p.clone()); added += 1 } }
+                if added == 0 { fail Refusal { why: "--link-dir names no directory" } }
+            },
             _ => {
                 let n = std.num.parse_u64(value) ?? 0
                 if n < 1 || n > MAX_REPEAT { fail Refusal { why: "--repeat takes 1 to $MAX_REPEAT" } }

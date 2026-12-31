@@ -77,12 +77,17 @@ fn empty_folders(dir: str) needs { std.sys.Fs, std.tasks.Tasks } {
     }
 }
 
+/// True only for a real directory, never a symlink to one.
+fn is_real_dir(path: str) -> bool needs { std.sys.Fs } {
+    if (try std.sys.Fs.lstat(path)) is .Ok(st) { st.kind is .Dir } else { false }
+}
+
 /// Removes the files of one folder and gives the folders in it. What does not go is left to `remove_all`.
 fn empty_one(dir: str) -> Vec<str> needs { std.sys.Fs } {
     let folders: Vec<str> = []
     for e in std.sys.Fs.list(dir) ?? Vec.new<std.sys.DirEntry>() {
         let path = "$dir/${e.name}"
-        if e.kind is .Dir { folders.push(path) } else { std.sys.Fs.remove(path) ?? () }
+        if e.kind is .Dir && is_real_dir(path) { folders.push(path) } else { std.sys.Fs.remove(path) ?? () }
     }
     folders
 }
@@ -95,11 +100,12 @@ fn remove_all(dir: str) -> bool needs { std.sys.Fs, Me } {
 }
 
 fn loosen(dir: str) needs { std.sys.Fs, Me } {
+    if !is_real_dir(dir) { return }
     let open = provide { std.mem.Arena } {
         try { let _ = Me.chmod(std.ffi.CStr.from_str(dir)?, 448)?; true } catch { std.os.Errno { .. } => false, std.Malformed { .. } => false }
     }
     if !open { return }
-    for e in std.sys.Fs.list(dir) ?? Vec.new<std.sys.DirEntry>() { if e.kind is .Dir { loosen("$dir/${e.name}") } }
+    for e in std.sys.Fs.list(dir) ?? Vec.new<std.sys.DirEntry>() { if e.kind is .Dir && is_real_dir("$dir/${e.name}") { loosen("$dir/${e.name}") } }
 }
 
 /// Removes what runs left behind that did not come to their end. Gives the number of them.

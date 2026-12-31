@@ -171,3 +171,66 @@ test "a preflight in this process, with a secret file that is never read" {
         assert seen.kind == .Fenced && seen.bytes.is_empty() && seen.state.starts_with("fenced:100644:")
     }
 }
+
+test "options: --all-files parses and conflicts with --files" {
+    let o = parse_options(["--tier", "commit", "--all-files"])?
+    assert o.tier == .Commit && o.all_files
+    assert HELP.contains("--all-files") && HELP.contains("changed files only")
+    let bad_calls: Vec<Vec<str>> = [["--all-files=1"], ["--all-files", "--all-files"], ["--all-files", "--files", "a.py"]]
+    for bad in bad_calls {
+        assert (try parse_options(bad)).is_err()
+    }
+}
+
+test "commit tier scopes to changed files by default and --all-files opts out" {
+    provide { std.sys.Host, std.tasks.PoolTasks, bgit.PlainSystem } {
+        let tmp = std.r#test.TempDir.with_prefix("bprep-scope-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        let _ = seeded(dir, [
+            ("LICENSE", "MIT\n"),
+            ("untouched.py", "def f():\n    return 1  \n"),
+            ("changed.py", "x = 1\n"),
+        ])?
+        put(dir, "changed.py", "x = 2\n")?
+        // Default --tier commit only checks changed files (not untouched.py).
+        let fast = preflight(Options { repo: dir.clone(), tier: .Commit }, std.sys.Clock.now())?
+        assert fast.ok && fast.files_checked == 1 && fast.findings.is_empty()
+        // --all-files scans all tracked files too, without falsely flagging untouched LICENSE as changed.
+        let full = preflight(Options { repo: dir.clone(), tier: .Commit, all_files: true }, std.sys.Clock.now())?
+        assert full.files_checked == 3
+        assert rules_of(full.findings) == "trailing_space:2"
+        assert !full.findings.any({ f => f.rule == "protected_file" })
+    }
+}
+
+test "links: Vite/Vue web-root /src/... links resolve when a web root exists" {
+    provide { std.sys.Host, std.tasks.PoolTasks, bgit.PlainSystem } {
+        let tmp = std.r#test.TempDir.with_prefix("bprep-webroot-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        let _ = seeded(dir, [
+            ("package.json", "{}\n"),
+            ("src/root_entry.ts", "export {}\n"),
+            ("web/package.json", "{}\n"),
+            ("web/src/App.vue", "<template/>\n"),
+            ("frontend/vite.config.ts", "export default {}\n"),
+            ("frontend/src/main.ts", "console.log(1)\n"),
+            ("apps/portal/package.json", "{}\n"),
+            ("apps/portal/src/Home.vue", "<template/>\n"),
+        ])?
+        put(dir, "docs/guide.md", "[root](/src/root_entry.ts) [web](/src/App.vue) <script src=\"/src/main.ts\"></script>\n")?
+        put(dir, "apps/portal/README.md", "[home](/src/Home.vue)\n")?
+        let ok = preflight(Options { repo: dir.clone(), tier: .Commit }, std.sys.Clock.now())?
+        assert ok.ok && ok.findings.is_empty()
+        // Truly missing /src/... links still fail.
+        put(dir, "docs/guide.md", "[missing](/src/nope.vue)\n")?
+        let bad = preflight(Options { repo: dir.clone(), tier: .Commit }, std.sys.Clock.now())?
+        assert !bad.ok && rules_of(bad.findings) == "dead_link:1"
+        // Without package.json or vite.config.*, web/ is not treated as a web root.
+        std.sys.Fs.remove("$dir/web/package.json")?
+        put(dir, "docs/guide.md", "[web](/src/App.vue)\n")?
+        let no_root = preflight(Options { repo: dir.clone(), tier: .Commit }, std.sys.Clock.now())?
+        assert !no_root.ok && rules_of(no_root.findings) == "dead_link:1"
+    }
+}

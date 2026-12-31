@@ -13,6 +13,140 @@ fn folder_in(top: str, repo: str) -> str needs { std.sys.Fs } fails { Refusal } 
 
 fn below(dir: str, folder: str) -> str { if folder.is_empty() { dir.clone() } else { "$dir/$folder" } }
 
+struct Overlays { carry: Vec<str> = [], links: Vec<str> = [] }
+
+@derive(Copy, Eq)
+enum OverlayKind { Carry, Link }
+
+fn OverlayKind.flag(k: OverlayKind) -> str { match k { .Carry => "--carry-tests", .Link => "--link-dir" } }
+
+/// Validates one relative path for `--carry-tests` or `--link-dir`, ensuring it stays inside `top`
+/// and never touches `.git` or escapes via symlinks.
+fn overlay_rel_path(top: str, folder: str, kind: OverlayKind, raw: str) -> str needs { std.sys.Fs } fails { Refusal } {
+    let flag = kind.flag()
+    if raw.is_empty() || raw.starts_with("/") || raw.contains("\0") {
+        fail Refusal { why: "$flag takes a relative path inside the repository, not ${shown(raw)}" }
+    }
+    let joined = if folder.is_empty() { raw.clone() } else { std.path.join(folder, raw) }
+    let rel = std.path.normalize(joined)
+    if rel.is_empty() || rel == "." || rel == ".." || rel.starts_with("../") || rel.starts_with("/") || rel.contains("\0") {
+        fail Refusal { why: "$flag cannot escape the repository root: ${shown(raw)}" }
+    }
+    for seg in rel.split("/") {
+        if bad_name(seg) { fail Refusal { why: "$flag cannot target ${shown(rel)}" } }
+    }
+    let src = "$top/$rel"
+    let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src)) catch {
+        std.sys.IoError { .. } => fail Refusal { why: "$flag path ${shown(rel)} does not exist in the head checkout" },
+    }
+    let resolved = std.sys.Fs.resolve(src) catch { e => fail io_refusal(flag, e) }
+    if !resolved.starts_with("$top/") {
+        fail Refusal { why: "$flag path ${shown(raw)} resolves outside the repository root" }
+    }
+    if kind is .Link {
+        if !(st.kind is .Dir) { fail Refusal { why: "$flag takes a directory, not ${shown(rel)}" } }
+    } else if !(st.kind is .File) && !(st.kind is .Dir) {
+        fail Refusal { why: "$flag takes a regular file or directory, not ${shown(rel)}" }
+    }
+    rel
+}
+
+/// Validates and deduplicates `--carry-tests` and `--link-dir` before creating any checkout.
+fn prepare_overlays(top: str, folder: str, o: Options) -> Overlays needs { std.sys.Fs } fails { Refusal } {
+    let canonical_top = std.sys.Fs.resolve(top) ?? top.clone()
+    let out = Overlays {}
+    let seen_carry: Set<str> = Set.new()
+    for raw in o.carry_tests {
+        let rel = overlay_rel_path(canonical_top, folder, .Carry, raw)?
+        if seen_carry.insert(rel.clone()) { out.carry.push(rel) }
+    }
+    let seen_links: Set<str> = Set.new()
+    for raw in o.link_dirs {
+        let rel = overlay_rel_path(canonical_top, folder, .Link, raw)?
+        if seen_links.insert(rel.clone()) { out.links.push(rel) }
+    }
+    for i in 0..out.links.len() {
+        for j in 0..out.links.len() {
+            if i != j && out.links[j].starts_with("${out.links[i]}/") {
+                fail Refusal { why: "--link-dir ${shown(out.links[j])} lies inside linked directory ${shown(out.links[i])}" }
+            }
+        }
+    }
+    for c in out.carry {
+        for l in out.links {
+            if c == l || c.starts_with("$l/") || l.starts_with("$c/") {
+                fail Refusal { why: "--carry-tests ${shown(c)} overlaps with --link-dir ${shown(l)}" }
+            }
+        }
+    }
+    out
+}
+
+fn copy_carried_file(src: str, dest: str, mode: u16) needs { std.sys.Fs } fails { Refusal } {
+    let parent = std.path.parent(dest) ?? ""
+    if !parent.is_empty() {
+        std.sys.Fs.make_dir_all(parent) catch { e => fail io_refusal("--carry-tests", e) }
+    }
+    if (try std.sys.Fs.lstat(dest)) is .Ok(existing) {
+        if existing.kind is .Dir { fail Refusal { why: "--carry-tests cannot overwrite base directory ${shown(dest)}" } }
+        std.sys.Fs.remove(dest) catch { e => fail io_refusal("--carry-tests", e) }
+    }
+    let data = std.sys.Fs.read(src) catch { e => fail io_refusal("--carry-tests", e) }
+    let perm: u32 = if (mode & 0o111u16) != 0 { 493u32 } else { 420u32 }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(dest), .CreateNew, perm) catch { e => fail io_refusal("--carry-tests", e) }
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, data) catch { e => fail io_refusal("--carry-tests", e) }
+}
+
+fn carry_tree(top: str, checkout: str, rel: str, depth: u64) needs { std.sys.Fs } fails { Refusal } {
+    if depth > 64 { fail Refusal { why: "--carry-tests directory is nested too deep: ${shown(rel)}" } }
+    let src = "$top/$rel"
+    let resolved = std.sys.Fs.resolve(src) catch { e => fail io_refusal("--carry-tests", e) }
+    if !resolved.starts_with("$top/") { fail Refusal { why: "--carry-tests path ${shown(rel)} escapes the repository root" } }
+    let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src)) catch { e => fail io_refusal("--carry-tests", e) }
+    if st.kind is .File {
+        copy_carried_file(src, "$checkout/$rel", st.mode)?
+        return
+    }
+    if !(st.kind is .Dir) { return }
+    std.sys.Fs.make_dir_all("$checkout/$rel") catch { e => fail io_refusal("--carry-tests", e) }
+    let entries = std.sys.Fs.list(src) catch { e => fail io_refusal("--carry-tests", e) }
+    for e in entries {
+        if bad_name(e.name) { continue }
+        carry_tree(top, checkout, "$rel/${e.name}", depth + 1)?
+    }
+}
+
+/// Applies `--link-dir` symlinks and `--carry-tests` copies into `checkout` after `build_base`
+/// so the shared CoW pool never receives overlays.
+fn apply_overlays(top: str, checkout: str, ov: Overlays) needs { std.sys.Fs } fails { Refusal } {
+    let canonical_top = std.sys.Fs.resolve(top) ?? top.clone()
+    for rel in ov.links {
+        let dest = "$checkout/$rel"
+        if (try std.sys.Fs.lstat(dest)) is .Ok(_) {
+            fail Refusal { why: "--link-dir ${shown(rel)} already exists in the base checkout" }
+        }
+        let parent = std.path.parent(dest) ?? ""
+        if !parent.is_empty() {
+            std.sys.Fs.make_dir_all(parent) catch { e => fail io_refusal("--link-dir", e) }
+        }
+        std.sys.Fs.symlink("$canonical_top/$rel", dest) catch { e => fail io_refusal("--link-dir", e) }
+    }
+    for rel in ov.carry {
+        carry_tree(canonical_top, checkout, rel, 0)?
+    }
+}
+
+/// Removes `--link-dir` symlinks before tree removal so the head checkout's directories are never entered.
+fn unlink_overlays(checkout: str, ov: Overlays) needs { std.sys.Fs } {
+    for rel in ov.links {
+        let dest = "$checkout/$rel"
+        if (try std.sys.Fs.lstat(dest)) is .Ok(st) {
+            if st.kind is .Symlink { std.sys.Fs.remove(dest) ?? () }
+        }
+    }
+}
+
 struct Done { base: Ended, head: Ended, built: Built, setup_ns: u64, base_excerpt: str, head_excerpt: str }
 
 /// Runs a proof. `started` is the monotonic time at which the program began, so that the overhead counts all of its work.
@@ -23,6 +157,7 @@ pub fn prove(o: Options, started: u64) -> Receipt
     let place = bgit.repo.find(o.repo) catch { bgit.GitError { .. } => fail Refusal { why: "--repo does not lie in a Git repository" } }
     if place.top.is_empty() { fail Refusal { why: "a bare repository has no head checkout" } }
     let folder = folder_in(place.top, o.repo)?
+    let ov = prepare_overlays(place.top, folder, o)?
     let s = survey(place, o.base, settings)?
     if s.head.unmerged.len() > 0 { fail Refusal { why: "the checkout has an unfinished merge (${shown(s.head.unmerged[0])}); finish it first" } }
     if !folder.is_empty() && !s.base.folders.contains(folder) { fail Refusal { why: "the base has no folder ${shown(folder)}" } }
@@ -31,12 +166,13 @@ pub fn prove(o: Options, started: u64) -> Receipt
     let _ = sweep(root)
     let desk = open_desk(root)?
     let dir = desk.dir.clone()
-    let done = try { on_desk(o, place, s, folder, vars, root, dir, started)? } catch {
-        Refusal { why } => { let _ = close_desk(move desk, false); fail Refusal { why } },
+    let done = try { on_desk(o, place, s, folder, ov, vars, root, dir, started)? } catch {
+        Refusal { why } => { unlink_overlays("$dir/base", ov); let _ = close_desk(move desk, false); fail Refusal { why } },
     }
     let verdict = decide(o.expect_base_pass, done.base, done.head)
     let keep = o.keep_base && verdict.exit() != 0
-    let warnings = doubts(o, place, s, folder, done)
+    let warnings = doubts(o, place, s, folder, ov, done)
+    if !keep { unlink_overlays("$dir/base", ov) }
     // Both only wait for the disk: removing the files of the base, and asking whether the checkout is still the same.
     let last = std.tasks.par_map([true, false], { look => last_step(look, place, settings, if keep { "" } else { dir }) })
     if !close_desk(move desk, keep) { warnings.push("the base checkout could not be removed; the next proof tries again") }
@@ -68,11 +204,12 @@ fn last_step(look: bool, place: bgit.repo.Place, settings: str, dir: str) -> Opt
 
 fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns / 1_000_000, 0).to_u64() }
 
-fn on_desk(o: Options, place: bgit.repo.Place, s: Survey, folder: str, vars: [(str, str)], root: str, dir: str, started: u64) -> Done
+fn on_desk(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, vars: [(str, str)], root: str, dir: str, started: u64) -> Done
     needs { std.os.Libc, bcow.CowSys, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { Refusal }
 {
     let checkout = "$dir/base"
     let built = build_base(place, s.base, root, checkout, o.pool, now_ms())?
+    apply_overlays(place.top, checkout, ov)?
     let lanes = [lane(.Base, below(checkout, folder), "$dir/base.log", vars), lane(.Head, below(place.top, folder), "$dir/head.log", vars)]
     let race = Race { command: o.command.clone(), timeout_ns: o.timeout_ns, repeat: o.repeat, expect_base_pass: o.expect_base_pass }
     let stop = std.sync.Atomic.new(false)
@@ -99,8 +236,14 @@ fn changed(before: Head, after: Head) -> str {
     std.text.join(fresh, ", ")
 }
 
+fn overlaid(rel: str, ov: Overlays) -> bool {
+    for c in ov.carry { if rel == c || rel.starts_with("$c/") { return true } }
+    for l in ov.links { if rel == l || rel.starts_with("$l/") { return true } }
+    false
+}
+
 /// Reasons why the base may be red, or green, without the fix having to do with it. They do not change the verdict.
-fn doubts(o: Options, place: bgit.repo.Place, s: Survey, folder: str, d: Done) -> Vec<str> needs { std.sys.Fs } {
+fn doubts(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overlays, d: Done) -> Vec<str> needs { std.sys.Fs } {
     let out = d.built.warnings.clone()
     if s.head.sha == s.base.sha && s.head.dirty.is_empty() { out.push("base and head are the same tree") }
     if d.base.code == 127 || d.base.code == 126 { out.push("the base ended with ${d.base.code}: a program was missing or could not run there, so the test itself may never have run") }
@@ -113,13 +256,13 @@ fn doubts(o: Options, place: bgit.repo.Place, s: Survey, folder: str, d: Done) -
         // `tests/test_a.py::test_b` names a file too.
         let file = std.path.normalize(below(folder, "")).clone()
         let rel = std.path.normalize(std.path.join(if folder.is_empty() { "." } else { file }, a[..a.find("::") ?? a.len()].clone()))
-        if rel.starts_with("..") || known.contains(rel) || !(std.sys.Fs.exists("${place.top}/$rel") ?? false) { continue }
+        if rel.starts_with("..") || known.contains(rel) || overlaid(rel, ov) || !(std.sys.Fs.exists("${place.top}/$rel") ?? false) { continue }
         if d.base.code != 0 { out.push("the base does not have ${shown(rel)}, so it may be red for that reason alone") }
     }
     if d.base.code != 0 {
         for name in ["node_modules", ".venv", "venv", "vendor"] {
             for at in [name.clone(), if folder.is_empty() { name.clone() } else { "$folder/$name" }] {
-                if known.contains(at) || !(std.sys.Fs.exists("${place.top}/$at") ?? false) { continue }
+                if known.contains(at) || overlaid(at, ov) || !(std.sys.Fs.exists("${place.top}/$at") ?? false) { continue }
                 out.push("the head has $at and the base does not, because Git ignores it; the base may be red for that reason alone")
                 if folder.is_empty() { break }
             }

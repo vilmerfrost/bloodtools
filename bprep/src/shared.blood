@@ -31,7 +31,7 @@ fn worktree_name(w: bgit.Worktree) -> str {
 
 fn overlap(s: Scope, settings: str) -> Overlap needs { std.sys.Fs, std.tasks.Tasks } {
     let out = Overlap { findings: [], looked: 0, skipped: 0 }
-    let mine: Vec<str> = [j.path.clone() for j in s.jobs if j.asked && j.full]
+    let mine: Vec<str> = [j.path.clone() for j in s.jobs if j.asked && j.changed]
     if mine.is_empty() { return out }
     let others = try {
         let r = bgit.open_at(s.place.clone(), bgit.Options { settings: settings.clone() })?

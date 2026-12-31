@@ -16,6 +16,8 @@ struct Job {
     dirty: bool = false
     /// All rules, or only those for the whole repository.
     full: bool = true
+    /// Changed in this worktree/range or explicitly requested via `--files`.
+    changed: bool = true
     /// Its findings count. A file that is only hashed was not asked for.
     asked: bool = true
 }
@@ -107,9 +109,10 @@ fn gather(mut r: bgit.Repo, o: Options) -> Scope needs { std.sys.Fs, std.tasks.T
             if at.get_view_str(p) is .None { at.insert(p.clone(), s.jobs.len()); s.jobs.push(Job { path: p.clone() }) }
         }
         for i in 0..s.jobs.len() { s.jobs[i].asked = chosen.contains(s.jobs[i].path) }
-    } else if o.tier is .Release {
+    } else if o.tier is .Release || o.all_files {
+        let full = o.all_files && !(o.tier is .Release)
         for p in r.tracked([], false)?.files {
-            if at.get_view_str(p) is .None { at.insert(p.clone(), s.jobs.len()); s.jobs.push(Job { path: p.clone(), full: false }) }
+            if at.get_view_str(p) is .None { at.insert(p.clone(), s.jobs.len()); s.jobs.push(Job { path: p.clone(), full, changed: false }) }
         }
     }
     for i in 0..s.jobs.len() { s.jobs[i].tracked = r.index.find(s.jobs[i].path) is .Some(_); s.jobs[i].deep = !(o.tier is .Edit) }
@@ -139,7 +142,7 @@ fn staged_content(mut r: bgit.Repo, mut s: Scope) needs { std.sys.Fs } fails { b
 fn guards(mut r: bgit.Repo, mut s: Scope) needs { std.sys.Fs } {
     for i in 0..s.jobs.len() {
         let j = s.jobs[i].clone()
-        if !j.asked || !j.full { continue }
+        if !j.asked || !j.changed { continue }
         if !j.unmerged() && j.staged != ' ' && j.live != ' ' {
             s.findings.push(finding("staged_drift", WARNING, j.path, 0, "the file is staged and was edited again; a commit would take the older version that nobody reviews here"))
         }

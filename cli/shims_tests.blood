@@ -279,8 +279,32 @@ test "grep and rg plans for this process, and the forms that stay outside" {
 }
 
 test "Python runner boundaries and the modules that bpython shares" {
-    for source in ["print(1)", "import json, sys\nprint(sys.argv)", "from collections import Counter; print(Counter('aab'))", "import os.path as p # paths\n"] { assert shares_modules(source) }
-    for source in ["import numpy", "import json, requests", "from . import x", "if 1: import socket", "from ctypes import CDLL", "exec('x')", "import sys\nprint(sys.version)", "print('import x')", "__import__('os')"] {
+    for source in [
+        "print(1)",
+        "import json, sys\nprint(sys.argv)",
+        "from collections import Counter; print(Counter('aab'))",
+        "import os.path as p # paths\n",
+        "import weakref, pickle, array, gzip, bz2, lzma, zipfile, tarfile, zlib",
+        "import threading, concurrent, queue, contextvars, unittest, sqlite3",
+        "import hmac, urllib, html, shlex, logging, xml",
+        "from concurrent.futures import ThreadPoolExecutor\nfrom xml.etree import ElementTree",
+        "from xml.etree.ElementTree import fromstring\nfrom html.parser import HTMLParser",
+    ] { assert shares_modules(source) }
+    for source in [
+        "import numpy",
+        "import psycopg",
+        "import psycopg2",
+        "import json, requests",
+        "from . import x",
+        "if 1: import socket",
+        "import socket",
+        "from ctypes import CDLL",
+        "import ctypes",
+        "exec('x')",
+        "import sys\nprint(sys.version)",
+        "print('import x')",
+        "__import__('os')",
+    ] {
         assert !shares_modules(source)
     }
     assert unittest_args(["-v", "-f", "-k", "42", "test_ok", "tests/test_more.py"]) is .Some(a) &&

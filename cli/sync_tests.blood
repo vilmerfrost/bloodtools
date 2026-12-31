@@ -99,3 +99,82 @@ esac
         assert report.hosts[1].error is .Some(_)
     }
 }
+
+test "sync detects CLI roster boundaries and mismatch errors without masking checksum failures" {
+    assert roster_generation("v0.6.7") == 0 && roster_generation("v0.6.8") == 1 && roster_generation("v0.6.9") == 1 && roster_generation("v0.7.0") == 2 && roster_generation("v1.0.0") == 2
+    assert needs_installer_bootstrap("v0.6.9", "v0.7.0") && needs_installer_bootstrap("v0.6.8", "v0.7.1") && needs_installer_bootstrap("v0.7.0", "v0.6.9")
+    assert needs_installer_bootstrap("", "v0.7.0") && needs_installer_bootstrap("v0.6.7", "v0.7.0")
+    assert !needs_installer_bootstrap("v0.7.0", "v0.7.1") && !needs_installer_bootstrap("v0.7.0", "v1.2.3")
+    for err in [
+        "bloodtools update: unexpected executable in release archive: bnew",
+        "bloodtools update: wrong bundle tool count",
+        "bloodtools update: release archive has no bprove",
+        "bloodtools update: missing bprep",
+        "v0.6.7 uses the older release layout without bpython",
+        "bundle missing bnew",
+        "archive missing bprove",
+    ] {
+        assert is_roster_mismatch_error(err)
+    }
+    for err in [
+        "SHA-256 mismatch for asset: expected a, got b",
+        "installer checksum mismatch",
+        "corrupt bgit",
+        "connection refused",
+        "network timed out",
+    ] {
+        assert !is_roster_mismatch_error(err)
+    }
+}
+
+test "sync remote falls back to pinned installer on CLI roster mismatch but not on SHA mismatch" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("sync-fallback-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = tmp.path()
+        let pin_path = tmp.join("pin.json")?
+        let events = tmp.join("events")?
+        let mock = tmp.join("bssh")?
+        write_fake_tool(mock, r#"#!/bin/sh
+set -eu
+ev="$(dirname "$0")/events"
+case "$1:$2" in
+    exec:roster)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update roster" >> "$ev"; echo "bloodtools update: unexpected executable in release archive: bnew" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap roster" >> "$ev" ;;
+            *'doctor'*) echo "doctor roster" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    exec:legacy69)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.6.9\ntarball\n' ;;
+            *' update --version '*) echo "update legacy69" >> "$ev"; exit 1 ;;
+            *'install.sh'*) echo "bootstrap legacy69" >> "$ev" ;;
+            *'doctor'*) echo "doctor legacy69" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    exec:badsha)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update badsha" >> "$ev"; echo "SHA-256 mismatch for asset" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap badsha" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
+"#)?
+        let hash = fixture_hash(mock)?
+        std.sys.write_text(pin_path, std.json.encode(fixture_pin("v0.8.0", hash)))?
+        let args: Vec<str> = ["sync", "--pin", pin_path, "--hosts", "roster,legacy69,badsha", "--remote-only", "--bssh-bin", mock, "--base-url", "file://$root"]
+        let opts = parse_sync(args)?
+        let report = sync_fleet(mut opts, "")?
+        assert !report.all_ok && report.hosts.len() == 3
+        assert report.hosts[0].status == "updated" && report.hosts[1].status == "updated" && report.hosts[2].status == "error"
+        let log = std.sys.Fs.read_text(events)?
+        assert log.contains("update roster\nbootstrap roster\ndoctor roster\n")
+        assert log.contains("bootstrap legacy69\ndoctor legacy69\n") && !log.contains("update legacy69")
+        assert log.contains("update badsha\n") && !log.contains("bootstrap badsha")
+    }
+}

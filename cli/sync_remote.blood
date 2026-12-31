@@ -76,21 +76,49 @@ priv fn supports_update(tag: str) -> bool {
     parts[1] == "6" && (parts[2].len() > 1 || parts[2].byte(0) >= '8')
 }
 
+// CLI roster generation: 0 (< v0.6.8, no bpython), 1 (v0.6.8..v0.6.9, 21 CLIs), 2 (v0.7.0+, 23 CLIs).
+priv fn roster_generation(tag: str) -> u64 {
+    if !supports_update(tag) { return 0 }
+    let parts = tag.split(".")
+    if parts.len() == 3 && parts[0] == "v0" && parts[1] == "6" && (parts[2] == "8" || parts[2] == "9") { return 1 }
+    2
+}
+
+// Bootstrap directly with the pinned installer when either side lacks modern update support or
+// crosses a known CLI-roster boundary (such as v0.6.9 -> v0.7.0 adding bprep and bprove).
+priv fn needs_installer_bootstrap(current_tag: str, target_tag: str) -> bool {
+    !supports_update(current_tag) || !supports_update(target_tag) || roster_generation(current_tag) != roster_generation(target_tag)
+}
+
+// Detects errors caused by a newly added or removed CLI in a release archive/bundle so sync can
+// fall back to the SHA-256-verified pinned installer instead of aborting. Never masks checksum or
+// corruption failures.
+priv fn is_roster_mismatch_error(detail: str) -> bool {
+    let low = std.text.lower(detail)
+    if low.contains("sha-256 mismatch") || low.contains("checksum mismatch") || low.contains("hash mismatch") ||
+        low.contains("corrupt ") || low.contains("connection refused") {
+        return false
+    }
+    if low.contains("unexpected executable in release archive") || low.contains("wrong bundle tool count") ||
+        low.contains("release archive has no ") || low.contains("uses the older release layout") ||
+        low.contains("bundle missing ") || low.contains("archive missing ") {
+        return true
+    }
+    for tool in suite_tools() {
+        if low.contains("missing ${tool.name}") { return true }
+    }
+    false
+}
+
 // Pin the installer independently of the release mirror and the artifact pin. The digest is that of
 // ../install.sh, and sync_e2e.sh fails when the two part.
 priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.7.0/install.sh"
 priv const SYNC_INSTALLER_SHA: str = "ed509e444bad21365271182ef6954addb841a998ad3f382aea6c66ac326fd6bb"
 
-priv fn remote_install(opts: SyncOptions, target: SyncTarget) -> str
-    needs { std.sys.Process } fails { CliError, std.sys.IoError } {
-    let before = r#"old=
-if [ -f "$dir/bssh" ]; then old=$(cksum < "$dir/bssh"); fi
+priv const REMOTE_UPDATE_BODY: str = r#""$dir/bloodtools" update --version "$1" --sha256 "$2" --json --dir "$dir" --base-url "$3" "$4" >&2
 "#
-    let script = if supports_update(target.row.version) && supports_update(opts.update.tag) {
-        r#""$dir/bloodtools" update --version "$1" --sha256 "$2" --json --dir "$dir" --base-url "$3" "$4" >&2
-"#
-    } else {
-        r#"stage=$(mktemp -d)
+
+priv const REMOTE_BOOTSTRAP_BODY: str = r#"stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 case "$3" in
     file:///*) cp "${3#file://}/install.sh" "$stage/install.sh" ;;
@@ -105,14 +133,54 @@ fi
 if [ "$4" = --single-file ]; then mode=--single-file; else mode=; fi
 sh "$stage/install.sh" --version "$1" --sha256 "$2" --prefix "$dir" --base-url "$3" $mode >&2
 "#
-    }
+
+priv fn run_remote_install_script(opts: SyncOptions, target: SyncTarget, body: str) -> str
+    needs { std.sys.Process } fails { CliError, std.sys.IoError } {
+    let before = r#"old=
+if [ -f "$dir/bssh" ]; then old=$(cksum < "$dir/bssh"); fi
+"#
     let after = r#"new=$(cksum < "$dir/bssh")
 if [ "$old" != "$new" ]; then
     if [ "$4" = --single-file ]; then echo "$dir/bloodtools"; else echo "$dir/bssh"; fi
 fi"#
     let params: Vec<str> = [opts.update.tag.clone(), target.digest.clone(), opts.update.base.clone(),
         "--${target.mode}", SYNC_INSTALLER, SYNC_INSTALLER_SHA]
-    remote_exec(opts, target.row.host, "$before$script$after", params)?.trim()
+    remote_exec(opts, target.row.host, "$before$body$after", params)?.trim()
+}
+
+priv fn remote_install(opts: SyncOptions, target: SyncTarget) -> str
+    needs { std.sys.Process, std.sys.Stdio } fails { CliError, std.sys.IoError } {
+    if needs_installer_bootstrap(target.row.version, opts.update.tag) {
+        return run_remote_install_script(opts, target, REMOTE_BOOTSTRAP_BODY)?
+    }
+    try {
+        run_remote_install_script(opts, target, REMOTE_UPDATE_BODY)?
+    } catch {
+        CliError.IoFailed { detail } => {
+            if !is_roster_mismatch_error(detail) { fail CliError.IoFailed { detail: detail.clone() } }
+            std.sys.Stdio.eprintln("warning: ${target.row.host} update hit CLI roster mismatch; falling back to pinned installer")
+            run_remote_install_script(opts, target, REMOTE_BOOTSTRAP_BODY)?
+        },
+        _ => ?,
+    }
+}
+
+priv fn local_bootstrap_install(opts: SyncOptions, target: SyncTarget, dir: str)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { CliError, std.sys.IoError } {
+    let tmp = std.r#test.TempDir.with_prefix("bloodtools-bootstrap-")?
+    defer std.r#test.TempDir.close(move tmp)?
+    let script = tmp.join("install.sh")?
+    if opts.update.base.starts_with("file:///") {
+        let src = std.path.join(opts.update.base[7..opts.update.base.len()].clone(), "install.sh")
+        let _ = std.sys.Fs.copy_file_with(src, script, std.sys.CopyOptions {})?
+    } else {
+        let _ = curl_release(SYNC_INSTALLER, script)?
+    }
+    check_download(script, SYNC_INSTALLER_SHA, SYNC_INSTALLER_SHA)?
+    let args: Vec<str> = [script, "--version", opts.update.tag.clone(), "--sha256", target.digest.clone(),
+        "--prefix", dir.clone(), "--base-url", opts.update.base.clone()]
+    if target.mode == "single-file" { args.push("--single-file") }
+    let _ = run_checked("/bin/sh", args)?
 }
 
 // upgrade requires a local --bin. Pull the newly installed target architecture,

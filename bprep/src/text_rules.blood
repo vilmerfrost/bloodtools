@@ -150,6 +150,31 @@ fn targets(line: str) -> Vec<str> {
     out
 }
 
+/// Whether `dir` looks like a Vite/Vue/Node web root (`package.json` or `vite.config.*`).
+fn is_web_root(dir: str) -> bool needs { std.sys.Fs } {
+    for marker in ["package.json", "vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.cjs", "vite.config.mts"] {
+        if std.sys.Fs.exists(std.path.join(dir, marker)) ?? false { return true }
+    }
+    false
+}
+
+/// Resolves Vite/Vue/web-root absolute `/src/...` links against an ancestor web root,
+/// `<repo>/web`, `<repo>/frontend`, or `<repo>` when a Vite/`package.json` web root exists.
+fn web_root_target_exists(top: str, folder: str, rel: str) -> bool needs { std.sys.Fs } {
+    if rel != "src" && !rel.starts_with("src/") { return false }
+    let cur = folder.clone()
+    while !cur.is_empty() && cur != "." {
+        let dir = std.path.join(top, cur)
+        if is_web_root(dir) && (std.sys.Fs.exists(std.path.join(dir, rel)) ?? false) { return true }
+        cur = std.path.parent(cur) ?? ""
+    }
+    for sub in ["web", "frontend"] {
+        let dir = std.path.join(top, sub)
+        if is_web_root(dir) && (std.sys.Fs.exists(std.path.join(dir, rel)) ?? false) { return true }
+    }
+    false
+}
+
 /// Links to files that are not there. A link that leaves the repository is one to a page of the host, such as `../../issues`.
 fn dead_links(top: str, path: str, text: str, starts: [u64], mut out: Vec<Finding>) needs { std.sys.Fs } {
     let fence = false
@@ -165,9 +190,10 @@ fn dead_links(top: str, path: str, text: str, starts: [u64], mut out: Vec<Findin
             let plain = target[..std.num.min(target.find("#") ?? target.len(), target.find("?") ?? target.len())].clone()
             if plain.is_empty() { continue }
             let clean = unescaped(plain)
-            let rel = if clean.starts_with("/") { std.path.normalize(clean[1..].clone()) } else { std.path.normalize(std.path.join(folder, clean)) }
+            let from_root = clean.starts_with("/")
+            let rel = if from_root { std.path.normalize(clean[1..].clone()) } else { std.path.normalize(std.path.join(folder, clean)) }
             if rel == ".." || rel.starts_with("../") || rel.contains("\0") { continue }
-            if !(std.sys.Fs.exists(std.path.join(top, rel)) ?? true) {
+            if !(std.sys.Fs.exists(std.path.join(top, rel)) ?? true) && !(from_root && web_root_target_exists(top, folder, rel)) {
                 out.push(finding("dead_link", ERROR, path, k + 1, "the link leads to ${shown_path(rel)}, which is not there"))
             }
         }
