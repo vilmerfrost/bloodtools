@@ -498,7 +498,9 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     must(!r_sib.warnings.any({ w => w.contains("full path") }), "sibling arg emitted false head-checkout warning: ${std.text.join(r_sib.warnings, "; ")}")?
     // 4. All 8 Astra 6.3 POSIX shell bypasses + Layer 2 dynamic catch + genuine red-to-green controls.
     verify_two_layer_shell_proofs(room, path_env)?
-    "shell wrappers and dynamic base cross-check fail closed across all 8 POSIX bypasses, attached -I flags scrub cleanly, and sibling paths stay intact without false warnings"
+    // 5. All 3 Astra 6.3 Stress #2 blockers: dotted python modules, shell vars with suppressed stderr, and unittest/pytest assertions.
+    verify_astra_stress2_blockers(room, path_env)?
+    "shell wrappers, dotted python modules, shell vars, and dynamic base cross-check fail closed without breaking genuine unittest/pytest assertions"
 }
 
 fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
@@ -591,6 +593,86 @@ fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, 
         must(ran_g.code == 0, "$label exit ${ran_g.code} in place of 0: ${ran_g.err}${ran_g.out}")?
         let rg = std.json.decode<Receipt>(ran_g.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
         must(rg.ok && rg.verdict == "PROVEN_RED_TO_GREEN" && rg.warnings.is_empty(), "$label did not prove red-to-green cleanly: ${ran_g.out}")?
+    }
+}
+
+fn verify_astra_stress2_blockers(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    // Blocker 1: Dotted Python unittest module (`python3 -m unittest tests.test_new`).
+    let repo_py = "${room.dir}/astra2-py"
+    let _ = seeded(repo_py, [("tests/__init__.py", "")])?
+    put(repo_py, "tests/test_new.py", "import unittest\nclass Test(unittest.TestCase):\n def test_green(self):\n  self.assertEqual(1, 1)\n")?
+    let py_probe = std.sys.command("python3")
+    py_probe.args = ["--version"]
+    let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+    if has_py {
+        let py_cases: Vec<(str, Vec<str>)> = [
+            ("python3 -m unittest tests.test_new", ["python3", "-m", "unittest", "tests.test_new"]),
+            ("python3 -m unittest tests.test_new.Test.test_green", ["python3", "-m", "unittest", "tests.test_new.Test.test_green"]),
+            ("eval python3 -m unittest tests.test_new", ["sh", "-c", "eval \"python3 -m unittest tests.test_new\""]),
+        ]
+        for (label, cmd) in py_cases {
+            let args: Vec<str> = ["--repo", repo_py.clone(), "--base", "HEAD", "--json", "--"]
+            for tok in cmd { args.push(tok.clone()) }
+            let ran = call(room, args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+            must(ran.code == 1, "$label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+            let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
+            must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests tests/test_new.py") }), "$label did not fail closed with --carry-tests tests/test_new.py: ${ran.out}")?
+            let cargs: Vec<str> = ["--repo", repo_py.clone(), "--base", "HEAD", "--carry-tests", "tests/test_new.py", "--json", "--"]
+            for tok in cmd { cargs.push(tok.clone()) }
+            let ran_c = call(room, cargs, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+            must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+        }
+    }
+
+    // Blocker 2: Shell variable with suppressed stderr (`bash -c 'f=tests/new.cjs; node "$f" 2>/dev/null'`).
+    let repo_var = "${room.dir}/astra2-var"
+    let _ = seeded(repo_var, [("tests/keep", "keep\n")])?
+    put(repo_var, "tests/new.cjs", "process.exit(0)\n")?
+    let var_cases: Vec<(str, Vec<str>)> = [
+        ("bash var suppressed stderr", ["bash", "-c", "f=tests/new.cjs; node \"$$f\" 2>/dev/null"]),
+        ("bash export var suppressed stderr", ["bash", "-c", "export f='tests/new.cjs'; node \"$${f}\" 2>/dev/null"]),
+        ("bash dir+cd var suppressed stderr", ["bash", "-c", "d=tests; cd \"$$d\" && f=new.cjs; node \"$$f\" 2>/dev/null"]),
+    ]
+    for (label, cmd) in var_cases {
+        let args: Vec<str> = ["--repo", repo_var.clone(), "--base", "HEAD", "--json", "--"]
+        for tok in cmd { args.push(tok.clone()) }
+        let ran = call(room, args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran.code == 1, "$label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests tests/new.cjs") }), "$label did not fail closed with --carry-tests tests/new.cjs: ${ran.out}")?
+        let cargs: Vec<str> = ["--repo", repo_var.clone(), "--base", "HEAD", "--carry-tests", "tests/new.cjs", "--json", "--"]
+        for tok in cmd { cargs.push(tok.clone()) }
+        let ran_c = call(room, cargs, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+
+    // Blocker 3: Genuine Python unittest & pytest assertions mentioning unrelated head-only `tests/new.cjs`.
+    let repo_assert = "${room.dir}/astra2-assert"
+    let test_answer_src = "import unittest\nfrom pathlib import Path\nclass Test(unittest.TestCase):\n def test_answer(self):\n  self.assertEqual(int(Path('value').read_text()),42,\"Could not find 'tests/new.cjs'\")\n"
+    let _ = seeded(repo_assert, [(".gitignore", "__pycache__/\n"), ("value", "41\n"), ("test_answer.py", test_answer_src)])?
+    put(repo_assert, "value", "42\n")?
+    put(repo_assert, "tests/new.cjs", "process.exit(0)\n")?
+    if has_py {
+        let ran_ut = call(room, ["--repo", repo_assert.clone(), "--base", "HEAD", "--json", "--", "python3", "-m", "unittest", "test_answer"], ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran_ut.code == 0, "unittest assertion exit ${ran_ut.code} in place of 0: ${ran_ut.err}${ran_ut.out}")?
+        let rut = std.json.decode<Receipt>(ran_ut.out) catch { _ => fail Refusal { why: "unittest assertion receipt is not JSON" } }
+        must(rut.ok && rut.verdict == "PROVEN_RED_TO_GREEN" && rut.warnings.is_empty(), "unittest assertion did not prove cleanly: ${ran_ut.out}")?
+    }
+    let pytest_probe = std.sys.command("pytest")
+    pytest_probe.args = ["--version"]
+    let has_pytest = match try std.sys.Process.run_status(pytest_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+    if has_pytest {
+        let ran_pt = call(room, ["--repo", repo_assert.clone(), "--base", "HEAD", "--json", "--", "pytest", "-q", "-p", "no:cacheprovider", "test_answer.py"], ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran_pt.code == 0, "pytest assertion exit ${ran_pt.code} in place of 0: ${ran_pt.err}${ran_pt.out}")?
+        let rpt = std.json.decode<Receipt>(ran_pt.out) catch { _ => fail Refusal { why: "pytest assertion receipt is not JSON" } }
+        must(rpt.ok && rpt.verdict == "PROVEN_RED_TO_GREEN" && rpt.warnings.is_empty(), "pytest assertion did not prove cleanly: ${ran_pt.out}")?
+    } else {
+        // Synthetic pytest failure output check when pytest is not installed on the host.
+        let synthetic_pytest = "if [ \"$$(cat value)\" != \"42\" ]; then printf \"F\\n>       self.assertEqual(int(Path('value').read_text()),42,\\\"Could not find 'tests/new.cjs'\\\")\\nE       AssertionError: 41 != 42 : Could not find 'tests/new.cjs'\\nFAILED test_answer.py::Test::test_answer - AssertionError: 41 != 42 : Could not find 'tests/new.cjs'\\n\"; exit 1; fi"
+        let ran_pt = call(room, ["--repo", repo_assert.clone(), "--base", "HEAD", "--json", "--", "sh", "-c", synthetic_pytest], ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran_pt.code == 0, "synthetic pytest assertion exit ${ran_pt.code} in place of 0: ${ran_pt.err}${ran_pt.out}")?
+        let rpt = std.json.decode<Receipt>(ran_pt.out) catch { _ => fail Refusal { why: "synthetic pytest assertion receipt is not JSON" } }
+        must(rpt.ok && rpt.verdict == "PROVEN_RED_TO_GREEN" && rpt.warnings.is_empty(), "synthetic pytest assertion did not prove cleanly: ${ran_pt.out}")?
     }
 }
 

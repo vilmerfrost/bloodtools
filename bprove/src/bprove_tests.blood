@@ -470,11 +470,11 @@ test "cd OLDPWD swap, pushd/popd, and scoped -- across env, command, and exec" {
         let ctx = MissingScan { top: place.top.clone(), base_dir: ".", known: base_known_paths(s), ov: Overlays {} }
         let seen_dash: Set<str> = Set.new()
         let out_dash: Vec<MissingOnBase> = []
-        scan_missing_script("cd -- ./- && node \"$$PWD/in_dash.cjs\"", ctx, ".", ".", 0, mut seen_dash, mut out_dash)
+        scan_missing_script("cd -- ./- && node \"$$PWD/in_dash.cjs\"", ctx, ".", ".", Map.new<str, str>(), 0, mut seen_dash, mut out_dash)
         assert out_dash.len() == 1 && out_dash[0].rel == "-/in_dash.cjs" && out_dash[0].carry == "-/in_dash.cjs"
         let seen_old: Set<str> = Set.new()
         let out_old: Vec<MissingOnBase> = []
-        scan_missing_script("cd sub && cd -- - && node \"$$PWD/-test.cjs\"", ctx, ".", ".", 0, mut seen_old, mut out_old)
+        scan_missing_script("cd sub && cd -- - && node \"$$PWD/-test.cjs\"", ctx, ".", ".", Map.new<str, str>(), 0, mut seen_old, mut out_old)
         assert out_old.len() == 1 && out_old[0].rel == "-test.cjs" && out_old[0].carry == "-test.cjs"
         let cases: Vec<(str, Vec<str>)> = [
             ("-test.cjs", ["sh", "-c", "cd -- sub && cd - && sh \"$$PWD/-test.cjs\""]),
@@ -687,14 +687,30 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             }, std.sys.Clock.now())?
             assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
         }
-        // Layer 2 dynamic catch: variable indirection / eval invisible to static scanning.
+        // Layer 1 static variable-indirection catch + Layer 2 dynamic catch for eval / unexpanded output.
         let place = bgit.repo.find(repo)?
         let s = survey(place, "HEAD", "")?
-        let dyn_cases: Vec<(str, Vec<str>)> = [
+        let static_var_cases: Vec<(str, Vec<str>)> = [
             ("-test.cjs", ["sh", "-c", "f=./-test.cjs; sh \"$$f\""]),
-            ("sub/test.cjs", ["sh", "-c", "eval \"sh sub/test.cjs\""]),
             ("sub/test.cjs", ["sh", "-c", "d=sub; cd \"$$d\" && f=test.cjs; sh \"$$f\""]),
             ("-test.cjs", ["sh", "-c", "f=-test.cjs; sh \"$$PWD/$$f\""]),
+        ]
+        for (expected, cmd) in static_var_cases {
+            let static_missing = missing_on_base(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, place, s, "", Overlays {})
+            assert static_missing.any({ m => m.rel == expected })
+            let r = prove(Options { repo: repo.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("does not have $expected") && w.contains("--carry-tests $expected") })
+            let rc = prove(Options {
+                repo: repo.clone(),
+                base: "HEAD",
+                carry_tests: ["./-test.cjs", "sub/test.cjs", "./-test.sh"],
+                command: cmd.clone(),
+            }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+        let dyn_cases: Vec<(str, Vec<str>)> = [
+            ("sub/test.cjs", ["sh", "-c", "eval \"sh sub/test.cjs\""]),
             ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("sub/test.cjs", ["sh", "-c", "f=./sub/test.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("-test.sh", ["sh", "-c", "f=./-test.sh; if [ ! -f \"$$f\" ]; then echo \"sh: 1: $$f: not found\" >&2; exit 1; fi"]),
@@ -714,7 +730,7 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             ("AssertionError.sh", ["sh", "-c", "f=./AssertionError.sh; if [ ! -f \"$$f\" ]; then echo \"sh: 1: $$f: not found\" >&2; exit 1; fi"]),
             ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then printf 'not ok 1 - missing\\n  ---\\n  failureType: \\047testCodeFailure\\047\\n  error: |-\\n    Cannot find module \\047./sub/./test.cjs\\047\\n  code: \\047ERR_MODULE_NOT_FOUND\\047\\n  ...\\n'; exit 1; fi"]),
             ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then printf 'not ok 1 - missing\\n  ---\\n  failureType: \\047testCodeFailure\\047\\n  error: \"ENOENT: no such file or directory, open \\047./sub/test.cjs\\047\"\\n  code: \\047ENOENT\\047\\n  ...\\n'; exit 1; fi"]),
-            ("tests/assert_eq_test.cjs", ["sh", "-c", "f=tests/assert_eq_test.cjs; if [ ! -f \"$$f\" ]; then printf 'TAP version 13\\n# Subtest: missing_file_error\\nnot ok 1 - missing_file_error\\n  ---\\n  duration_ms: 0.42\\n  type: \\047test\\047\\n  failureType: \\047testCodeFailure\\047\\n  error: \"Could not find \\047%s\\047\"\\n  code: \\047ERR_TEST_FAILURE\\047\\n  ...\\n1..1\\n' \"$$f\"; exit 1; fi"]),
+            ("tests/assert_eq_test.cjs", ["sh", "-c", "f=tests/assert_eq_test.cjs; if [ ! -f \"$$f\" ]; then printf 'TAP version 13\\n# Subtest: missing_file_error\\nnot ok 1 - missing_file_error\\n  ---\\n  duration_ms: 0.42\\n  type: \\047test\\047\\n  failureType: \\047testCodeFailure\\047\\n  error: \"Could not find \\047tests/assert_eq_test.cjs\\047\"\\n  code: \\047ERR_TEST_FAILURE\\047\\n  ...\\n1..1\\n'; exit 1; fi"]),
         ]
         for (expected, cmd) in dyn_cases {
             // Confirm Layer 1 static scan misses it, proving Layer 2 catches it dynamically.
@@ -775,6 +791,144 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             let r = prove(Options { repo: repo_ctl.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
             assert r.ok && r.exit_code == 0 && r.verdict == "PROVEN_RED_TO_GREEN"
             assert r.warnings.is_empty()
+        }
+    }
+}
+
+test "astra stress #2: dotted python modules, shell vars with suppressed stderr, and python unittest/pytest assertions" {
+    // Unit checks for Layer-2 dotted module extraction and Python assertion prefixes.
+    assert has_strong_missing_indicator("modulenotfounderror: no module named 'tests.test_new'")
+    assert has_strong_missing_indicator("importerror: no module named \"tests.test_new\"")
+    let mod_paths = extract_line_rel_paths("ModuleNotFoundError: No module named 'tests.test_new'")
+    assert mod_paths.contains("tests/test_new.py") && mod_paths.contains("tests/test_new/__init__.py")
+    let mod_single = extract_line_rel_paths("ModuleNotFoundError: No module named 'test_new'")
+    assert mod_single.contains("test_new.py") && mod_single.contains("test_new/__init__.py")
+    assert starts_with_assertion_prefix("    self.assertequal(int(path('value').read_text()),42,\"could not find 'tests/new.cjs'\")")
+    assert starts_with_assertion_prefix(">       self.assertequal(int(path('value').read_text()),42,\"could not find 'tests/new.cjs'\")")
+    assert starts_with_assertion_prefix("e       assertionerror: 41 != 42 : could not find 'tests/new.cjs'")
+    assert starts_with_assertion_prefix("assertionerror: 41 != 42 : could not find 'tests/new.cjs'")
+    assert starts_with_assertion_prefix("failed test_answer.py::test::test_answer - assertionerror: 41 != 42 : could not find 'tests/new.cjs'")
+    assert starts_with_assertion_prefix("test_answer.py:5: assertionerror: 41 != 42 : could not find 'tests/new.cjs'")
+    assert starts_with_assertion_prefix(">       assert x == 42, \"could not find 'tests/new.cjs'\"")
+    assert is_assertion_line("    self.assertequal(int(path('value').read_text()),42,\"could not find 'tests/new.cjs'\")")
+    assert is_assertion_line(">       self.assertequal(int(path('value').read_text()),42,\"could not find 'tests/new.cjs'\")")
+    assert is_assertion_line("e       assertionerror: 41 != 42 : could not find 'tests/new.cjs'")
+    assert has_standalone_assertion_token(strip_quoted_filenames("1) 1 test: test_answer.py:5 assertionerror: 41 != 42 : could not find 'tests/new.cjs'"))
+    assert !has_standalone_assertion_token(strip_quoted_filenames("sh: 1: ./assertionerror.sh: not found"))
+    assert !has_standalone_assertion_token(strip_quoted_filenames("could not find 'assertionerror.cjs'"))
+    assert !starts_with_assertion_prefix("modulenotfounderror: no module named 'tests.test_new'")
+    assert !is_assertion_line("modulenotfounderror: no module named 'tests.test_new'")
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-astra-stress2")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        // Blocker 1: Dotted Python unittest module (Layer 1 static + Layer 2 dynamic).
+        let repo_py = "$dir/dotted-py"
+        let _ = seeded(repo_py, [("tests/__init__.py", "")])?
+        put(repo_py, "tests/test_new.py", "import unittest\nclass Test(unittest.TestCase):\n def test_green(self):\n  self.assertEqual(1, 1)\n")?
+        put(repo_py, "tests/pkg/__init__.py", "import unittest\nclass Test(unittest.TestCase):\n def test_pkg(self):\n  self.assertEqual(1, 1)\n")?
+        let place_py = bgit.repo.find(repo_py)?
+        let s_py = survey(place_py, "HEAD", "")?
+        let py_static_cases: Vec<(str, Vec<str>)> = [
+            ("tests/test_new.py", ["python3", "-m", "unittest", "tests.test_new"]),
+            ("tests/test_new.py", ["python3", "-m", "unittest", "tests.test_new.Test.test_green"]),
+            ("tests/test_new.py", ["python3", "-m", "pytest", "tests.test_new"]),
+            ("tests/pkg/__init__.py", ["python3", "-m", "unittest", "tests.pkg"]),
+        ]
+        for (expected, cmd) in py_static_cases {
+            let static_m = missing_on_base(Options { repo: repo_py.clone(), base: "HEAD", command: cmd.clone() }, place_py, s_py, "", Overlays {})
+            assert static_m.any({ m => m.rel == expected })
+        }
+        // End-to-end python3 -m unittest tests.test_new (both static and eval-wrapped Layer 2).
+        let py_probe = std.sys.command("python3")
+        py_probe.args = ["--version"]
+        let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        if has_py {
+            let py_e2e_cmds: Vec<Vec<str>> = [
+                ["python3", "-m", "unittest", "tests.test_new"],
+                ["python3", "-m", "unittest", "tests.test_new.Test.test_green"],
+                ["sh", "-c", "eval \"python3 -m unittest tests.test_new\""],
+            ]
+            for cmd in py_e2e_cmds {
+                let r = prove(Options { repo: repo_py.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
+                assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+                assert r.warnings.any({ w => w.contains("does not have tests/test_new.py") && w.contains("--carry-tests tests/test_new.py") })
+                let rc = prove(Options { repo: repo_py.clone(), base: "HEAD", carry_tests: ["tests/test_new.py"], command: cmd.clone() }, std.sys.Clock.now())?
+                assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+            }
+            // Verify eval-wrapped command missed Layer 1 and was caught dynamically by Layer 2.
+            let static_eval = missing_on_base(Options { repo: repo_py.clone(), base: "HEAD", command: ["sh", "-c", "eval \"python3 -m unittest tests.test_new\""] }, place_py, s_py, "", Overlays {})
+            assert static_eval.is_empty()
+        }
+
+        // Blocker 2: Shell variables with suppressed stderr (2>/dev/null) + scoping rules.
+        let repo_var = "$dir/shell-var"
+        let _ = seeded(repo_var, [("tests/keep", "keep\n"), ("value", "41\n")])?
+        put(repo_var, "tests/new.cjs", "process.exit(0)\n")?
+        put(repo_var, "tests/new.sh", "exit 0\n")?
+        let place_var = bgit.repo.find(repo_var)?
+        let s_var = survey(place_var, "HEAD", "")?
+        let var_static_cases: Vec<(str, Vec<str>)> = [
+            ("tests/new.cjs", ["bash", "-c", "f=tests/new.cjs; node \"$$f\" 2>/dev/null"]),
+            ("tests/new.cjs", ["bash", "-c", "export f='tests/new.cjs'; node \"$${f}\" 2>/dev/null"]),
+            ("tests/new.cjs", ["bash", "-c", "local f=\"tests/new.cjs\"; node \"$$f\" 2>/dev/null"]),
+            ("tests/new.cjs", ["bash", "-c", "dir=tests; node \"$$dir/new.cjs\" 2>/dev/null"]),
+            ("tests/new.cjs", ["bash", "-c", "dir=tests; cd \"$$dir\" && f=new.cjs; node \"$$f\" 2>/dev/null"]),
+            ("tests/new.cjs", ["bash", "-c", "f=tests/new.cjs bash -c 'node \"$$f\" 2>/dev/null'"]),
+            ("tests/new.cjs", ["env", "f=tests/new.cjs", "bash", "-c", "node \"$$f\" 2>/dev/null"]),
+            ("tests/new.sh", ["bash", "-c", "f=tests/new.sh; sh \"$$f\" 2>/dev/null"]),
+        ]
+        for (expected, cmd) in var_static_cases {
+            let static_m = missing_on_base(Options { repo: repo_var.clone(), base: "HEAD", command: cmd.clone() }, place_var, s_var, "", Overlays {})
+            assert static_m.any({ m => m.rel == expected })
+        }
+        // Single-quoted '$f', escaped \$f, subshell-local (f=...), pipeline-local f=... | cat, and unset f must NOT expand.
+        let var_noexpand_cmds: Vec<Vec<str>> = [
+            ["bash", "-c", "f=tests/new.cjs; node '$$f' 2>/dev/null"],
+            ["bash", "-c", "f=tests/new.cjs; node \"\\$$f\" 2>/dev/null"],
+            ["bash", "-c", "(f=tests/new.cjs); node \"$$f\" 2>/dev/null"],
+            ["bash", "-c", "f=tests/new.cjs | cat; node \"$$f\" 2>/dev/null"],
+            ["bash", "-c", "f=tests/new.cjs; unset f; node \"$$f\" 2>/dev/null"],
+        ]
+        for cmd in var_noexpand_cmds {
+            let static_m = missing_on_base(Options { repo: repo_var.clone(), base: "HEAD", command: cmd.clone() }, place_var, s_var, "", Overlays {})
+            assert static_m.is_empty()
+        }
+        // End-to-end suppressed-stderr shell var proof (sh + node when available).
+        let r_sh_var = prove(Options { repo: repo_var.clone(), base: "HEAD", command: ["bash", "-c", "f=tests/new.sh; sh \"$$f\" 2>/dev/null"] }, std.sys.Clock.now())?
+        assert !r_sh_var.ok && r_sh_var.exit_code == 1 && r_sh_var.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_sh_var.warnings.any({ w => w.contains("does not have tests/new.sh") && w.contains("--carry-tests tests/new.sh") })
+        let r_sh_carried = prove(Options { repo: repo_var.clone(), base: "HEAD", carry_tests: ["tests/new.sh"], command: ["bash", "-c", "f=tests/new.sh; sh \"$$f\" 2>/dev/null"] }, std.sys.Clock.now())?
+        assert !r_sh_carried.ok && r_sh_carried.exit_code == 1 && r_sh_carried.verdict == "BASE_ALREADY_GREEN"
+        let node_probe = std.sys.command("node")
+        node_probe.args = ["--version"]
+        let has_node = match try std.sys.Process.run_status(node_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        if has_node {
+            let r_node_var = prove(Options { repo: repo_var.clone(), base: "HEAD", command: ["bash", "-c", "f=tests/new.cjs; node \"$$f\" 2>/dev/null"] }, std.sys.Clock.now())?
+            assert !r_node_var.ok && r_node_var.exit_code == 1 && r_node_var.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_node_var.warnings.any({ w => w.contains("does not have tests/new.cjs") && w.contains("--carry-tests tests/new.cjs") })
+            let r_node_carried = prove(Options { repo: repo_var.clone(), base: "HEAD", carry_tests: ["tests/new.cjs"], command: ["bash", "-c", "f=tests/new.cjs; node \"$$f\" 2>/dev/null"] }, std.sys.Clock.now())?
+            assert !r_node_carried.ok && r_node_carried.exit_code == 1 && r_node_carried.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // Blocker 3: Genuine Python unittest & pytest assertions mentioning an unrelated head-only file.
+        let repo_assert = "$dir/py-assert"
+        let test_answer_src = "import unittest\nfrom pathlib import Path\nclass Test(unittest.TestCase):\n def test_answer(self):\n  self.assertEqual(int(Path('value').read_text()),42,\"Could not find 'tests/new.cjs'\")\n"
+        let _ = seeded(repo_assert, [(".gitignore", "__pycache__/\n"), ("value", "41\n"), ("test_answer.py", test_answer_src)])?
+        put(repo_assert, "value", "42\n")?
+        put(repo_assert, "tests/new.cjs", "process.exit(0)\n")?
+        if has_py {
+            let r_ut = prove(Options { repo: repo_assert.clone(), base: "HEAD", command: ["python3", "-m", "unittest", "test_answer"] }, std.sys.Clock.now())?
+            assert r_ut.ok && r_ut.exit_code == 0 && r_ut.verdict == "PROVEN_RED_TO_GREEN" && r_ut.warnings.is_empty()
+        }
+        let pytest_probe = std.sys.command("pytest")
+        pytest_probe.args = ["--version"]
+        let has_pytest = match try std.sys.Process.run_status(pytest_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        if has_pytest {
+            let r_pt = prove(Options { repo: repo_assert.clone(), base: "HEAD", command: ["pytest", "-q", "-p", "no:cacheprovider", "test_answer.py"] }, std.sys.Clock.now())?
+            assert r_pt.ok && r_pt.exit_code == 0 && r_pt.verdict == "PROVEN_RED_TO_GREEN" && r_pt.warnings.is_empty()
         }
     }
 }
