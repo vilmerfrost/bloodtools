@@ -337,11 +337,25 @@ test "shell wrapper scanner: finds -c scripts across sh, bash, zsh, dash, ksh, a
     assert find_shell_script_arg(["dash", "-c", "--", "node test.cjs"]) == .Some(3)
     assert find_shell_script_arg(["ksh", "-euo", "pipefail", "-c", "node test.cjs"]) == .Some(4)
     assert find_shell_script_arg(["/usr/bin/env", "FOO=1", "sh", "-c", "node test.cjs"]) == .Some(4)
+    assert find_shell_script_arg(["env", "--", "sh", "-c", "node test.cjs"]) == .Some(4)
+    assert find_shell_script_arg(["env", "--", "FOO=1", "sh", "-c", "node test.cjs"]) == .Some(5)
     assert find_shell_script_arg(["sh", "test.sh"]) is .None
-    assert find_env_split(["env", "-S", "sh -c 'node test.cjs'"]) is .Some(EnvSplit { text: "sh -c 'node test.cjs'", next: 3 })
-    assert find_env_split(["env", "-S", "sh -c", "node test.cjs"]) is .Some(EnvSplit { text: "sh -c", next: 3 })
-    assert find_env_split(["env", "--split-string=sh -c", "node test.cjs"]) is .Some(EnvSplit { text: "sh -c", next: 2 })
-    assert find_env_split(["env", "-Ssh -c", "node test.cjs"]) is .Some(EnvSplit { text: "sh -c", next: 2 })
+    assert find_env_split(["env", "-S", "sh -c 'node test.cjs'"], ".") is .Some(EnvSplit { text: "sh -c 'node test.cjs'", next: 3, dir: "." })
+    assert find_env_split(["env", "-S", "sh -c", "node test.cjs"], ".") is .Some(EnvSplit { text: "sh -c", next: 3, dir: "." })
+    assert find_env_split(["env", "--split-string=sh -c", "node test.cjs"], ".") is .Some(EnvSplit { text: "sh -c", next: 2, dir: "." })
+    assert find_env_split(["env", "-Ssh -c", "node test.cjs"], ".") is .Some(EnvSplit { text: "sh -c", next: 2, dir: "." })
+    assert unwrap_env(["env", "--", "node", "-e", "x"], 1, ".").next == 2
+    assert unwrap_env(["env", "-i", "-u", "FOO", "BAR=1", "--", "node", "-e", "x"], 1, ".").next == 6
+    assert unwrap_env(["env", "--", "FOO=1", "node", "-e", "x"], 1, ".").next == 3
+    let u_cd = unwrap_env(["env", "-C", "sub", "--", "node", "test.cjs"], 1, ".")
+    assert u_cd.next == 4 && u_cd.dir == "sub"
+    assert skip_shell_prefixes(["command", "--", "node", "-e", "x"]) == 2
+    assert skip_shell_prefixes(["command", "-p", "--", "node", "-e", "x"]) == 3
+    assert skip_shell_prefixes(["command", "-v", "node"]) == 3
+    assert skip_shell_prefixes(["exec", "--", "node", "-e", "x"]) == 2
+    assert skip_shell_prefixes(["exec", "-a", "foo", "--", "node", "-e", "x"]) == 4
+    assert skip_shell_prefixes(["builtin", "--", "cd", "sub"]) == 2
+    assert skip_shell_prefixes(["time", "-p", "--", "node", "-e", "x"]) == 3
     assert strip_pwd_prefix("$$PWD/test.cjs") == "test.cjs"
     assert strip_pwd_prefix("$${PWD}/test.cjs") == "test.cjs"
     assert strip_pwd_prefix("$$PWD//sub/test.cjs") == "sub/test.cjs"
@@ -433,5 +447,70 @@ test "shell wrapper missing-on-base, attached -I flags, and sibling path boundar
         assert !r_sib.head_excerpt.contains("<repo>\u{e5}") && !r_sib.head_excerpt.contains("<repo>+plus")
         assert !r_sib.command.contains("<repo>2")
         assert !r_sib.warnings.any({ w => w.contains("full path") })
+    }
+}
+
+test "cd OLDPWD swap, pushd/popd, and scoped -- across env, command, and exec" {
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-qa-recheck5")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+        // 1. cd - (OLDPWD swap), cd -- -sub / cd ./- / cd -- -, pushd/popd, and wrapper -- scoping.
+        let repo = "$dir/cd-oldpwd"
+        let _ = seeded(repo, [("app.sh", "echo 42\n"), ("sub/app.sh", "echo 42\n"), ("-sub/app.sh", "echo 42\n"), ("-/app.sh", "echo 42\n")])?
+        put(repo, "-test.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
+        put(repo, "-test.sh", "test \"$$(sh ./app.sh)\" = 42\n")?
+        put(repo, "sub/test.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
+        put(repo, "-sub/in_dash.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
+        put(repo, "-/in_dash.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
+        let _ = commit_all(repo, "add tests only")?
+        // Direct scanner check for literal `cd -- -` (resolved as directory `-`, not OLDPWD).
+        let place = bgit.repo.find(repo)?
+        let s = survey(place, "HEAD~1", "")?
+        let ctx = MissingScan { top: place.top.clone(), base_dir: ".", known: base_known_paths(s), ov: Overlays {} }
+        let seen_dash: Set<str> = Set.new()
+        let out_dash: Vec<MissingOnBase> = []
+        scan_missing_script("cd -- - && node \"$$PWD/in_dash.cjs\"", ctx, ".", 0, mut seen_dash, mut out_dash)
+        assert out_dash.len() == 1 && out_dash[0].rel == "-/in_dash.cjs" && out_dash[0].carry == "-/in_dash.cjs"
+        let cases: Vec<(str, Vec<str>)> = [
+            ("-test.cjs", ["sh", "-c", "cd -- sub && cd - && sh \"$$PWD/-test.cjs\""]),
+            ("-test.cjs", ["sh", "-c", "cd -L sub && cd -P - && sh \"$$PWD/-test.cjs\""]),
+            ("sub/test.cjs", ["sh", "-c", "cd -- sub && cd - && cd - && sh \"$$PWD/test.cjs\""]),
+            ("-sub/in_dash.cjs", ["sh", "-c", "cd -- -sub && sh \"$$PWD/in_dash.cjs\""]),
+            ("-test.cjs", ["sh", "-c", "cd -- -sub && cd - && sh \"$$PWD/-test.cjs\""]),
+            ("-/in_dash.cjs", ["sh", "-c", "cd ./- && sh \"$$PWD/in_dash.cjs\""]),
+            ("-test.cjs", ["sh", "-c", "cd ./- && cd - && sh \"$$PWD/-test.cjs\""]),
+            ("-test.cjs", ["sh", "-c", "(cd -- sub && true) && sh \"$$PWD/-test.cjs\""]),
+            ("-test.cjs", ["bash", "-c", "pushd sub >/dev/null && popd >/dev/null && sh \"$$PWD/-test.cjs\""]),
+            ("-test.sh", ["env", "--", "sh", "--", "-test.sh"]),
+            ("-test.sh", ["sh", "-c", "command -- sh -- -test.sh"]),
+            ("-test.sh", ["bash", "-c", "exec -- sh -- -test.sh"]),
+            ("-test.sh", ["env", "-S", "-- sh -- -test.sh"]),
+        ]
+        for (expected, cmd) in cases {
+            let r = prove(Options { repo: repo.clone(), base: "HEAD~1", command: cmd.clone() }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("does not have $expected") && w.contains("--carry-tests $expected") })
+        }
+        // 2. Wrapper `--` (env --, command --, exec --) must NOT leak after_dd into wrapped program flags.
+        let repo_fix = "$dir/scoped-dd"
+        let _ = seeded(repo_fix, [("app.sh", "echo 41\n")])?
+        put(repo_fix, "app.sh", "echo 42\n")?
+        put(repo_fix, "-e", "unrelated file named -e\n")?
+        put(repo_fix, "-c", "unrelated file named -c\n")?
+        let _ = commit_all(repo_fix, "fix app and add unrelated dash files")?
+        let green_cmds: Vec<Vec<str>> = [
+            ["env", "--", "sh", "-e", "-c", "test \"$$(sh ./app.sh)\" = 42"],
+            ["env", "-i", "-u", "FOO", "--", "PATH=/usr/bin:/bin", "BAR=1", "sh", "-e", "-c", "test \"$$(sh ./app.sh)\" = 42"],
+            ["env", "-S", "-- sh -e -c", "test \"$$(sh ./app.sh)\" = 42"],
+            ["sh", "-c", "command -- sh -e -c 'test \"$$(sh ./app.sh)\" = 42'"],
+            ["sh", "-c", "command -p -- sh -e -c 'test \"$$(sh ./app.sh)\" = 42'"],
+            ["bash", "-c", "exec -- sh -e -c 'test \"$$(sh ./app.sh)\" = 42'"],
+        ]
+        for cmd in green_cmds {
+            let r = prove(Options { repo: repo_fix.clone(), base: "HEAD~1", command: cmd.clone() }, std.sys.Clock.now())?
+            assert r.ok && r.exit_code == 0 && r.verdict == "PROVEN_RED_TO_GREEN"
+            assert r.warnings.is_empty()
+        }
     }
 }

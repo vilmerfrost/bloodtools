@@ -291,7 +291,87 @@ fn is_shell_keyword(w: str) -> bool {
     w == "if" || w == "then" || w == "else" || w == "elif" || w == "fi"
         || w == "do" || w == "done" || w == "while" || w == "until"
         || w == "for" || w == "in" || w == "case" || w == "esac"
-        || w == "{" || w == "}" || w == "!" || w == "time" || w == "exec" || w == "command" || w == "builtin"
+        || w == "{" || w == "}" || w == "!"
+}
+
+fn is_command_opt(arg: str) -> bool {
+    let bytes: [u8] = arg
+    if bytes.len() < 2 || bytes[0] != '-' { return false }
+    for i in 1..bytes.len() {
+        let b = bytes[i]
+        if b != 'p' && b != 'v' && b != 'V' { return false }
+    }
+    true
+}
+
+fn is_command_query(arg: str) -> bool {
+    let bytes: [u8] = arg
+    for i in 1..bytes.len() {
+        if bytes[i] == 'v' || bytes[i] == 'V' { return true }
+    }
+    false
+}
+
+fn is_exec_flags(arg: str) -> bool {
+    let bytes: [u8] = arg
+    if bytes.len() < 2 || bytes[0] != '-' { return false }
+    for i in 1..bytes.len() {
+        let b = bytes[i]
+        if b != 'c' && b != 'l' { return false }
+    }
+    true
+}
+
+fn skip_shell_prefixes(words: [str]) -> u64 {
+    let i: u64 = 0
+    while i < words.len() {
+        let w = words[i]
+        if is_shell_keyword(w) || is_env_assign(w) {
+            i += 1
+            continue
+        }
+        if w == "time" {
+            i += 1
+            while i < words.len() {
+                if words[i] == "--" { i += 1; break }
+                if words[i] == "-p" { i += 1; continue }
+                break
+            }
+            continue
+        }
+        if w == "command" {
+            i += 1
+            let query = false
+            while i < words.len() {
+                if words[i] == "--" { i += 1; break }
+                if is_command_opt(words[i]) {
+                    if is_command_query(words[i]) { query = true }
+                    i += 1
+                    continue
+                }
+                break
+            }
+            if query { return words.len() }
+            continue
+        }
+        if w == "exec" {
+            i += 1
+            while i < words.len() {
+                if words[i] == "--" { i += 1; break }
+                if words[i] == "-a" { i += 2; continue }
+                if is_exec_flags(words[i]) { i += 1; continue }
+                break
+            }
+            continue
+        }
+        if w == "builtin" {
+            i += 1
+            if i < words.len() && words[i] == "--" { i += 1 }
+            continue
+        }
+        break
+    }
+    i
 }
 
 fn all_ascii_digits(bytes: [u8]) -> bool {
@@ -435,15 +515,8 @@ fn find_shell_script_arg(argv: [str]) -> Option<u64> {
     if argv.is_empty() { return .None }
     let i: u64 = 0
     if path_basename(argv[0]) == "env" {
-        i = 1
-        while i < argv.len() {
-            let a = argv[i]
-            if a == "--" { i += 1; break }
-            if a == "-u" || a == "-C" || a == "-P" || a == "--unset" || a == "--chdir" { i += 2; continue }
-            if a == "-S" || a == "--split-string" || a.starts_with("--split-string=") || (a.starts_with("-S") && a.len() > 2) { return .None }
-            if a.starts_with("-") || is_env_assign(a) { i += 1; continue }
-            break
-        }
+        if find_env_split(argv, ".") is .Some(_) { return .None }
+        i = unwrap_env(argv, 1, ".").next
     }
     if i >= argv.len() || !is_shell_bin(argv[i]) { return .None }
     i += 1
@@ -472,37 +545,116 @@ fn find_shell_script_arg(argv: [str]) -> Option<u64> {
     if saw_c && i < argv.len() { .Some(i) } else { .None }
 }
 
-struct EnvSplit { text: str, next: u64 }
+struct EnvSplit { text: str, next: u64, dir: str }
+struct EnvUnwrap { next: u64, dir: str }
 
-/// If `argv` uses `env -S STR` / `env --split-string=STR`, returns `STR` and the index of trailing argv items.
-fn find_env_split(argv: [str]) -> Option<EnvSplit> {
+fn apply_rel_dir(cur_dir: str, raw: str) -> str {
+    let target = strip_pwd_prefix(raw)
+    if !target.is_empty() && !target.starts_with("/") && !target.starts_with("~") && !target.contains("$") {
+        let next_dir = std.path.normalize(std.path.join(cur_dir, target))
+        if !next_dir.starts_with("..") { return next_dir }
+    }
+    cur_dir.clone()
+}
+
+/// If `argv` uses `env -S STR` / `env --split-string=STR`, returns `STR`, the index of trailing argv items, and any `-C` dir.
+fn find_env_split(argv: [str], rel_dir: str) -> Option<EnvSplit> {
     if argv.is_empty() || path_basename(argv[0]) != "env" { return .None }
     let i: u64 = 1
+    let dir = rel_dir.clone()
     while i < argv.len() {
         let a = argv[i]
         if a == "--" { return .None }
         if a == "-S" || a == "--split-string" {
-            return if i + 1 < argv.len() { .Some(EnvSplit { text: argv[i + 1].clone(), next: i + 2 }) } else { .None }
+            return if i + 1 < argv.len() { .Some(EnvSplit { text: argv[i + 1].clone(), next: i + 2, dir }) } else { .None }
         }
-        if a.starts_with("--split-string=") { return .Some(EnvSplit { text: a[15..].clone(), next: i + 1 }) }
-        if a.starts_with("-S") && a.len() > 2 { return .Some(EnvSplit { text: a[2..].clone(), next: i + 1 }) }
-        if a == "-u" || a == "-C" || a == "-P" || a == "--unset" || a == "--chdir" { i += 2; continue }
+        if a.starts_with("--split-string=") {
+            return .Some(EnvSplit { text: a[15..].clone(), next: i + 1, dir })
+        }
+        if a == "-C" || a == "--chdir" {
+            if i + 1 < argv.len() { dir = apply_rel_dir(dir, argv[i + 1]); i += 2 } else { i += 1 }
+            continue
+        }
+        if a.starts_with("--chdir=") {
+            dir = apply_rel_dir(dir, a[8..].clone())
+            i += 1
+            continue
+        }
+        if a == "-u" || a == "-P" || a == "--unset" { i += 2; continue }
+        if a.starts_with("-") && !a.starts_with("--") && a.len() >= 2 {
+            let bytes: [u8] = a
+            let step: u64 = 1
+            for k in 1..bytes.len() {
+                let b = bytes[k]
+                if b == 'S' {
+                    if k + 1 < bytes.len() {
+                        return .Some(EnvSplit { text: a[k + 1..].clone(), next: i + 1, dir })
+                    }
+                    return if i + 1 < argv.len() { .Some(EnvSplit { text: argv[i + 1].clone(), next: i + 2, dir }) } else { .None }
+                }
+                if b == 'C' {
+                    if k + 1 < bytes.len() { dir = apply_rel_dir(dir, a[k + 1..].clone()) }
+                    else if i + 1 < argv.len() { dir = apply_rel_dir(dir, argv[i + 1]); step = 2 }
+                    break
+                }
+                if b == 'u' || b == 'P' {
+                    if k + 1 == bytes.len() { step = 2 }
+                    break
+                }
+                if b != 'i' && b != '0' && b != 'v' { break }
+            }
+            i += step
+            continue
+        }
         if a.starts_with("-") || is_env_assign(a) { i += 1; continue }
         break
     }
     .None
 }
 
-fn skip_env_args(argv: [str], start: u64) -> u64 {
+fn unwrap_env(argv: [str], start: u64, rel_dir: str) -> EnvUnwrap {
     let i = start
+    let dir = rel_dir.clone()
     while i < argv.len() {
         let a = argv[i]
-        if a == "--" { return i + 1 }
-        if a == "-u" || a == "-C" || a == "-P" || a == "--unset" || a == "--chdir" { i += 2; continue }
+        if a == "--" {
+            i += 1
+            while i < argv.len() && is_env_assign(argv[i]) { i += 1 }
+            break
+        }
+        if a == "-C" || a == "--chdir" {
+            if i + 1 < argv.len() { dir = apply_rel_dir(dir, argv[i + 1]); i += 2 } else { i += 1 }
+            continue
+        }
+        if a.starts_with("--chdir=") {
+            dir = apply_rel_dir(dir, a[8..].clone())
+            i += 1
+            continue
+        }
+        if a == "-u" || a == "-P" || a == "--unset" { i += 2; continue }
+        if a.starts_with("-") && !a.starts_with("--") && a.len() >= 2 {
+            let bytes: [u8] = a
+            let step: u64 = 1
+            for k in 1..bytes.len() {
+                let b = bytes[k]
+                if b == 'C' {
+                    if k + 1 < bytes.len() { dir = apply_rel_dir(dir, a[k + 1..].clone()) }
+                    else if i + 1 < argv.len() { dir = apply_rel_dir(dir, argv[i + 1]); step = 2 }
+                    break
+                }
+                if b == 'u' || b == 'P' {
+                    if k + 1 == bytes.len() { step = 2 }
+                    break
+                }
+                if b != 'i' && b != '0' && b != 'v' { break }
+            }
+            i += step
+            continue
+        }
         if a.starts_with("-") || is_env_assign(a) { i += 1; continue }
         break
     }
-    i
+    EnvUnwrap { next: i, dir }
 }
 
 fn strip_pwd_prefix(raw: str) -> str {
@@ -558,8 +710,8 @@ priv fn check_missing_candidate(
 fn scan_missing_argv(
     argv: [str], ctx: MissingScan, rel_dir: str, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
-    if argv.is_empty() || depth > 4 { return }
-    if find_env_split(argv) is .Some(split) {
+    if argv.is_empty() || depth > 8 { return }
+    if find_env_split(argv, rel_dir) is .Some(split) {
         let parsed = parse_shell_items(split.text)
         let tail = if split.next < argv.len() { argv[split.next..].to_vec() } else { Vec.new<str>() }
         let cmds: Vec<Vec<str>> = []
@@ -567,9 +719,9 @@ fn scan_missing_argv(
             if item is .Cmd { words } { cmds.push(words.clone()) }
         }
         if cmds.is_empty() {
-            let start = skip_env_args(tail, 0)
-            if start < tail.len() {
-                scan_missing_argv(tail[start..].to_vec(), ctx, rel_dir, depth + 1, mut seen, mut out)
+            let u = unwrap_env(tail, 0, split.dir)
+            if u.next < tail.len() {
+                scan_missing_argv(tail[u.next..].to_vec(), ctx, u.dir, depth + 1, mut seen, mut out)
             }
             return
         }
@@ -578,10 +730,17 @@ fn scan_missing_argv(
             if idx + 1 == cmds.len() {
                 for extra in tail { combined.push(extra.clone()) }
             }
-            let start = skip_env_args(combined, 0)
-            if start < combined.len() {
-                scan_missing_argv(combined[start..].to_vec(), ctx, rel_dir, depth + 1, mut seen, mut out)
+            let u = unwrap_env(combined, 0, split.dir)
+            if u.next < combined.len() {
+                scan_missing_argv(combined[u.next..].to_vec(), ctx, u.dir, depth + 1, mut seen, mut out)
             }
+        }
+        return
+    }
+    if path_basename(argv[0]) == "env" {
+        let u = unwrap_env(argv, 1, rel_dir)
+        if u.next < argv.len() {
+            scan_missing_argv(argv[u.next..].to_vec(), ctx, u.dir, depth + 1, mut seen, mut out)
         }
         return
     }
@@ -597,21 +756,28 @@ fn scan_missing_argv(
     }
 }
 
+struct SubshellState { cur: str, prev: str, pushd: Vec<str> }
+
 fn scan_missing_script(
     script: str, ctx: MissingScan, initial_dir: str, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
-    if depth > 4 { return }
+    if depth > 8 { return }
     let cur_dir = initial_dir.clone()
-    let dir_stack: Vec<str> = []
+    let prev_dir = initial_dir.clone()
+    let pushd_stack: Vec<str> = []
+    let sub_stack: Vec<SubshellState> = []
     for item in parse_shell_items(script) {
         match item {
-            .EnterSub => { dir_stack.push(cur_dir.clone()) },
-            .LeaveSub => { if (try dir_stack.pop()) is .Ok(prev) { cur_dir = prev } },
-            .Cmd { words } => {
-                let start: u64 = 0
-                while start < words.len() && (is_shell_keyword(words[start]) || is_env_assign(words[start])) {
-                    start += 1
+            .EnterSub => { sub_stack.push(SubshellState { cur: cur_dir.clone(), prev: prev_dir.clone(), pushd: pushd_stack.clone() }) },
+            .LeaveSub => {
+                if (try sub_stack.pop()) is .Ok(saved) {
+                    cur_dir = saved.cur
+                    prev_dir = saved.prev
+                    pushd_stack = saved.pushd
                 }
+            },
+            .Cmd { words } => {
+                let start = skip_shell_prefixes(words)
                 if start >= words.len() { continue }
                 let sub = words[start..].to_vec()
                 let cmd = sub[0].clone()
@@ -626,11 +792,63 @@ fn scan_missing_script(
                         break
                     }
                     if ci < sub.len() {
-                        let target = strip_pwd_prefix(sub[ci])
-                        let from_pwd = target != sub[ci]
+                        if (!saw_dd && sub[ci] == "-") || sub[ci] == "$$OLDPWD" || sub[ci] == "$${OLDPWD}" {
+                            let old_cur = cur_dir.clone()
+                            cur_dir = prev_dir.clone()
+                            prev_dir = old_cur
+                        } else {
+                            let target = strip_pwd_prefix(sub[ci])
+                            let from_pwd = target != sub[ci]
+                            if !target.is_empty() && (saw_dd || from_pwd || !target.starts_with("-")) && !target.starts_with("/") && !target.starts_with("~") && !target.contains("$") {
+                                let next_dir = std.path.normalize(std.path.join(cur_dir, target))
+                                if !next_dir.starts_with("..") {
+                                    prev_dir = cur_dir.clone()
+                                    cur_dir = next_dir
+                                }
+                            }
+                        }
+                    }
+                    continue
+                }
+                if cmd == "pushd" {
+                    let pi: u64 = 1
+                    let saw_dd = false
+                    let no_cd = false
+                    while pi < sub.len() {
+                        if sub[pi] == "--" { saw_dd = true; pi += 1; break }
+                        if sub[pi] == "-n" { no_cd = true; pi += 1; continue }
+                        break
+                    }
+                    if !no_cd && pi < sub.len() {
+                        let target = strip_pwd_prefix(sub[pi])
+                        let from_pwd = target != sub[pi]
                         if !target.is_empty() && (saw_dd || from_pwd || !target.starts_with("-")) && !target.starts_with("/") && !target.starts_with("~") && !target.contains("$") {
                             let next_dir = std.path.normalize(std.path.join(cur_dir, target))
-                            if !next_dir.starts_with("..") { cur_dir = next_dir }
+                            if !next_dir.starts_with("..") {
+                                pushd_stack.push(cur_dir.clone())
+                                prev_dir = cur_dir.clone()
+                                cur_dir = next_dir
+                            }
+                        }
+                    } else if !no_cd && pi >= sub.len() {
+                        if (try pushd_stack.pop()) is .Ok(top) {
+                            pushd_stack.push(cur_dir.clone())
+                            prev_dir = cur_dir.clone()
+                            cur_dir = top
+                        }
+                    }
+                    continue
+                }
+                if cmd == "popd" {
+                    let no_cd = false
+                    for pi in 1..sub.len() {
+                        if sub[pi] == "--" { break }
+                        if sub[pi] == "-n" { no_cd = true }
+                    }
+                    if !no_cd {
+                        if (try pushd_stack.pop()) is .Ok(top) {
+                            prev_dir = cur_dir.clone()
+                            cur_dir = top
                         }
                     }
                     continue

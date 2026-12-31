@@ -404,18 +404,22 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
         std.sys.Fs.make_dir_all(shim_dir)?
         let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$shim_dir/node"), .CreateNew, 493)?
         defer std.sys.Fs.close_quiet(move fd)
-        std.sys.Fs.write_all(fd, "#!/bin/sh\nif [ \"$$1\" = \"--\" ]; then shift; fi\ntest -f \"$$1\"\n")?
+        std.sys.Fs.write_all(fd, "#!/bin/sh\nif [ \"$$1\" = \"-e\" ]; then\n  test \"$$(cat ./app.cjs)\" = \"module.exports = 1\"\n  exit $$?\nfi\nif [ \"$$1\" = \"--\" ]; then shift; fi\ntest -f \"$$1\"\n")?
     } catch { e => fail broken(e) }
     let orig_path = ""
     for kv in room.bin.vars {
         if kv.starts_with("PATH=") { orig_path = kv[5..].clone(); break }
     }
     let path_env = if orig_path.is_empty() { "PATH=$shim_dir:/usr/bin:/bin" } else { "PATH=$shim_dir:$orig_path" }
+    put(room.repo, "app.cjs", "module.exports = 0\n")?
     put(room.repo, "sub/app.cjs", "module.exports = 42\n")?
-    let _ = commit_all(room.repo, "track sub/app.cjs")?
+    put(room.repo, "-sub/app.cjs", "module.exports = 42\n")?
+    let _ = commit_all(room.repo, "track app.cjs, sub/app.cjs, and -sub/app.cjs")?
     put(room.repo, "test.cjs", "console.log('ok')\n")?
     put(room.repo, "-test.cjs", "console.log('ok')\n")?
+    put(room.repo, "-test.sh", "exit 0\n")?
     put(room.repo, "sub/test.cjs", "console.log('ok')\n")?
+    put(room.repo, "-sub/dashdir.cjs", "console.log('ok')\n")?
     let _ = commit_all(room.repo, "add test only")?
     let ran = call(room, ["--repo", room.repo.clone(), "--base", "HEAD~1", "--json", "--", "sh", "-c", "node test.cjs"], ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
     must(ran.code == 1, "shell wrapper exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
@@ -436,6 +440,13 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
         ("sh -c 'cd -L sub && node \"$$PWD/test.cjs\"'", "sub/test.cjs", ["sh", "-c", "cd -L sub && node \"$$PWD/test.cjs\""]),
         ("sh -c 'cd -P sub && node \"$$PWD/test.cjs\"'", "sub/test.cjs", ["sh", "-c", "cd -P sub && node \"$$PWD/test.cjs\""]),
         ("sh -c 'cd -L -- sub && node \"$$PWD/test.cjs\"'", "sub/test.cjs", ["sh", "-c", "cd -L -- sub && node \"$$PWD/test.cjs\""]),
+        ("sh -c 'cd -- sub && cd - && node \"$$PWD/-test.cjs\"'", "-test.cjs", ["sh", "-c", "cd -- sub && cd - && node \"$$PWD/-test.cjs\""]),
+        ("sh -c 'cd -- sub && cd - && cd - && node \"$$PWD/test.cjs\"'", "sub/test.cjs", ["sh", "-c", "cd -- sub && cd - && cd - && node \"$$PWD/test.cjs\""]),
+        ("sh -c 'cd -L sub && cd -P - && node \"$$PWD/-test.cjs\"'", "-test.cjs", ["sh", "-c", "cd -L sub && cd -P - && node \"$$PWD/-test.cjs\""]),
+        ("sh -c 'cd -- -sub && node \"$$PWD/dashdir.cjs\"'", "-sub/dashdir.cjs", ["sh", "-c", "cd -- -sub && node \"$$PWD/dashdir.cjs\""]),
+        ("env -- sh -- -test.sh", "-test.sh", ["env", "--", "sh", "--", "-test.sh"]),
+        ("sh -c 'command -- sh -- -test.sh'", "-test.sh", ["sh", "-c", "command -- sh -- -test.sh"]),
+        ("bash -c 'exec -- sh -- -test.sh'", "-test.sh", ["bash", "-c", "exec -- sh -- -test.sh"]),
     ]
     for (label, expected_carry, extra_cmd) in extra_cases {
         let cli_args: Vec<str> = ["--repo", room.repo.clone(), "--base", "HEAD~1", "--json", "--"]
@@ -455,6 +466,23 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
         for tok in carried_cmd { cli_args.push(tok.clone()) }
         let ran_carried = call(room, cli_args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
         must(ran_carried.code == 1 && ran_carried.out.contains("BASE_ALREADY_GREEN"), "$label did not return BASE_ALREADY_GREEN: ${ran_carried.out}")?
+    }
+    // 1b. Wrapper `--` (`env --`, `command --`, `exec --`) must not leak after_dd into wrapped program flags (e.g. `node -e` with an unrelated new file `-e`).
+    put(room.repo, "app.cjs", "module.exports = 1\n")?
+    put(room.repo, "-e", "unrelated file named -e\n")?
+    let _ = commit_all(room.repo, "fix app.cjs and add unrelated -e")?
+    let scoped_green_cases: Vec<(str, Vec<str>)> = [
+        ("env -- node -e", ["env", "--", "node", "-e", "process.exit(1-require(\"./app.cjs\"))"]),
+        ("command -- node -e", ["sh", "-c", "command -- node -e 'process.exit(1-require(\"./app.cjs\"))'"]),
+        ("exec -- node -e", ["bash", "-c", "exec -- node -e 'process.exit(1-require(\"./app.cjs\"))'"]),
+    ]
+    for (label, gcmd) in scoped_green_cases {
+        let cli_args: Vec<str> = ["--repo", room.repo.clone(), "--base", "HEAD~1", "--json", "--"]
+        for tok in gcmd { cli_args.push(tok.clone()) }
+        let ran_g = call(room, cli_args, ["BLOODTOOLS_TELEMETRY=0", path_env.clone()])?
+        must(ran_g.code == 0, "$label exit ${ran_g.code} in place of 0: ${ran_g.err}${ran_g.out}")?
+        let rg = std.json.decode<Receipt>(ran_g.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
+        must(rg.ok && rg.verdict == "PROVEN_RED_TO_GREEN" && rg.warnings.is_empty(), "$label did not prove red-to-green cleanly: ${ran_g.out}")?
     }
     // 2. Attached compiler flags (`-I$PWD/include`) scrub checkout paths in base_excerpt, head_excerpt, and command.
     let r_flag = proof(room, ["--base", "HEAD"], ["sh", "-c", "echo \"-I$$PWD/include\" >&2; exit 1", "sh", "-I${room.repo}/include"], 1, "HEAD_FAILED")?
