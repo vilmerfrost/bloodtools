@@ -174,6 +174,8 @@ pub fn prove(o: Options, started: u64) -> Receipt
     if !o.expect_base_pass && !done.base.timed_out && !done.head.timed_out && done.head.code == 0 && done.base.code != 0 {
         let dyn_missing = dynamic_missing_on_base(o.command, place, s, folder, ov, "$dir/base.log", done.san, missing)
         for m in dyn_missing { missing.push(m.clone()) }
+        let cf = CfCtx { o: o.clone(), place: place.clone(), s: s.clone(), folder: folder.clone(), ov: ov.clone(), vars: vars.clone(), home: home.clone(), root: root.clone(), dir: dir.clone() }
+        missing = empirical_verify(cf, done.base.code, "$dir/base.log", done.san, move missing)
     }
     let verdict = decide(o.expect_base_pass, done.base, done.head, !missing.is_empty())
     let keep = o.keep_base && verdict.exit() != 0
@@ -248,7 +250,7 @@ fn overlaid(rel: str, ov: Overlays) -> bool {
     false
 }
 
-struct MissingOnBase { rel: str, carry: str }
+struct MissingOnBase { rel: str, carry: str, guarded: bool = false }
 
 fn strip_test_suffix(raw: str) -> str {
     // `tests/test_a.py::test_b` names `tests/test_a.py`.
@@ -392,7 +394,7 @@ struct ShellSeg { text: str, kind: SegKind }
 struct ShellWord { segs: Vec<ShellSeg> }
 
 enum ShellItem {
-    Cmd { words: Vec<ShellWord>, in_pipe: bool },
+    Cmd { words: Vec<ShellWord>, in_pipe: bool, or_guarded: bool = false },
     EnterSub,
     LeaveSub,
 }
@@ -828,7 +830,7 @@ fn parse_shell_items(script: str) -> Vec<ShellItem> {
             let is_pipe_err = is_pipe && i + 1 < bytes.len() && bytes[i + 1] == '&'
             let is_bg = b == '&' && !is_and
             if !words.is_empty() {
-                items.push(.Cmd { words: std.mem.replace(mut words, Vec.new<ShellWord>()), in_pipe: after_pipe || is_pipe || is_bg })
+                items.push(.Cmd { words: std.mem.replace(mut words, Vec.new<ShellWord>()), in_pipe: after_pipe || is_pipe || is_bg, or_guarded: is_or })
             }
             skip_next = false
             if b == '(' { items.push(.EnterSub); after_pipe = false; i += 1 }
@@ -874,7 +876,7 @@ fn parse_shell_items(script: str) -> Vec<ShellItem> {
         i += 1
     }
     finish_shell_word(mut cur, mut segs, mut in_word, mut quoted, mut skip_next, mut words)
-    if !words.is_empty() { items.push(.Cmd { words, in_pipe: after_pipe }) }
+    if !words.is_empty() { items.push(.Cmd { words, in_pipe: after_pipe, or_guarded: false }) }
     items
 }
 
@@ -1802,6 +1804,23 @@ fn unwrap_leading_evals(sub: [str], globs: [bool]) -> (u64, u64) {
     (ei, steps)
 }
 
+priv fn is_passive_builtin(cmd: str) -> bool {
+    let base = path_basename(cmd)
+    base == "echo" || base == "printf" || base == "true" || base == ":"
+}
+
+priv fn merge_missing(mut seen: Set<str>, mut out: Vec<MissingOnBase>, items: [MissingOnBase], item_guarded: bool) {
+    for m in items {
+        if seen.insert(m.rel.clone()) {
+            out.push(MissingOnBase { rel: m.rel.clone(), carry: m.carry.clone(), guarded: item_guarded || m.guarded })
+        } else if !item_guarded && !m.guarded {
+            for i in 0..out.len() {
+                if out[i].rel == m.rel { out[i].guarded = false }
+            }
+        }
+    }
+}
+
 fn scan_missing_script_state(
     script: str, ctx: MissingScan, mut st: DirState, depth: u64, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
@@ -1815,11 +1834,14 @@ fn scan_missing_script_state(
             .LeaveSub => {
                 if (try sub_stack.pop()) is .Ok(saved) { st = saved }
             },
-            .Cmd { words, in_pipe } => {
+            .Cmd { words, in_pipe, or_guarded } => {
                 let wi: u64 = 0
                 let cmd_negated = false
+                let cond_guarded = false
                 while wi < words.len() && is_unquoted_keyword(words[wi]) {
-                    if words[wi].segs[0].text == "!" { cmd_negated = !cmd_negated }
+                    let kw = words[wi].segs[0].text
+                    if kw == "!" { cmd_negated = !cmd_negated }
+                    else if kw == "if" || kw == "elif" || kw == "while" || kw == "until" { cond_guarded = true }
                     wi += 1
                 }
                 if wi >= words.len() { continue }
@@ -1877,11 +1899,13 @@ fn scan_missing_script_state(
                 let start = skip_shell_prefixes(expanded)
                 for p in 0..start {
                     if expanded[p] == "!" { cmd_negated = !cmd_negated }
+                    else if expanded[p] == "if" || expanded[p] == "elif" || expanded[p] == "while" || expanded[p] == "until" { cond_guarded = true }
                 }
                 if start >= expanded.len() { continue }
                 let sub = expanded[start..].to_vec()
                 let sub_globs = glob_flags[start..].to_vec()
                 let cmd = sub[0].clone()
+                let item_guarded = or_guarded || cond_guarded || is_passive_builtin(cmd)
                 if cmd == "eval" {
                     let (eval_sub, eval_globs) = if prefix_new_keys.is_empty() {
                         (sub, sub_globs)
@@ -1895,29 +1919,35 @@ fn scan_missing_script_state(
                     let (ei, _) = unwrap_leading_evals(eval_sub, eval_globs)
                     if ei < eval_sub.len() {
                         let eval_script = std.text.join(eval_sub[ei..].to_vec(), " ")
+                        let eval_seen: Set<str> = Set.new()
+                        let eval_out: Vec<MissingOnBase> = []
                         if depth >= MAX_SHELL_DEPTH {
                             if eval_script != script {
                                 let rem = eval_sub[ei..].to_vec()
                                 let rem_globs = eval_globs[ei..].to_vec()
-                                scan_missing_argv_ex(rem, rem_globs, ctx, st.cur, st.prev, cmd_vars, MAX_SHELL_DEPTH, mut seen, mut out)
+                                scan_missing_argv_ex(rem, rem_globs, ctx, st.cur, st.prev, cmd_vars, MAX_SHELL_DEPTH, mut eval_seen, mut eval_out)
                             }
                         } else if !in_pipe && !saw_assign {
-                            scan_missing_script_state(eval_script, ctx, mut st, depth + 1, mut seen, mut out)
+                            scan_missing_script_state(eval_script, ctx, mut st, depth + 1, mut eval_seen, mut eval_out)
                         } else {
                             let eval_st = DirState { cur: st.cur.clone(), prev: st.prev.clone(), stack: st.stack.clone(), vars: cmd_vars, pos_args: st.pos_args.clone() }
-                            scan_missing_script_state(eval_script, ctx, mut eval_st, depth + 1, mut seen, mut out)
+                            scan_missing_script_state(eval_script, ctx, mut eval_st, depth + 1, mut eval_seen, mut eval_out)
                             if !in_pipe {
                                 st.cur = eval_st.cur
                                 st.prev = eval_st.prev
                                 st.stack = eval_st.stack
                             }
                         }
+                        merge_missing(mut seen, mut out, eval_out, item_guarded)
                     }
                     continue
                 }
                 if cmd == "test" || cmd == "[" || cmd == "[[" {
                     if !cmd_negated {
-                        scan_shell_test_builtin(sub, sub_globs, ctx, st.cur, st.prev, mut seen, mut out)
+                        let local_seen: Set<str> = Set.new()
+                        let local_out: Vec<MissingOnBase> = []
+                        scan_shell_test_builtin(sub, sub_globs, ctx, st.cur, st.prev, mut local_seen, mut local_out)
+                        merge_missing(mut seen, mut out, local_out, item_guarded)
                     }
                     continue
                 }
@@ -1933,7 +1963,10 @@ fn scan_missing_script_state(
                     if !in_pipe { apply_popd(sub, ctx, mut st) }
                     continue
                 }
-                scan_missing_argv_ex(sub, sub_globs, ctx, st.cur, st.prev, cmd_vars, depth, mut seen, mut out)
+                let local_seen: Set<str> = Set.new()
+                let local_out: Vec<MissingOnBase> = []
+                scan_missing_argv_ex(sub, sub_globs, ctx, st.cur, st.prev, cmd_vars, depth, mut local_seen, mut local_out)
+                merge_missing(mut seen, mut out, local_out, item_guarded)
             },
         }
     }

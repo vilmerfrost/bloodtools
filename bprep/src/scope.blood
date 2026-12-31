@@ -65,6 +65,12 @@ fn wanted_files(top: str, files: [str], known: Map<str, u64>) -> Vec<str> needs 
 }
 
 fn collect(o: Options) -> Scope needs { std.sys.Env, std.sys.Fs, std.tasks.Tasks } fails { Refusal } {
+    let repo_st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(o.repo)) catch {
+        std.sys.IoError { .. } => fail Refusal { why: "--repo ${shown_path(o.repo)} does not exist" },
+    }
+    if !(repo_st.kind is .Dir) {
+        fail Refusal { why: "--repo ${shown_path(o.repo)} is not a directory" }
+    }
     let place = bgit.repo.find(o.repo) catch { bgit.GitError { .. } => fail Refusal { why: "--repo does not lie in a Git repository" } }
     if place.top.is_empty() { fail Refusal { why: "a bare repository has no files to check" } }
     let r = bgit.open_at(place, bgit.Options { settings: settings_dir() }) catch { e => fail git_refusal(e) }

@@ -1158,3 +1158,109 @@ test "astra stress #4: shell param/pwd/positional/glob expansions, Node relative
         }
     }
 }
+
+test "empirical counterfactual verification eliminates Stress #5 false proofs and false rejections" {
+    assert is_test_like_path("tests/new.sh")
+    assert is_test_like_path("tests/new.test.js")
+    assert is_test_like_path("tests/new.json")
+    assert is_test_like_path("pkg/__tests__/a.js")
+    assert is_test_like_path("spec/helper.rb")
+    assert is_test_like_path("t/01.t")
+    assert is_test_like_path("test_login.py")
+    assert is_test_like_path("foo_test.go")
+    assert is_test_like_path("foo.test.ts")
+    assert is_test_like_path("foo.spec.js")
+    assert !is_test_like_path("src/helper.py")
+    assert !is_test_like_path("lib/app.ts")
+    assert !is_test_like_path("value")
+
+    assert normalize_timing_line("  duration_ms: 0.521542") == "  duration_ms: <DUR>"
+    assert normalize_timing_line("# duration_ms 92.760333") == "# duration_ms <DUR>"
+    assert normalize_timing_line("✖ report (0.292125ms)") == "✖ report (<DUR>)"
+    assert normalize_timing_line("Ran 1 test in 0.001s") == "Ran 1 test in <DUR>"
+    assert normalize_timing_line("=== 1 failed in 0.03s ===") == "=== 1 failed in <DUR> ==="
+    assert normalize_timing_line("Error: FAIL: expected tests/new.sh: No such file or directory") == "Error: FAIL: expected tests/new.sh: No such file or directory"
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-astra-stress5")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        // 1. All 5 Stress #5 P0 false proofs (+ multi-file bisection and JSON require).
+        let repo_fp = "$dir/false-proofs"
+        let _ = seeded(repo_fp, [("tests/keep.txt", "keep\n"), ("value", "41\n")])?
+        put(repo_fp, "tests/new.sh", "exit 0\n")?
+        put(repo_fp, "tests/new.test.js", "module.exports = { ok: true }\n")?
+        put(repo_fp, "tests/new.json", "{\"ok\": true}\n")?
+        put(repo_fp, "tests/extra1.sh", "exit 0\n")?
+        put(repo_fp, "tests/extra2.sh", "exit 0\n")?
+        put(repo_fp, "tests/extra3.sh", "exit 0\n")?
+
+        let fp_cases: Vec<(str, Vec<str>)> = [
+            ("tests/new.sh", ["bash", "-c", "for name in new; do test -f \"tests/$$name.sh\"; done"]),
+            ("tests/new.sh", ["bash", "-c", "bash \"$$(printf %s tests/new.sh)\" 2>/dev/null"]),
+            ("tests/new.sh", ["bash", "-c", "for file in new; do bash \"tests/$$file.sh\" 2>/dev/null; done"]),
+            ("tests/new.sh", ["bash", "-c", "cd \"$$(dirname tests/new.sh)\" && bash new.sh 2>/dev/null"]),
+            // Combo: guarded false-alarm `tests/extra1.sh` + hidden real false-proof `tests/new.sh`.
+            ("tests/new.sh", ["bash", "-c", "test -f tests/extra1.sh || :; for name in new; do test -f \"tests/$$name.sh\"; done"]),
+        ]
+        let node_probe = std.sys.command("node")
+        node_probe.args = ["--version"]
+        let has_node = match try std.sys.Process.run_status(node_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        if has_node {
+            fp_cases.push(("tests/new.test.js", ["bash", "-c", "node -e 'require(\"./tests/new.test.js\")' 2>/dev/null"]))
+            fp_cases.push(("tests/new.json", ["bash", "-c", "node -e 'require(\"./tests/new\")' 2>/dev/null"]))
+        }
+        for (expected, cmd) in fp_cases {
+            let r = prove(Options { repo: repo_fp.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("does not have $expected") && w.contains("--carry-tests $expected") })
+            // Bisection must pinpoint the exact single culprit among the 6 head-only test files.
+            assert r.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1
+            let rc = prove(Options { repo: repo_fp.clone(), base: "HEAD", carry_tests: [expected.clone()], command: cmd.clone() }, std.sys.Clock.now())?
+            assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // 2. All 3 Stress #5 P1 genuine-fix controls must prove cleanly (`PROVEN_RED_TO_GREEN`, exit 0, 0 warnings).
+        let repo_ok = "$dir/genuine-fixes"
+        let report_js = "const fs = require('node:fs');\nconst test = require('node:test');\ntest('report', () => {\n  if (fs.readFileSync('value', 'utf8').trim() !== '42') {\n    throw new Error('FAIL: expected tests/new.sh: No such file or directory');\n  }\n});\n"
+        let _ = seeded(repo_ok, [("value", "41\n"), ("tests/report.test.js", report_js)])?
+        put(repo_ok, "value", "42\n")?
+        put(repo_ok, "tests/new.sh", "exit 0\n")?
+        let ok_cases: Vec<Vec<str>> = [
+            ["bash", "-c", "test \"$$(cat value)\" = 42 || { echo tests/new.sh; exit 1; }"],
+            ["bash", "-c", "test -f tests/new.sh || :; test \"$$(cat value)\" = 42"],
+        ]
+        if has_node {
+            ok_cases.push(["node", "--test", "--test-reporter=tap", "tests/report.test.js"])
+            ok_cases.push(["node", "--test", "--test-reporter=spec", "tests/report.test.js"])
+        }
+        for cmd in ok_cases {
+            let r = prove(Options { repo: repo_ok.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?
+            assert r.ok && r.exit_code == 0 && r.verdict == "PROVEN_RED_TO_GREEN" && r.warnings.is_empty()
+        }
+
+        // 3. Conservative refusal controls: uncarried real regression test (incl. suppressed stderr) stays refused.
+        put(repo_ok, "tests/new_reg.sh", "test \"$$(cat value)\" = 42\n")?
+        let r_reg = prove(Options { repo: repo_ok.clone(), base: "HEAD", command: ["bash", "tests/new_reg.sh"] }, std.sys.Clock.now())?
+        assert !r_reg.ok && r_reg.exit_code == 1 && r_reg.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_reg.warnings.any({ w => w.contains("--carry-tests tests/new_reg.sh") })
+        let r_reg_ok = prove(Options { repo: repo_ok.clone(), base: "HEAD", carry_tests: ["tests/new_reg.sh"], command: ["bash", "tests/new_reg.sh"] }, std.sys.Clock.now())?
+        assert r_reg_ok.ok && r_reg_ok.exit_code == 0 && r_reg_ok.verdict == "PROVEN_RED_TO_GREEN"
+        if has_node {
+            put(repo_ok, "tests/new_reg.test.js", "const fs = require('node:fs'); process.exit(fs.readFileSync('value', 'utf8').trim() === '42' ? 0 : 1);\n")?
+            let r_sup = prove(Options { repo: repo_ok.clone(), base: "HEAD", command: ["bash", "-c", "node tests/new_reg.test.js 2>/dev/null"] }, std.sys.Clock.now())?
+            assert !r_sup.ok && r_sup.exit_code == 1 && r_sup.verdict == "UNPROVEN_MISSING_ON_BASE"
+            let r_sup_ok = prove(Options { repo: repo_ok.clone(), base: "HEAD", carry_tests: ["tests/new_reg.test.js"], command: ["bash", "-c", "node tests/new_reg.test.js 2>/dev/null"] }, std.sys.Clock.now())?
+            assert r_sup_ok.ok && r_sup_ok.exit_code == 0 && r_sup_ok.verdict == "PROVEN_RED_TO_GREEN"
+        }
+
+        // 4. Genuine fix adding a brand-new non-test production helper `src/helper.sh` called by edited `src/app.sh` proves cleanly.
+        let repo_prod = "$dir/new-prod-module"
+        let _ = seeded(repo_prod, [("src/app.sh", "echo 41\n"), ("tests/existing.sh", "test \"$$(sh src/app.sh)\" = 42\n")])?
+        put(repo_prod, "src/helper.sh", "echo 42\n")?
+        put(repo_prod, "src/app.sh", "sh src/helper.sh\n")?
+        let r_prod = prove(Options { repo: repo_prod.clone(), base: "HEAD", command: ["bash", "tests/existing.sh"] }, std.sys.Clock.now())?
+        assert r_prod.ok && r_prod.exit_code == 0 && r_prod.verdict == "PROVEN_RED_TO_GREEN" && r_prod.warnings.is_empty()
+    }
+}

@@ -400,7 +400,7 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     let canonical_repo = std.sys.Fs.resolve(room.repo) ?? room.repo.clone()
     // 1. Shell wrapper running a commit-added passing test (`sh -c 'node test.cjs'`) must fail closed.
     let shim_dir = "${room.out}/bin"
-    let node_shim = "#!/bin/sh\nif [ \"$$1\" = \"-e\" ]; then\n  test \"$$(cat ./app.cjs)\" = \"module.exports = 1\"\n  exit $$?\nfi\nif [ \"$$1\" = \"--test\" ]; then\n  shift\n  tap=0\n  if [ \"$$1\" = \"--test-reporter=tap\" ]; then tap=1; shift; fi\n  if [ \"$$1\" = \"--test-reporter=spec\" ]; then shift; fi\n  if [ \"$$1\" = \"--\" ]; then shift; fi\n  if [ ! -f \"$$1\" ]; then\n    echo \"Could not find '$$1'\" >&2\n    exit 1\n  fi\n  if [ \"$$1\" = \"tests/index.test.js\" ]; then\n    if [ ! -f \"tests/new.test.js\" ]; then\n      if [ \"$$tap\" = \"1\" ]; then\n        printf \"TAP version 13\\n# Error: Cannot find module './new.test.js'\\n# Require stack:\\n# - %s/tests/index.test.js\\n# Subtest: tests/index.test.js\\nnot ok 1 - tests/index.test.js\\n  ---\\n  failureType: 'testCodeFailure'\\n  error: 'test failed'\\n  code: 'ERR_TEST_FAILURE'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      else\n        printf \"Error: Cannot find module './new.test.js'\\nRequire stack:\\n- %s/tests/index.test.js\\n\" \"$$PWD\" >&2\n      fi\n      exit 1\n    fi\n  fi\n  if [ \"$$1\" = \"tests/esm.test.mjs\" ]; then\n    if [ ! -f \"tests/new.test.mjs\" ]; then\n      if [ \"$$tap\" = \"1\" ]; then\n        printf \"TAP version 13\\n# Error [ERR_MODULE_NOT_FOUND]: Cannot find module './new.test.mjs' imported from %s/tests/esm.test.mjs\\nnot ok 1 - tests/esm.test.mjs\\n1..1\\n\" \"$$PWD\"\n      else\n        printf \"Error [ERR_MODULE_NOT_FOUND]: Cannot find module './new.test.mjs' imported from %s/tests/esm.test.mjs\\n\" \"$$PWD\" >&2\n      fi\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_check.cjs\" ]; then\n    if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then\n      printf \"TAP version 13\\n# Subtest: lookup\\nnot ok 1 - lookup\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_check.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: |-\\n    Could not find 'alice'\\n  code: 'ERR_ASSERTION'\\n  name: 'AssertionError'\\n  expected: 1\\n  actual: 0\\n  operator: '=='\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_missing.cjs\" ]; then\n    if [ ! -f \"./sub/test.cjs\" ]; then\n      printf \"TAP version 13\\n# Subtest: missing_helper\\nnot ok 1 - missing_helper\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_missing.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: |-\\n    Cannot find module './sub/test.cjs'\\n  code: 'ERR_MODULE_NOT_FOUND'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_generic_missing.cjs\" ]; then\n    if [ ! -f \"tests/assert_eq_test.cjs\" ]; then\n      printf \"TAP version 13\\n# Subtest: missing_file_error\\nnot ok 1 - missing_file_error\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_generic_missing.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: \\\"Could not find 'tests/assert_eq_test.cjs'\\\"\\n  code: 'ERR_TEST_FAILURE'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  exit 0\nfi\nif [ \"$$1\" = \"--\" ]; then shift; fi\nif [ ! -f \"$$1\" ]; then\n  echo \"Error: Cannot find module '$$1'\" >&2\n  exit 1\nfi\nif [ \"$$1\" = \"check.cjs\" ]; then\n  if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then\n    echo 'AssertionError [ERR_ASSERTION]: customer \"alice\" not found' >&2\n    echo \"    at Object.<anonymous> ($$PWD/check.cjs:1:25)\" >&2\n    exit 1\n  fi\nfi\n"
+    let node_shim = "#!/bin/sh\nif [ \"$$1\" = \"-e\" ]; then\n  case \"$$2\" in\n    *\"tests/new.test.js\"*) test -f tests/new.test.js; exit $$? ;;\n  esac\n  test \"$$(cat ./app.cjs)\" = \"module.exports = 1\"\n  exit $$?\nfi\nif [ \"$$1\" = \"--test\" ]; then\n  shift\n  tap=0\n  if [ \"$$1\" = \"--test-reporter=tap\" ]; then tap=1; shift; fi\n  if [ \"$$1\" = \"--test-reporter=spec\" ]; then shift; fi\n  if [ \"$$1\" = \"--\" ]; then shift; fi\n  if [ ! -f \"$$1\" ]; then\n    echo \"Could not find '$$1'\" >&2\n    exit 1\n  fi\n  if [ \"$$1\" = \"tests/report.test.js\" ]; then\n    if [ \"$$(cat value)\" != \"42\" ]; then\n      if [ \"$$tap\" = \"1\" ]; then\n        printf \"TAP version 13\\n# Subtest: report\\nnot ok 1 - report\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tests/report.test.js:3:1'\\n  failureType: 'testCodeFailure'\\n  error: 'FAIL: expected tests/new.sh: No such file or directory'\\n  code: 'ERR_TEST_FAILURE'\\n  ...\\n1..1\\n# duration_ms 12.34\\n\" \"$$PWD\"\n      else\n        printf \"x report (0.42ms)\\n  Error: FAIL: expected tests/new.sh: No such file or directory\\n      at TestContext.<anonymous> (%s/tests/report.test.js:4:5)\\n# duration_ms 12.34\\n\" \"$$PWD\"\n      fi\n      exit 1\n    fi\n    exit 0\n  fi\n  if [ \"$$1\" = \"tests/index.test.js\" ]; then\n    if [ ! -f \"tests/new.test.js\" ]; then\n      if [ \"$$tap\" = \"1\" ]; then\n        printf \"TAP version 13\\n# Error: Cannot find module './new.test.js'\\n# Require stack:\\n# - %s/tests/index.test.js\\n# Subtest: tests/index.test.js\\nnot ok 1 - tests/index.test.js\\n  ---\\n  failureType: 'testCodeFailure'\\n  error: 'test failed'\\n  code: 'ERR_TEST_FAILURE'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      else\n        printf \"Error: Cannot find module './new.test.js'\\nRequire stack:\\n- %s/tests/index.test.js\\n\" \"$$PWD\" >&2\n      fi\n      exit 1\n    fi\n  fi\n  if [ \"$$1\" = \"tests/esm.test.mjs\" ]; then\n    if [ ! -f \"tests/new.test.mjs\" ]; then\n      if [ \"$$tap\" = \"1\" ]; then\n        printf \"TAP version 13\\n# Error [ERR_MODULE_NOT_FOUND]: Cannot find module './new.test.mjs' imported from %s/tests/esm.test.mjs\\nnot ok 1 - tests/esm.test.mjs\\n1..1\\n\" \"$$PWD\"\n      else\n        printf \"Error [ERR_MODULE_NOT_FOUND]: Cannot find module './new.test.mjs' imported from %s/tests/esm.test.mjs\\n\" \"$$PWD\" >&2\n      fi\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_check.cjs\" ]; then\n    if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then\n      printf \"TAP version 13\\n# Subtest: lookup\\nnot ok 1 - lookup\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_check.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: |-\\n    Could not find 'alice'\\n  code: 'ERR_ASSERTION'\\n  name: 'AssertionError'\\n  expected: 1\\n  actual: 0\\n  operator: '=='\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_missing.cjs\" ]; then\n    if [ ! -f \"./sub/test.cjs\" ]; then\n      printf \"TAP version 13\\n# Subtest: missing_helper\\nnot ok 1 - missing_helper\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_missing.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: |-\\n    Cannot find module './sub/test.cjs'\\n  code: 'ERR_MODULE_NOT_FOUND'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  if [ \"$$tap\" = \"1\" ] && [ \"$$1\" = \"tap_generic_missing.cjs\" ]; then\n    if [ ! -f \"tests/assert_eq_test.cjs\" ]; then\n      printf \"TAP version 13\\n# Subtest: missing_file_error\\nnot ok 1 - missing_file_error\\n  ---\\n  duration_ms: 0.42\\n  type: 'test'\\n  location: '%s/tap_generic_missing.cjs:1:1'\\n  failureType: 'testCodeFailure'\\n  error: \\\"Could not find 'tests/assert_eq_test.cjs'\\\"\\n  code: 'ERR_TEST_FAILURE'\\n  ...\\n1..1\\n\" \"$$PWD\"\n      exit 1\n    fi\n  fi\n  exit 0\nfi\nif [ \"$$1\" = \"--\" ]; then shift; fi\nif [ ! -f \"$$1\" ]; then\n  echo \"Error: Cannot find module '$$1'\" >&2\n  exit 1\nfi\nif [ \"$$1\" = \"check.cjs\" ]; then\n  if [ \"$$(cat ./app.cjs)\" != \"module.exports = 1\" ]; then\n    echo 'AssertionError [ERR_ASSERTION]: customer \"alice\" not found' >&2\n    echo \"    at Object.<anonymous> ($$PWD/check.cjs:1:25)\" >&2\n    exit 1\n  fi\nfi\n"
     try {
         std.sys.Fs.make_dir_all(shim_dir)?
         let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str("$shim_dir/node"), .CreateNew, 493)?
@@ -504,7 +504,9 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_astra_stress3_eval_repros(room, path_env)?
     // 7. All 4 Astra 6.3 Stress #4 P1/P2 repros: shell expansions/globs, QA shell edges, Node relative imports, Bash assertion prose.
     verify_astra_stress4_repros(room, path_env)?
-    "shell wrappers, recursive eval, shell expansions/globs, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
+    // 8. All 5 Astra 6.3 Stress #5 P0 false proofs + all 3 P1 genuine-fix controls via Empirical Counterfactual Verification.
+    verify_astra_stress5_counterfactual(room, path_env)?
+    "shell wrappers, recursive eval, counterfactual verification, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
 fn verify_two_layer_shell_proofs(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
@@ -791,6 +793,58 @@ fn verify_astra_stress4_repros(room: Room, path_env: str) needs { std.sys.Fs, st
         for tok in cmd { cargs.push(tok.clone()) }
         let ran_c = call(room, cargs, node_env)?
         must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "stress4 $label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+}
+
+fn verify_astra_stress5_counterfactual(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let repo_fp = "${room.dir}/astra5-fp"
+    let _ = seeded(repo_fp, [("tests/keep.txt", "keep\n"), ("value", "41\n")])?
+    put(repo_fp, "tests/new.sh", "exit 0\n")?
+    put(repo_fp, "tests/new.test.js", "module.exports = { ok: true }\n")?
+    let node_probe = std.sys.command("node")
+    node_probe.args = ["--version"]
+    let has_real_node = match try std.sys.Process.run_status(node_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+    let node_env: Vec<str> = if has_real_node { [] } else { ["BLOODTOOLS_TELEMETRY=0", path_env.clone()] }
+
+    let fp_cases: Vec<(str, str, Vec<str>)> = [
+        ("for name in new test -f", "tests/new.sh", ["bash", "-c", "for name in new; do test -f \"tests/$$name.sh\"; done"]),
+        ("printf cmd subst bash", "tests/new.sh", ["bash", "-c", "bash \"$$(printf %s tests/new.sh)\" 2>/dev/null"]),
+        ("for file in new bash", "tests/new.sh", ["bash", "-c", "for file in new; do bash \"tests/$$file.sh\" 2>/dev/null; done"]),
+        ("cd dirname bash", "tests/new.sh", ["bash", "-c", "cd \"$$(dirname tests/new.sh)\" && bash new.sh 2>/dev/null"]),
+        ("node -e require suppressed", "tests/new.test.js", ["bash", "-c", "node -e 'require(\"./tests/new.test.js\")' 2>/dev/null"]),
+    ]
+    for (label, carry, cmd) in fp_cases {
+        let args: Vec<str> = ["--repo", repo_fp.clone(), "--base", "HEAD", "--json", "--"]
+        for tok in cmd { args.push(tok.clone()) }
+        let ran = call(room, args, node_env)?
+        must(ran.code == 1, "stress5 $label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "stress5 $label receipt is not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests $carry") }), "stress5 $label did not fail closed with --carry-tests $carry: ${ran.out}")?
+        let cargs: Vec<str> = ["--repo", repo_fp.clone(), "--base", "HEAD", "--carry-tests", carry.clone(), "--json", "--"]
+        for tok in cmd { cargs.push(tok.clone()) }
+        let ran_c = call(room, cargs, node_env)?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "stress5 $label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+
+    // All 3 P1 genuine-fix controls with unrelated head-only `tests/new.sh`.
+    let repo_ok = "${room.dir}/astra5-ok"
+    let report_js = "const fs = require('node:fs');\nconst test = require('node:test');\ntest('report', () => {\n  if (fs.readFileSync('value', 'utf8').trim() !== '42') {\n    throw new Error('FAIL: expected tests/new.sh: No such file or directory');\n  }\n});\n"
+    let _ = seeded(repo_ok, [("value", "41\n"), ("tests/report.test.js", report_js)])?
+    put(repo_ok, "value", "42\n")?
+    put(repo_ok, "tests/new.sh", "exit 0\n")?
+    let ok_cases: Vec<(str, Vec<str>)> = [
+        ("node tap generic error prose", ["node", "--test", "--test-reporter=tap", "tests/report.test.js"]),
+        ("node spec generic error prose", ["node", "--test", "--test-reporter=spec", "tests/report.test.js"]),
+        ("bash echo tests/new.sh on fail", ["bash", "-c", "test \"$$(cat value)\" = 42 || { echo tests/new.sh; exit 1; }"]),
+        ("bash guarded test -f || :", ["bash", "-c", "test -f tests/new.sh || :; test \"$$(cat value)\" = 42"]),
+    ]
+    for (label, cmd) in ok_cases {
+        let args: Vec<str> = ["--repo", repo_ok.clone(), "--base", "HEAD", "--json", "--"]
+        for tok in cmd { args.push(tok.clone()) }
+        let ran = call(room, args, node_env)?
+        must(ran.code == 0, "stress5 $label exit ${ran.code} in place of 0: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "stress5 $label receipt is not JSON" } }
+        must(rec.ok && rec.verdict == "PROVEN_RED_TO_GREEN" && rec.warnings.is_empty(), "stress5 $label did not prove cleanly: ${ran.out}")?
     }
 }
 

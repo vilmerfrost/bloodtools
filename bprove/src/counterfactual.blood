@@ -1,0 +1,360 @@
+namespace bprove
+
+// Empirical Counterfactual Verification: uses a clean disposable base checkout inside the run desk
+// to verify suspected missing-on-base files (Case B: eliminating false rejections) and to detect
+// uncarried test-like head-only files that turn `--base` green without any production edits
+// (Case A: eliminating false proofs regardless of shell syntax or runtime indirection).
+
+const MAX_CF_OVERLAY_FILES: u64 = 256
+const MAX_BISECT_FILES: u64 = 32
+const MAX_BISECT_RUNS: u64 = 16
+const MAX_BISECT_NS: u64 = 5_000_000_000
+
+struct CfCtx {
+    o: Options,
+    place: bgit.repo.Place,
+    s: Survey,
+    folder: str,
+    ov: Overlays,
+    vars: Vec<(str, str)>,
+    home: str,
+    root: str,
+    dir: str,
+}
+
+struct CfResult {
+    ended: Ended,
+    norm_output: str,
+    ok_run: bool,
+}
+
+@derive(Copy)
+struct BisectBudget {
+    step: u64,
+    runs: u64 = 0,
+    started_ns: u64,
+}
+
+fn BisectBudget.exhausted(b: BisectBudget) -> bool needs { std.sys.Clock } {
+    b.runs >= MAX_BISECT_RUNS || (std.sys.Clock.now() - b.started_ns) >= MAX_BISECT_NS
+}
+
+fn is_test_like_dir(seg: str) -> bool {
+    let low = std.text.ascii_lower_str(seg)
+    low == "tests" || low == "test" || low == "__tests__" || low == "spec" || low == "t"
+}
+
+fn is_test_like_name(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    low.starts_with("test_")
+        || low.starts_with("test.")
+        || low.starts_with("test-")
+        || low.contains("_test.")
+        || low.contains(".test.")
+        || low.contains(".spec.")
+        || low.contains("-test.")
+}
+
+/// True when `rel` lies in a standard test directory (`tests/`, `test/`, `__tests__/`, `spec/`, `t/`)
+/// or matches a test filename convention (`test_*`, `*_test.*`, `*.test.*`, `*.spec.*`, `test.*`, `test-*`, `*-test.*`).
+fn is_test_like_path(rel: str) -> bool {
+    let segs: Vec<str> = [s.clone() for s in rel.split("/") if !s.is_empty()]
+    if segs.is_empty() { return false }
+    for i in 0..(segs.len() - 1) {
+        if is_test_like_dir(segs[i]) { return true }
+    }
+    is_test_like_name(segs[segs.len() - 1])
+}
+
+/// Collects all uncarried head-only files existing in the head checkout (sorted) and partitions
+/// out those matching `is_test_like_path`.
+fn collect_uncarried_head_only(place: bgit.repo.Place, s: Survey, ov: Overlays) -> (Vec<str>, Vec<str>) needs { std.sys.Fs } {
+    let known = base_known_paths(s)
+    let canonical_top = std.sys.Fs.resolve(place.top) ?? place.top.clone()
+    let all: Vec<str> = []
+    let tests: Vec<str> = []
+    for rel in s.head_only {
+        if is_git_meta_path(rel) || is_ignored_dep_path(rel) || known.contains(rel) || overlaid(rel, ov) { continue }
+        let src = "${place.top}/$rel"
+        let .Ok(st) = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src)) else { continue }
+        if !(st.kind is .File) { continue }
+        let .Ok(resolved) = try std.sys.Fs.resolve(src) else { continue }
+        if !resolved.starts_with("$canonical_top/") { continue }
+        all.push(rel.clone())
+        if is_test_like_path(rel) { tests.push(rel.clone()) }
+    }
+    all.sort_by { a, b => a.cmp(b) }
+    tests.sort_by { a, b => a.cmp(b) }
+    (all, tests)
+}
+
+fn scan_number_end(bytes: [u8], start: u64) -> u64 {
+    let i = start
+    let saw_digit = false
+    while i < bytes.len() && std.text.is_ascii_digit(bytes[i]) { saw_digit = true; i += 1 }
+    if i < bytes.len() && bytes[i] == '.' {
+        let j = i + 1
+        while j < bytes.len() && std.text.is_ascii_digit(bytes[j]) { saw_digit = true; j += 1 }
+        if j > i + 1 { i = j }
+    }
+    if !saw_digit { return start }
+    if i < bytes.len() && (bytes[i] == 'e' || bytes[i] == 'E') {
+        let j = i + 1
+        if j < bytes.len() && (bytes[j] == '+' || bytes[j] == '-') { j += 1 }
+        let k = j
+        while k < bytes.len() && std.text.is_ascii_digit(bytes[k]) { k += 1 }
+        if k > j { i = k }
+    }
+    i
+}
+
+fn scan_time_unit_end(bytes: [u8], start: u64) -> Option<u64> {
+    if start >= bytes.len() { return .None }
+    let b = bytes[start]
+    if (b == 'm' || b == 'u' || b == 'n') && start + 1 < bytes.len() && bytes[start + 1] == 's' {
+        let end = start + 2
+        if end == bytes.len() || !std.text.is_ascii_alnum(bytes[end]) { return .Some(end) }
+        return .None
+    }
+    if start + 2 < bytes.len() && bytes[start + 2] == 's'
+        && ((b == 0xC2u8 && bytes[start + 1] == 0xB5u8) || (b == 0xCEu8 && bytes[start + 1] == 0xBCu8))
+    {
+        let end = start + 3
+        if end == bytes.len() || !std.text.is_ascii_alnum(bytes[end]) { return .Some(end) }
+        return .None
+    }
+    if b == 's' {
+        let end = start + 1
+        if end == bytes.len() || !std.text.is_ascii_alnum(bytes[end]) { return .Some(end) }
+    }
+    .None
+}
+
+fn matches_ascii_ci(bytes: [u8], at: u64, lit: [u8]) -> bool {
+    if at + lit.len() > bytes.len() { return false }
+    for k in 0..lit.len() {
+        let c = bytes[at + k]
+        let low = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+        if low != lit[k] { return false }
+    }
+    true
+}
+
+/// Normalizes volatile timing/duration numbers (`duration_ms: 0.42`, `# duration_ms 42.1`,
+/// `(0.292ms)`, `in 0.01s`) so identical test failures on `base` and `base + S` compare equal.
+fn normalize_timing_line(line: str) -> str {
+    let bytes: [u8] = line
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let i: u64 = 0
+    while i < bytes.len() {
+        if matches_ascii_ci(bytes, i, "duration_ms")
+            && (i == 0 || !std.text.is_ascii_alnum(bytes[i - 1]))
+        {
+            let after = i + 11
+            let j = after
+            if j < bytes.len() && bytes[j] == ':' { j += 1 }
+            while j < bytes.len() && (bytes[j] == ' ' || bytes[j] == '\t') { j += 1 }
+            let num_end = scan_number_end(bytes, j)
+            if num_end > j {
+                out.push_bytes(bytes[i..j])
+                out.push_str("<DUR>")
+                i = scan_time_unit_end(bytes, num_end) ?? num_end
+                continue
+            }
+        }
+        if bytes[i] == '(' {
+            let num_start = i + 1
+            let num_end = scan_number_end(bytes, num_start)
+            if num_end > num_start {
+                let u = num_end
+                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+                if scan_time_unit_end(bytes, u) is .Some(unit_end) && unit_end < bytes.len() && bytes[unit_end] == ')' {
+                    out.push_str("(<DUR>)")
+                    i = unit_end + 1
+                    continue
+                }
+            }
+        }
+        if matches_ascii_ci(bytes, i, "in ")
+            && (i == 0 || bytes[i - 1] == ' ' || bytes[i - 1] == '\t')
+        {
+            let num_start = i + 3
+            let num_end = scan_number_end(bytes, num_start)
+            if num_end > num_start {
+                let u = num_end
+                while u < bytes.len() && bytes[u] == ' ' { u += 1 }
+                if scan_time_unit_end(bytes, u) is .Some(unit_end) {
+                    out.push_bytes(bytes[i..num_start])
+                    out.push_str("<DUR>")
+                    i = unit_end
+                    continue
+                }
+            }
+        }
+        out.push_byte(bytes[i])
+        i += 1
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+fn normalize_cf_output(raw: str, san: PathSanitizer) -> str {
+    let clean = san.sanitize(plain(raw))
+    if clean.trim().is_empty() { return "" }
+    let lines: Vec<str> = [normalize_timing_line(l.trim_end()) for l in clean.lines()]
+    std.text.join(lines, "\n")
+}
+
+/// Runs the command once on a fresh disposable base checkout `$dir/cf-<step_id>` overlaid with `extra_files`.
+/// Cleans up `$dir/cf-<step_id>` and its log on every return path without touching `$dir/base` or the CoW pool.
+fn run_cf_once(cf: CfCtx, extra_files: [str], step_id: u64) -> CfResult
+    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
+{
+    let cf_checkout = "${cf.dir}/cf-$step_id"
+    let cf_log = "${cf.dir}/cf-$step_id.log"
+    defer {
+        unlink_overlays(cf_checkout, cf.ov)
+        let _ = remove_all(cf_checkout)
+        std.sys.Fs.remove(cf_log) ?? ()
+    }
+    if (try build_base(cf.place, cf.s.base, cf.root, cf_checkout, cf.o.pool, now_ms())).is_err() {
+        return CfResult { ended: Ended {}, norm_output: "", ok_run: false }
+    }
+    if (try apply_overlays(cf.place.top, cf_checkout, cf.ov)).is_err() {
+        return CfResult { ended: Ended {}, norm_output: "", ok_run: false }
+    }
+    let canonical_top = std.sys.Fs.resolve(cf.place.top) ?? cf.place.top.clone()
+    for rel in extra_files {
+        if (try carry_tree(canonical_top, cf_checkout, rel, 0)).is_err() {
+            return CfResult { ended: Ended {}, norm_output: "", ok_run: false }
+        }
+    }
+    let cf_san = path_sanitizer(SanitizeRoots {
+        base_root: cf_checkout.clone(),
+        head_root: cf.place.top.clone(),
+        repo_arg: cf.o.repo.clone(),
+        folder: cf.folder.clone(),
+        home: cf.home.clone(),
+    })
+    let l = lane(.Base, below(cf_checkout, cf.folder), cf_log, cf.vars)
+    let race = Race { command: cf.o.command.clone(), timeout_ns: cf.o.timeout_ns, repeat: 1, expect_base_pass: false }
+    let stop = std.sync.Atomic.new(false)
+    let lap = run_lane(l, race, stop)
+    if !lap.trouble.is_empty() || lap.ended.timed_out {
+        return CfResult { ended: lap.ended, norm_output: "", ok_run: false }
+    }
+    let raw = read_log_bounded(cf_log) ?? ""
+    CfResult { ended: lap.ended, norm_output: normalize_cf_output(raw, cf_san), ok_run: true }
+}
+
+fn concat_paths(a: [str], b: [str]) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in a { out.push(x.clone()) }
+    for x in b { out.push(x.clone()) }
+    out
+}
+
+/// Finds a minimal subset of `active` such that `base + (fixed ∪ subset)` passes (exit 0),
+/// given that `base + (fixed ∪ active)` already passes.
+fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], mut budget: BisectBudget) -> Vec<str>
+    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
+{
+    if active.len() <= 1 || budget.exhausted() { return active.to_vec() }
+    let mid = active.len() / 2
+    let left = active[..mid].to_vec()
+    let right = active[mid..].to_vec()
+    let res_l = run_cf_once(cf, concat_paths(fixed, left), budget.step)
+    budget.step += 1
+    budget.runs += 1
+    if res_l.ok_run && res_l.ended.code == 0 {
+        return bisect_subset(cf, fixed, left, mut budget)
+    }
+    if budget.exhausted() { return active.to_vec() }
+    let res_r = run_cf_once(cf, concat_paths(fixed, right), budget.step)
+    budget.step += 1
+    budget.runs += 1
+    if res_r.ok_run && res_r.ended.code == 0 {
+        return bisect_subset(cf, fixed, right, mut budget)
+    }
+    if budget.exhausted() { return active.to_vec() }
+    let min_left = bisect_subset(cf, concat_paths(fixed, right), left, mut budget)
+    let min_right = bisect_subset(cf, concat_paths(fixed, min_left), right, mut budget)
+    concat_paths(min_left, min_right)
+}
+
+fn same_path_set(a: [str], b: [str]) -> bool {
+    if a.len() != b.len() { return false }
+    let sa: Set<str> = Set.new()
+    for x in a { let _ = sa.insert(x.clone()) }
+    if sa.len() != b.len() { return false }
+    for y in b { if !sa.contains(y) { return false } }
+    true
+}
+
+/// Empirical Counterfactual Verification for red-base / green-head runs:
+/// - Case B (non-empty `suspected`): overlays `suspected` onto a disposable base checkout.
+///   Keeps refusal if `base + S` passes or changes exit code/normalized error output (or if output is empty
+///   and any file was unguarded). Overrules false suspicions when `base + S` reproduces the exact same failure.
+/// - Case A (empty `suspected`, or after Case B overrules): overlays `test_like_head_only` onto a disposable
+///   base checkout. If `base + test_like_head_only` passes without any production edits, bisects the culprit(s)
+///   and returns `UNPROVEN_MISSING_ON_BASE` with `--carry-tests <culprit>`.
+fn empirical_verify(
+    cf: CfCtx, base_code: i64, base_log: str, base_san: PathSanitizer, move suspected: Vec<MissingOnBase>,
+) -> Vec<MissingOnBase>
+    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
+{
+    let (_, test_like) = collect_uncarried_head_only(cf.place, cf.s, cf.ov)
+    if suspected.is_empty() && test_like.is_empty() { return move suspected }
+    let step: u64 = 0
+    let active = move suspected
+    let already_checked_test_like = false
+
+    // Case B: Verify static/dynamic suspicions empirically.
+    if !active.is_empty() {
+        let sus_rels: Vec<str> = [m.rel.clone() for m in active]
+        let res = run_cf_once(cf, sus_rels, step)
+        step += 1
+        if !res.ok_run || res.ended.code == 0 || res.ended.code != base_code {
+            return active
+        }
+        let orig_raw = read_log_bounded(base_log) ?? ""
+        let orig_norm = normalize_cf_output(orig_raw, base_san)
+        if res.norm_output != orig_norm {
+            return active
+        }
+        let all_guarded = active.all({ m => m.guarded })
+        if orig_norm.is_empty() && !all_guarded {
+            return active
+        }
+        // Subcase B3: Adding `S` to `base` had zero effect on the failure — overrule false suspicion!
+        already_checked_test_like = same_path_set(sus_rels, test_like)
+        active = []
+    }
+
+    // Case A: Catch false proofs caused by any uncarried test-like head-only files.
+    if active.is_empty() && !test_like.is_empty() && !already_checked_test_like {
+        let capped: Vec<str> = if test_like.len() > MAX_CF_OVERLAY_FILES {
+            test_like[..MAX_CF_OVERLAY_FILES].to_vec()
+        } else {
+            test_like
+        }
+        let res = run_cf_once(cf, capped, step)
+        step += 1
+        if res.ok_run && res.ended.code == 0 {
+            let culprits: Vec<str> = if capped.len() <= 1 {
+                capped
+            } else if capped.len() <= MAX_BISECT_FILES {
+                let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
+                bisect_subset(cf, [], capped, mut budget)
+            } else {
+                capped[..std.num.min(capped.len(), 8)].to_vec()
+            }
+            let out: Vec<MissingOnBase> = []
+            for rel in culprits {
+                out.push(MissingOnBase { rel: rel.clone(), carry: carry_for_rel(cf.folder, rel), guarded: false })
+            }
+            return out
+        }
+    }
+
+    active
+}

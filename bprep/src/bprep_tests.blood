@@ -278,3 +278,42 @@ test "release tier with --all-files scans vacuous_asserts and without --all-file
         assert rel_plain.checks_run.any({ c => c == "clean_tree" })
     }
 }
+
+test "scope: --repo rejects nonexistent paths, regular files, and non-git directories with exit 2" {
+    provide { std.sys.Host, std.tasks.PoolTasks, bgit.PlainSystem } {
+        let tmp = std.r#test.TempDir.with_prefix("bprep-repo-invalid-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = tmp.path()
+        let repo = "$dir/repo"
+        let _ = seeded(repo, [("tests/.keep", "")])?
+        let non_git = "$dir/not-a-repo"
+        std.sys.Fs.make_dir_all(non_git)?
+
+        // Nonexistent path inside an enclosing git repo must fail with Refusal (exit 2).
+        let missing_why = try {
+            let _ = preflight(Options { repo: "$repo/absent" }, std.sys.Clock.now())?
+            "ok"
+        } catch { Refusal { why } => why }
+        assert missing_why.contains("does not exist") && missing_why.contains("absent")
+
+        // Regular file inside a git repo must fail with Refusal (exit 2).
+        let file_why = try {
+            let _ = preflight(Options { repo: "$repo/tests/.keep" }, std.sys.Clock.now())?
+            "ok"
+        } catch { Refusal { why } => why }
+        assert file_why.contains("not a directory") && file_why.contains("tests/.keep")
+
+        // Directory that is not a git repo must fail with Refusal (exit 2).
+        let nongit_why = try {
+            let _ = preflight(Options { repo: non_git.clone() }, std.sys.Clock.now())?
+            "ok"
+        } catch { Refusal { why } => why }
+        assert nongit_why.contains("Git repository")
+
+        // End-to-end `guarded` returns exit code 2 for both invalid targets.
+        let r1 = guarded(["--repo", "$repo/absent", "--json"], std.sys.Clock.now())
+        assert r1.code == 2
+        let r2 = guarded(["--repo", "$repo/tests/.keep", "--json"], std.sys.Clock.now())
+        assert r2.code == 2
+    }
+}

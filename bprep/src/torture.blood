@@ -25,9 +25,10 @@ struct Tool { path: str, vars: Vec<str> }
 
 struct Ran { code: i64, out: str, err: str }
 
-fn bin_call(bin: Tool, args: Vec<str>, extra: Vec<str>) -> Ran needs { std.sys.Process } fails { Refusal } {
+fn bin_call_in(bin: Tool, cwd: str, args: Vec<str>, extra: Vec<str>) -> Ran needs { std.sys.Process } fails { Refusal } {
     let cmd = std.sys.command(bin.path)
     cmd.args = args.clone()
+    if !cwd.is_empty() { cmd.cwd = cwd.clone() }
     cmd.timeout_ns = 30_000_000_000
     let vars = bin.vars.clone()
     if extra.is_empty() { vars.push("BLOODTOOLS_TELEMETRY=0") }
@@ -36,6 +37,10 @@ fn bin_call(bin: Tool, args: Vec<str>, extra: Vec<str>) -> Ran needs { std.sys.P
     let done = std.sys.Process.run_status(cmd) catch { e => fail broken(e) }
     let code: i64 = match done.status { .Code { code } => code.to_i64(), .Signal { number } => 128 + number.to_i64(), .Unknown => -1 }
     Ran { code, out: done.stdout, err: done.stderr }
+}
+
+fn bin_call(bin: Tool, args: Vec<str>, extra: Vec<str>) -> Ran needs { std.sys.Process } fails { Refusal } {
+    bin_call_in(bin, "", args, extra)?
 }
 
 fn must(ok: bool, what: str) fails { Refusal } { if !ok { fail Refusal { why: what.clone() } } }
@@ -213,9 +218,10 @@ fn worktree_overlap(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Proc
 }
 
 fn usage_errors(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
-    let _ = seeded("$dir/repo", [("a.txt", "a\n")])?
+    let _ = seeded("$dir/repo", [("a.txt", "a\n"), ("tests/.keep", "")])?
     let calls: Vec<Vec<str>> = [
-        ["--base", "no-such-branch"], ["--base"], ["--base", "--json"], ["--repo", dir.clone()], ["--tier", "all"], ["--nope"], ["--json", "--json"],
+        ["--base", "no-such-branch"], ["--base"], ["--base", "--json"], ["--repo", dir.clone()], ["--repo", "$dir/repo/absent", "--json"],
+        ["--repo", "$dir/repo/tests/.keep", "--json"], ["--tier", "all"], ["--nope"], ["--json", "--json"],
         ["--files", "gone.txt"], ["--files", "../x"], ["stray"], ["torture-check"], ["torture-check", "--al"],
     ]
     for call in calls {
@@ -225,8 +231,13 @@ fn usage_errors(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process,
         let said = std.text.join(call, " ")
         must(ran.code == 2 && ran.out.is_empty() && ran.err.starts_with("bprep: "), "exit ${ran.code} in place of 2 for $said")?
     }
+    // Relative invalid `--repo` targets evaluated from inside an enclosing Git repo must NOT silently fall back to `.`.
+    for rel in ["absent", "tests/.keep"] {
+        let ran = bin_call_in(bin, "$dir/repo", ["--repo", rel.clone(), "--json"], [])?
+        must(ran.code == 2 && ran.out.is_empty() && ran.err.starts_with("bprep: ") && ran.err.contains(rel), "exit ${ran.code} in place of 2 for relative --repo $rel: ${ran.err}${ran.out}")?
+    }
     for flag in ["--help", "--version"] { must(bin_call(bin, [flag.clone()], [])?.code == 0, "$flag does not give exit 0")? }
-    "${calls.len()} wrong calls, each exit 2 with a reason"
+    "${calls.len() + 2} wrong calls, each exit 2 with a reason"
 }
 
 fn base_range(bin: Tool, dir: str) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
