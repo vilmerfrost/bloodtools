@@ -152,7 +152,7 @@ fn targets(line: str) -> Vec<str> {
 
 /// Whether `dir` looks like a Vite/Vue/Node web root (`package.json` or `vite.config.*`).
 fn is_web_root(dir: str) -> bool needs { std.sys.Fs } {
-    for marker in ["package.json", "vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.cjs", "vite.config.mts"] {
+    for marker in ["package.json", "vite.config.js", "vite.config.mjs", "vite.config.ts", "vite.config.cjs", "vite.config.mts", "vite.config.cts"] {
         if std.sys.Fs.exists(std.path.join(dir, marker)) ?? false { return true }
     }
     false

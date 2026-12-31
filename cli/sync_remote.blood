@@ -90,22 +90,57 @@ priv fn needs_installer_bootstrap(current_tag: str, target_tag: str) -> bool {
     !supports_update(current_tag) || !supports_update(target_tag) || roster_generation(current_tag) != roster_generation(target_tag)
 }
 
-// Detects errors caused by a newly added or removed CLI in a release archive/bundle so sync can
-// fall back to the SHA-256-verified pinned installer instead of aborting. Never masks checksum or
-// corruption failures.
+priv fn update_diagnostic_body(detail: str) -> str {
+    let low = std.text.lower(detail.trim())
+    let at = low.find(" failed: ") ?? low.len()
+    if at < low.len() {
+        let prog = low[0..at]
+        if prog == "bssh" || prog.ends_with("/bssh") {
+            low = low[at + 9..low.len()].trim()
+        }
+    }
+    move low
+}
+
+// Detects exact CLI-tool roster mismatch diagnostics emitted by `bloodtools update` so sync can
+// fall back to the SHA-256-verified pinned installer instead of aborting. Never masks checksum,
+// integrity, archive, corruption, or stdlib failures.
 priv fn is_roster_mismatch_error(detail: str) -> bool {
-    let low = std.text.lower(detail)
-    if low.contains("sha-256 mismatch") || low.contains("checksum mismatch") || low.contains("hash mismatch") ||
-        low.contains("corrupt ") || low.contains("connection refused") {
-        return false
+    let body = update_diagnostic_body(detail)
+    for reject in [
+        "sha256", "sha-256", "checksum", "truncated", "corrupt",
+        "gzip", "tar", "standard library", "stdlib", "signature",
+        "hash", "connection refused", "incomplete release archive",
+        "incomplete bundle", "incomplete payload",
+    ] {
+        if body.contains(reject) { return false }
     }
-    if low.contains("unexpected executable in release archive") || low.contains("wrong bundle tool count") ||
-        low.contains("release archive has no ") || low.contains("uses the older release layout") ||
-        low.contains("bundle missing ") || low.contains("archive missing ") {
-        return true
+    let diag = if body.starts_with("bloodtools update: ") {
+        body["bloodtools update: ".len()..body.len()].trim()
+    } else {
+        body.clone()
     }
-    for tool in suite_tools() {
-        if low.contains("missing ${tool.name}") { return true }
+    if diag == "wrong bundle tool count" { return true }
+    let unexpected = "unexpected executable in release archive: "
+    if diag.starts_with(unexpected) {
+        return is_valid_tool_name(diag[unexpected.len()..diag.len()].clone())
+    }
+    let has_no = "release archive has no "
+    if diag.starts_with(has_no) {
+        let name = diag[has_no.len()..diag.len()].clone()
+        return name == "bloodtools" || is_known_tool(name)
+    }
+    if diag.starts_with("missing ") {
+        return is_known_tool(diag["missing ".len()..diag.len()].clone())
+    }
+    let legacy = " uses the older release layout without bpython"
+    let at = diag.find(legacy) ?? diag.len()
+    if at < diag.len() {
+        let tag = diag[0..at].clone()
+        if valid_tag(tag) {
+            let tail = diag[at + legacy.len()..diag.len()]
+            return tail.is_empty() || tail == ". install it with install.sh --version $tag"
+        }
     }
     false
 }

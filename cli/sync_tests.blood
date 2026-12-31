@@ -109,21 +109,97 @@ test "sync detects CLI roster boundaries and mismatch errors without masking che
         "bloodtools update: unexpected executable in release archive: bnew",
         "bloodtools update: wrong bundle tool count",
         "bloodtools update: release archive has no bprove",
+        "bloodtools update: release archive has no bloodtools",
         "bloodtools update: missing bprep",
         "v0.6.7 uses the older release layout without bpython",
-        "bundle missing bnew",
-        "archive missing bprove",
+        "v0.6.7 uses the older release layout without bpython. Install it with install.sh --version v0.6.7",
+        "bssh failed: bloodtools update: wrong bundle tool count",
     ] {
         assert is_roster_mismatch_error(err)
     }
     for err in [
+        "archive missing SHA256SUMS",
+        "incomplete release archive: missing bpython standard library",
+        "wrong bundle tool count: truncated archive",
+        "bloodtools update: archive missing SHA256SUMS",
+        "bloodtools update: incomplete release archive: missing bpython standard library",
+        "bloodtools update: wrong bundle tool count: truncated archive",
+        "incomplete bundle: missing share/bloodtools/bpython/stdlib/os.py",
         "SHA-256 mismatch for asset: expected a, got b",
         "installer checksum mismatch",
         "corrupt bgit",
+        "cannot decompress release: gzip header error",
+        "bad tar checksum",
+        "invalid signature",
+        "invalid hash in SHA256SUMS",
+        "bundle missing bnew",
+        "archive missing bprove",
         "connection refused",
         "network timed out",
     ] {
         assert !is_roster_mismatch_error(err)
+    }
+}
+
+test "sync remote refuses installer fallback on archive, stdlib and truncated errors" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("sync-no-fallback-")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let root = tmp.path()
+        let pin_path = tmp.join("pin.json")?
+        let events = tmp.join("events")?
+        let mock = tmp.join("bssh")?
+        write_fake_tool(mock, r#"#!/bin/sh
+set -eu
+ev="$(dirname "$0")/events"
+case "$1:$2" in
+    exec:nosums)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update nosums" >> "$ev"; echo "archive missing SHA256SUMS" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap nosums" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    exec:nostdlib)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update nostdlib" >> "$ev"; echo "incomplete release archive: missing bpython standard library" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap nostdlib" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    exec:trunc)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update trunc" >> "$ev"; echo "wrong bundle tool count: truncated archive" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap trunc" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    exec:count)
+        case "$6" in
+            *'uname -sm'*) printf 'Linux x86_64\nbloodtools 0.7.0\ntarball\n' ;;
+            *' update --version '*) echo "update count" >> "$ev"; echo "bloodtools update: wrong bundle tool count" >&2; exit 1 ;;
+            *'install.sh'*) echo "bootstrap count" >> "$ev" ;;
+            *'doctor'*) echo "doctor count" >> "$ev" ;;
+            *) exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
+"#)?
+        let hash = fixture_hash(mock)?
+        std.sys.write_text(pin_path, std.json.encode(fixture_pin("v0.8.0", hash)))?
+        for host in ["nosums", "nostdlib", "trunc"] {
+            let single: Vec<str> = ["sync", "--pin", pin_path.clone(), "--host", host.clone(), "--remote-only", "--bssh-bin", mock.clone(), "--base-url", "file://$root", "--json"]
+            assert run_sync_cmd(single, "") == 1
+        }
+        let args: Vec<str> = ["sync", "--pin", pin_path, "--hosts", "nosums,nostdlib,trunc,count", "--remote-only", "--bssh-bin", mock, "--base-url", "file://$root"]
+        let opts = parse_sync(args)?
+        let report = sync_fleet(mut opts, "")?
+        assert !report.all_ok && report.hosts.len() == 4
+        assert report.hosts[0].status == "error" && report.hosts[1].status == "error" && report.hosts[2].status == "error"
+        assert report.hosts[3].status == "updated"
+        let log = std.sys.Fs.read_text(events)?
+        assert !log.contains("bootstrap nosums") && !log.contains("bootstrap nostdlib") && !log.contains("bootstrap trunc")
+        assert log.contains("update count\nbootstrap count\ndoctor count\n")
     }
 }
 
