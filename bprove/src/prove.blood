@@ -519,14 +519,24 @@ fn strip_pwd_prefix(raw: str) -> str {
     rest[i..].clone()
 }
 
+fn is_cd_opt(arg: str) -> bool {
+    let bytes: [u8] = arg
+    if bytes.len() < 2 || bytes[0] != '-' { return false }
+    for i in 1..bytes.len() {
+        let b = bytes[i]
+        if b != 'L' && b != 'P' && b != 'e' && b != '@' { return false }
+    }
+    true
+}
+
 struct MissingScan { top: str, base_dir: str, known: Set<str>, ov: Overlays }
 
-fn check_missing_candidate(
-    ctx: MissingScan, rel_dir: str, a: str, is_prog: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
+priv fn check_missing_candidate(
+    ctx: MissingScan, rel_dir: str, a: str, is_prog: bool, allow_dash: bool, mut seen: Set<str>, mut out: Vec<MissingOnBase>,
 ) needs { std.sys.Fs } {
     let cand = strip_pwd_prefix(a)
     let from_pwd = cand != a
-    if cand.is_empty() || cand.starts_with("-") || cand.starts_with("/") { return }
+    if cand.is_empty() || cand.starts_with("/") || (!from_pwd && !allow_dash && cand.starts_with("-")) { return }
     // Bare program names without `/` resolve via PATH, not the repo checkout.
     if is_prog && !from_pwd && !cand.contains("/") { return }
     let carry_raw = if rel_dir == "." { cand.clone() } else { std.path.join(rel_dir, cand) }
@@ -576,9 +586,11 @@ fn scan_missing_argv(
         return
     }
     let script_idx = find_shell_script_arg(argv)
+    let after_dd = false
     for idx in 0..argv.len() {
         if script_idx is .Some(si) && idx == si { continue }
-        check_missing_candidate(ctx, rel_dir, argv[idx], idx == 0, mut seen, mut out)
+        if idx > 0 && !after_dd && argv[idx] == "--" { after_dd = true; continue }
+        check_missing_candidate(ctx, rel_dir, argv[idx], idx == 0, after_dd, mut seen, mut out)
     }
     if script_idx is .Some(si) {
         scan_missing_script(argv[si], ctx, rel_dir, depth + 1, mut seen, mut out)
@@ -605,11 +617,21 @@ fn scan_missing_script(
                 let cmd = sub[0].clone()
                 // Shell file-predicate builtins inspect filesystem state rather than running a test file.
                 if cmd == "test" || cmd == "[" || cmd == "[[" { continue }
-                if cmd == "cd" && sub.len() >= 2 {
-                    let target = strip_pwd_prefix(sub[1])
-                    if !target.is_empty() && !target.starts_with("-") && !target.starts_with("/") && !target.starts_with("~") && !target.contains("$") {
-                        let next_dir = std.path.normalize(std.path.join(cur_dir, target))
-                        if !next_dir.starts_with("..") { cur_dir = next_dir }
+                if cmd == "cd" {
+                    let ci: u64 = 1
+                    let saw_dd = false
+                    while ci < sub.len() {
+                        if sub[ci] == "--" { saw_dd = true; ci += 1; break }
+                        if is_cd_opt(sub[ci]) { ci += 1; continue }
+                        break
+                    }
+                    if ci < sub.len() {
+                        let target = strip_pwd_prefix(sub[ci])
+                        let from_pwd = target != sub[ci]
+                        if !target.is_empty() && (saw_dd || from_pwd || !target.starts_with("-")) && !target.starts_with("/") && !target.starts_with("~") && !target.contains("$") {
+                            let next_dir = std.path.normalize(std.path.join(cur_dir, target))
+                            if !next_dir.starts_with("..") { cur_dir = next_dir }
+                        }
                     }
                     continue
                 }

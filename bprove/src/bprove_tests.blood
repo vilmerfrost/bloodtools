@@ -346,6 +346,8 @@ test "shell wrapper scanner: finds -c scripts across sh, bash, zsh, dash, ksh, a
     assert strip_pwd_prefix("$${PWD}/test.cjs") == "test.cjs"
     assert strip_pwd_prefix("$$PWD//sub/test.cjs") == "sub/test.cjs"
     assert strip_pwd_prefix("$$PWD_OTHER/test.cjs") == "$$PWD_OTHER/test.cjs"
+    assert is_cd_opt("-L") && is_cd_opt("-P") && is_cd_opt("-e") && is_cd_opt("-@") && is_cd_opt("-LP") && is_cd_opt("-Pe")
+    assert !is_cd_opt("-") && !is_cd_opt("--") && !is_cd_opt("-sub") && !is_cd_opt("-x") && !is_cd_opt("sub")
 }
 
 test "shell wrapper missing-on-base, attached -I flags, and sibling path boundaries end-to-end" {
@@ -355,9 +357,10 @@ test "shell wrapper missing-on-base, attached -I flags, and sibling path boundar
         let dir = std.sys.Fs.resolve(tmp.path())?
         // 1. Shell wrapper running a newly added test file missing on --base.
         let repo_shell = "$dir/shell-only"
-        let _ = seeded(repo_shell, [("app.sh", "echo 42\n")])?
+        let _ = seeded(repo_shell, [("app.sh", "echo 42\n"), ("sub/app.sh", "echo 42\n")])?
         put(repo_shell, "test.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
-        put(repo_shell, "sub/nested.cjs", "test \"$$(sh ../app.sh)\" = 42\n")?
+        put(repo_shell, "-test.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
+        put(repo_shell, "sub/nested.cjs", "test \"$$(sh ./app.sh)\" = 42\n")?
         let _ = commit_all(repo_shell, "add test only")?
         let cmds: Vec<Vec<str>> = [
             ["sh", "-c", "sh test.cjs"],
@@ -375,9 +378,27 @@ test "shell wrapper missing-on-base, attached -I flags, and sibling path boundar
             assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
             assert r.warnings.any({ w => w.contains("does not have test.cjs") && w.contains("--carry-tests test.cjs") })
         }
+        let dash_cmds: Vec<Vec<str>> = [
+            ["sh", "-c", "sh \"$$PWD/-test.cjs\""],
+            ["sh", "-c", "sh \"$${PWD}/-test.cjs\""],
+            ["sh", "-c", "sh ./-test.cjs"],
+            ["sh", "./-test.cjs"],
+            ["sh", "--", "-test.cjs"],
+            ["sh", "-c", "sh -- -test.cjs"],
+        ]
+        for dash_cmd in dash_cmds {
+            let r_dash = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", command: dash_cmd.clone() }, std.sys.Clock.now())?
+            assert !r_dash.ok && r_dash.exit_code == 1 && r_dash.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_dash.warnings.any({ w => w.contains("does not have -test.cjs") && w.contains("--carry-tests -test.cjs") })
+        }
         let sub_cmds: Vec<Vec<str>> = [
             ["sh", "-c", "cd sub && sh \"$$PWD/nested.cjs\""],
             ["sh", "-c", "(cd sub && sh \"$${PWD}/nested.cjs\")"],
+            ["sh", "-c", "cd -- sub && sh \"$$PWD/nested.cjs\""],
+            ["sh", "-c", "cd -L sub && sh \"$$PWD/nested.cjs\""],
+            ["sh", "-c", "cd -P sub && sh \"$$PWD/nested.cjs\""],
+            ["sh", "-c", "cd -L -- sub && sh \"$${PWD}/nested.cjs\""],
+            ["sh", "-c", "cd -P -- sub && sh \"$$PWD/nested.cjs\""],
         ]
         for sub_cmd in sub_cmds {
             let r_sub = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", command: sub_cmd.clone() }, std.sys.Clock.now())?
@@ -390,6 +411,10 @@ test "shell wrapper missing-on-base, attached -I flags, and sibling path boundar
         assert !r_carried_env_s.ok && r_carried_env_s.exit_code == 1 && r_carried_env_s.verdict == "BASE_ALREADY_GREEN"
         let r_carried_pwd = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", carry_tests: ["test.cjs"], command: ["sh", "-c", "sh \"$$PWD/test.cjs\""] }, std.sys.Clock.now())?
         assert !r_carried_pwd.ok && r_carried_pwd.exit_code == 1 && r_carried_pwd.verdict == "BASE_ALREADY_GREEN"
+        let r_carried_dash = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", carry_tests: ["-test.cjs"], command: ["sh", "-c", "sh \"$$PWD/-test.cjs\""] }, std.sys.Clock.now())?
+        assert !r_carried_dash.ok && r_carried_dash.exit_code == 1 && r_carried_dash.verdict == "BASE_ALREADY_GREEN"
+        let r_carried_cd = prove(Options { repo: repo_shell.clone(), base: "HEAD~1", carry_tests: ["sub/nested.cjs"], command: ["sh", "-c", "cd -- sub && sh \"$$PWD/nested.cjs\""] }, std.sys.Clock.now())?
+        assert !r_carried_cd.ok && r_carried_cd.exit_code == 1 && r_carried_cd.verdict == "BASE_ALREADY_GREEN"
         // 2. Attached -I flag sanitizes base_excerpt, head_excerpt, and command.
         let repo_flags = "$dir/flags"
         let _ = seeded(repo_flags, [("a.txt", "a\n")])?
