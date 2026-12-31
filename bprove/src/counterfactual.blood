@@ -5,10 +5,10 @@ namespace bprove
 // uncarried test-like head-only files that turn `--base` green without any production edits
 // (Case A: eliminating false proofs regardless of shell syntax or runtime indirection).
 
-const MAX_CF_OVERLAY_FILES: u64 = 256
-const MAX_BISECT_FILES: u64 = 32
-const MAX_BISECT_RUNS: u64 = 16
-const MAX_BISECT_NS: u64 = 5_000_000_000
+const MAX_CF_OVERLAY_FILES: u64 = 10_000
+const MAX_BISECT_RUNS: u64 = 64
+const MAX_BISECT_NS: u64 = 15_000_000_000
+const MAX_TRUNCATED_CARRY_HINTS: u64 = 8
 
 struct CfCtx {
     o: Options,
@@ -33,6 +33,7 @@ struct BisectBudget {
     step: u64,
     runs: u64 = 0,
     started_ns: u64,
+    truncated: bool = false,
 }
 
 fn BisectBudget.exhausted(b: BisectBudget) -> bool needs { std.sys.Clock } {
@@ -41,29 +42,91 @@ fn BisectBudget.exhausted(b: BisectBudget) -> bool needs { std.sys.Clock } {
 
 fn is_test_like_dir(seg: str) -> bool {
     let low = std.text.ascii_lower_str(seg)
-    low == "tests" || low == "test" || low == "__tests__" || low == "spec" || low == "t"
+    low == "tests" || low == "test" || low == "__tests__" || low == "spec" || low == "specs" || low == "t"
+}
+
+fn is_fixture_like_dir(seg: str) -> bool {
+    let low = std.text.ascii_lower_str(seg)
+    low == "fixtures" || low == "fixture" || low == "__fixtures__" || low == "testdata"
+        || low == "mocks" || low == "__mocks__" || low == "stubs" || low == "snapshots" || low == "__snapshots__"
+}
+
+fn has_test_or_spec_prefix(low: str) -> bool {
+    let bytes: [u8] = low
+    if low == "test" || low == "spec" { return true }
+    if (low.starts_with("test") || low.starts_with("spec")) && bytes.len() > 4 {
+        let next = bytes[4]
+        return std.text.is_ascii_alnum(next) || next == '_' || next == '-' || next == '.'
+    }
+    false
 }
 
 fn is_test_like_name(name: str) -> bool {
     let low = std.text.ascii_lower_str(name)
-    low.starts_with("test_")
-        || low.starts_with("test.")
-        || low.starts_with("test-")
+    has_test_or_spec_prefix(low)
         || low.contains("_test.")
         || low.contains(".test.")
-        || low.contains(".spec.")
         || low.contains("-test.")
+        || low.contains("_spec.")
+        || low.contains(".spec.")
+        || low.contains("-spec.")
+        || low.ends_with("_test")
+        || low.ends_with("-test")
+        || low.ends_with("_spec")
+        || low.ends_with("-spec")
 }
 
-/// True when `rel` lies in a standard test directory (`tests/`, `test/`, `__tests__/`, `spec/`, `t/`)
-/// or matches a test filename convention (`test_*`, `*_test.*`, `*.test.*`, `*.spec.*`, `test.*`, `test-*`, `*-test.*`).
+fn is_fixture_data_ext(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    low.ends_with(".txt") || low.ends_with(".json") || low.ends_with(".yaml") || low.ends_with(".yml")
+        || low.ends_with(".csv") || low.ends_with(".toml") || low.ends_with(".xml")
+        || low.ends_with(".sql") || low.ends_with(".snap") || low.ends_with(".golden")
+}
+
+fn parent_dir_of(rel: str) -> str {
+    let bytes: [u8] = rel
+    let i = bytes.len()
+    while i > 0 && bytes[i - 1] != '/' { i -= 1 }
+    if i == 0 { "" } else { rel[..(i - 1)].clone() }
+}
+
+/// True when `rel` lies in a test/fixture directory (`tests/`, `test/`, `__tests__/`, `spec/`,
+/// `specs/`, `t/`, `fixtures/`, `testdata/`, `__fixtures__/`, `mocks/`, `stubs/`, `snapshots/`)
+/// or matches a test/spec filename convention (`test*`, `spec*`, `*_test.*`, `*.test.*`, `*.spec.*`, etc.).
 fn is_test_like_path(rel: str) -> bool {
     let segs: Vec<str> = [s.clone() for s in rel.split("/") if !s.is_empty()]
     if segs.is_empty() { return false }
     for i in 0..(segs.len() - 1) {
-        if is_test_like_dir(segs[i]) { return true }
+        if is_test_like_dir(segs[i]) || is_fixture_like_dir(segs[i]) { return true }
     }
     is_test_like_name(segs[segs.len() - 1])
+}
+
+fn all_base_files_unchanged(s: Survey) -> bool {
+    s.base.files.all({ f => f.same })
+}
+
+/// Collects Case A counterfactual candidates from uncarried head-only files (sorted):
+/// - Always includes test-like and fixture/testdata/mock/stub/snapshot files.
+/// - When zero tracked base files were modified or deleted and at least one test/fixture file was added,
+///   includes all uncarried head-only files.
+/// - Otherwise, when at least one test/fixture file was added, also includes sibling data/fixture files
+///   in the same directory.
+fn collect_case_a_candidates(place: bgit.repo.Place, s: Survey, ov: Overlays) -> Vec<str> needs { std.sys.Fs } {
+    let (all, tests) = collect_uncarried_head_only(place, s, ov)
+    if tests.is_empty() { return [] }
+    if all_base_files_unchanged(s) { return all }
+    let test_dirs: Set<str> = Set.new()
+    for rel in tests { test_dirs.insert(parent_dir_of(rel)) }
+    let candidates: Vec<str> = []
+    for rel in all {
+        if is_test_like_path(rel)
+            || (is_fixture_data_ext(path_basename(rel)) && test_dirs.contains(parent_dir_of(rel)))
+        {
+            candidates.push(rel.clone())
+        }
+    }
+    candidates
 }
 
 /// Collects all uncarried head-only files existing in the head checkout (sorted) and partitions
@@ -258,7 +321,11 @@ fn concat_paths(a: [str], b: [str]) -> Vec<str> {
 fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], mut budget: BisectBudget) -> Vec<str>
     needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
 {
-    if active.len() <= 1 || budget.exhausted() { return active.to_vec() }
+    if active.len() <= 1 { return active.to_vec() }
+    if budget.exhausted() {
+        budget.truncated = true
+        return active.to_vec()
+    }
     let mid = active.len() / 2
     let left = active[..mid].to_vec()
     let right = active[mid..].to_vec()
@@ -268,16 +335,22 @@ fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], mut budget: BisectBudge
     if res_l.ok_run && res_l.ended.code == 0 {
         return bisect_subset(cf, fixed, left, mut budget)
     }
-    if budget.exhausted() { return active.to_vec() }
+    if budget.exhausted() {
+        budget.truncated = true
+        return active.to_vec()
+    }
     let res_r = run_cf_once(cf, concat_paths(fixed, right), budget.step)
     budget.step += 1
     budget.runs += 1
     if res_r.ok_run && res_r.ended.code == 0 {
         return bisect_subset(cf, fixed, right, mut budget)
     }
-    if budget.exhausted() { return active.to_vec() }
-    let min_left = bisect_subset(cf, concat_paths(fixed, right), left, mut budget)
-    let min_right = bisect_subset(cf, concat_paths(fixed, min_left), right, mut budget)
+    if budget.exhausted() {
+        budget.truncated = true
+        return active.to_vec()
+    }
+    let min_right = bisect_subset(cf, concat_paths(fixed, left), right, mut budget)
+    let min_left = bisect_subset(cf, concat_paths(fixed, min_right), left, mut budget)
     concat_paths(min_left, min_right)
 }
 
@@ -291,70 +364,96 @@ fn same_path_set(a: [str], b: [str]) -> bool {
 }
 
 /// Empirical Counterfactual Verification for red-base / green-head runs:
-/// - Case B (non-empty `suspected`): overlays `suspected` onto a disposable base checkout.
-///   Keeps refusal if `base + S` passes or changes exit code/normalized error output (or if output is empty
-///   and any file was unguarded). Overrules false suspicions when `base + S` reproduces the exact same failure.
-/// - Case A (empty `suspected`, or after Case B overrules): overlays `test_like_head_only` onto a disposable
-///   base checkout. If `base + test_like_head_only` passes without any production edits, bisects the culprit(s)
-///   and returns `UNPROVEN_MISSING_ON_BASE` with `--carry-tests <culprit>`.
+/// - Case B (overrulable suspicions only: Layer-2 output mentions and guarded/passive Layer-1 mentions):
+///   Direct unguarded Layer-1 command references are NEVER overruled by Case B.
+///   Overlays overrulable suspicions onto a disposable base checkout and overrules only when `base + S`
+///   reproduces the exact same non-zero exit code and normalized error output.
+/// - Case A (when no suspicions remain): overlays all uncarried test/fixture candidate files onto a
+///   disposable base checkout (failing closed above `MAX_CF_OVERLAY_FILES`). If `base + C` passes
+///   without production edits, binary-search delta debugging (`bisect_subset`) isolates the exact
+///   minimal culprit(s) without ever fabricating unproven decoys.
 fn empirical_verify(
     cf: CfCtx, base_code: i64, base_log: str, base_san: PathSanitizer, move suspected: Vec<MissingOnBase>,
 ) -> Vec<MissingOnBase>
     needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
 {
-    let (_, test_like) = collect_uncarried_head_only(cf.place, cf.s, cf.ov)
-    if suspected.is_empty() && test_like.is_empty() { return move suspected }
+    let candidates = collect_case_a_candidates(cf.place, cf.s, cf.ov)
+    if suspected.is_empty() && candidates.is_empty() { return move suspected }
     let step: u64 = 0
-    let active = move suspected
-    let already_checked_test_like = false
+    let pinned: Vec<MissingOnBase> = []
+    let overrulable: Vec<MissingOnBase> = []
+    for m in suspected {
+        if m.from_layer1 && !m.guarded {
+            pinned.push(m.clone())
+        } else {
+            overrulable.push(m.clone())
+        }
+    }
+    let already_checked_candidates = false
 
-    // Case B: Verify static/dynamic suspicions empirically.
-    if !active.is_empty() {
-        let sus_rels: Vec<str> = [m.rel.clone() for m in active]
+    // Case B: Verify only Layer-2 suspicions and guarded/passive Layer-1 mentions empirically.
+    if !overrulable.is_empty() {
+        let sus_rels: Vec<str> = [m.rel.clone() for m in overrulable]
         let res = run_cf_once(cf, sus_rels, step)
         step += 1
-        if !res.ok_run || res.ended.code == 0 || res.ended.code != base_code {
-            return active
-        }
-        let orig_raw = read_log_bounded(base_log) ?? ""
-        let orig_norm = normalize_cf_output(orig_raw, base_san)
-        if res.norm_output != orig_norm {
-            return active
-        }
-        let all_guarded = active.all({ m => m.guarded })
-        if orig_norm.is_empty() && !all_guarded {
-            return active
-        }
-        // Subcase B3: Adding `S` to `base` had zero effect on the failure — overrule false suspicion!
-        already_checked_test_like = same_path_set(sus_rels, test_like)
-        active = []
-    }
-
-    // Case A: Catch false proofs caused by any uncarried test-like head-only files.
-    if active.is_empty() && !test_like.is_empty() && !already_checked_test_like {
-        let capped: Vec<str> = if test_like.len() > MAX_CF_OVERLAY_FILES {
-            test_like[..MAX_CF_OVERLAY_FILES].to_vec()
+        let same_failure = if !res.ok_run || res.ended.code == 0 || res.ended.code != base_code {
+            false
         } else {
-            test_like
+            let orig_raw = read_log_bounded(base_log) ?? ""
+            let orig_norm = normalize_cf_output(orig_raw, base_san)
+            let all_guarded = overrulable.all({ m => m.guarded })
+            res.norm_output == orig_norm && (!orig_norm.is_empty() || all_guarded)
         }
-        let res = run_cf_once(cf, capped, step)
+        if !same_failure {
+            for m in overrulable { pinned.push(m.clone()) }
+            return pinned
+        }
+        // Subcase B3: Adding `overrulable` to `base` had zero effect on the failure — overrule it!
+        already_checked_candidates = same_path_set(sus_rels, candidates)
+    }
+    if !pinned.is_empty() { return pinned }
+
+    // Case A: Catch false proofs caused by uncarried test/fixture head-only files.
+    if !candidates.is_empty() && !already_checked_candidates {
+        if candidates.len() > MAX_CF_OVERLAY_FILES {
+            return [MissingOnBase {
+                rel: "",
+                carry: "",
+                guarded: false,
+                from_layer1: false,
+                note: "found ${candidates.len()} uncarried head-only test/fixture files (limit $MAX_CF_OVERLAY_FILES), so --base could not be verified empirically; pass --carry-tests for the test files your command needs",
+            }]
+        }
+        let res = run_cf_once(cf, candidates, step)
         step += 1
         if res.ok_run && res.ended.code == 0 {
-            let culprits: Vec<str> = if capped.len() <= 1 {
-                capped
-            } else if capped.len() <= MAX_BISECT_FILES {
-                let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
-                bisect_subset(cf, [], capped, mut budget)
+            let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
+            let culprits = if candidates.len() <= 1 {
+                candidates
             } else {
-                capped[..std.num.min(capped.len(), 8)].to_vec()
+                bisect_subset(cf, [], candidates, mut budget)
+            }
+            if budget.truncated && culprits.len() > MAX_TRUNCATED_CARRY_HINTS {
+                return [MissingOnBase {
+                    rel: "",
+                    carry: "",
+                    guarded: false,
+                    from_layer1: false,
+                    note: "adding ${culprits.len()} uncarried head-only test/fixture files turns --base green without production edits (bisection budget reached before isolating a minimal set); pass --carry-tests for the test files your command needs",
+                }]
             }
             let out: Vec<MissingOnBase> = []
             for rel in culprits {
-                out.push(MissingOnBase { rel: rel.clone(), carry: carry_for_rel(cf.folder, rel), guarded: false })
+                out.push(MissingOnBase {
+                    rel: rel.clone(),
+                    carry: carry_for_rel(cf.folder, rel),
+                    guarded: false,
+                    from_layer1: false,
+                })
             }
             return out
         }
     }
 
-    active
+    pinned
 }

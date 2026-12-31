@@ -250,7 +250,7 @@ fn overlaid(rel: str, ov: Overlays) -> bool {
     false
 }
 
-struct MissingOnBase { rel: str, carry: str, guarded: bool = false }
+struct MissingOnBase { rel: str, carry: str, guarded: bool = false, from_layer1: bool = true, note: str = "" }
 
 fn strip_test_suffix(raw: str) -> str {
     // `tests/test_a.py::test_b` names `tests/test_a.py`.
@@ -1812,7 +1812,7 @@ priv fn is_passive_builtin(cmd: str) -> bool {
 priv fn merge_missing(mut seen: Set<str>, mut out: Vec<MissingOnBase>, items: [MissingOnBase], item_guarded: bool) {
     for m in items {
         if seen.insert(m.rel.clone()) {
-            out.push(MissingOnBase { rel: m.rel.clone(), carry: m.carry.clone(), guarded: item_guarded || m.guarded })
+            out.push(MissingOnBase { rel: m.rel.clone(), carry: m.carry.clone(), guarded: item_guarded || m.guarded, from_layer1: m.from_layer1, note: m.note.clone() })
         } else if !item_guarded && !m.guarded {
             for i in 0..out.len() {
                 if out[i].rel == m.rel { out[i].guarded = false }
@@ -2725,7 +2725,7 @@ fn extract_base_log_paths(
                 let valid = !rel.is_empty() && rel != "." && !rel.starts_with("..") && !rel.starts_with("/")
                     && !is_ignored_dep_path(rel) && !known.contains(rel) && !overlaid(rel, ov)
                 if valid && (std.sys.Fs.exists("$top/$rel") ?? false) && seen.insert(rel.clone()) {
-                    out.push(MissingOnBase { rel: rel.clone(), carry: carry_for_rel(folder, rel) })
+                    out.push(MissingOnBase { rel: rel.clone(), carry: carry_for_rel(folder, rel), from_layer1: false })
                 }
             }
             search = end
@@ -2810,7 +2810,7 @@ fn dynamic_missing_on_base(
             }
         }
         if matched && seen.insert(rel.clone()) {
-            out.push(MissingOnBase { rel: rel.clone(), carry })
+            out.push(MissingOnBase { rel: rel.clone(), carry, from_layer1: false })
         }
     }
     extract_base_log_paths(raw_err_lines, place.top, folder, known, ov, mut seen, mut out)
@@ -2823,7 +2823,7 @@ fn dynamic_missing_on_base(
                 if !el.strong { continue }
                 if contains_bare_filename(el.text, el.low, el.spans, base_name) {
                     if seen.insert(rel.clone()) {
-                        out.push(MissingOnBase { rel: rel.clone(), carry: carry_for_rel(folder, rel) })
+                        out.push(MissingOnBase { rel: rel.clone(), carry: carry_for_rel(folder, rel), from_layer1: false })
                     }
                     break
                 }
@@ -2846,7 +2846,11 @@ fn doubts(o: Options, place: bgit.repo.Place, s: Survey, folder: str, ov: Overla
     }
     if d.base.code != 0 {
         for m in missing {
-            out.push("the base does not have ${shown(m.rel)}; pass --carry-tests ${shown(m.carry)} to run it on the base")
+            if !m.note.is_empty() {
+                out.push(m.note.clone())
+            } else {
+                out.push("the base does not have ${shown(m.rel)}; pass --carry-tests ${shown(m.carry)} to run it on the base")
+            }
         }
         for name in ["node_modules", ".venv", "venv", "vendor"] {
             for at in [name.clone(), if folder.is_empty() { name.clone() } else { "$folder/$name" }] {

@@ -1264,3 +1264,141 @@ test "empirical counterfactual verification eliminates Stress #5 false proofs an
         assert r_prod.ok && r_prod.exit_code == 0 && r_prod.verdict == "PROVEN_RED_TO_GREEN" && r_prod.warnings.is_empty()
     }
 }
+
+fn pad3_num(n: u64) -> str {
+    if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" }
+}
+
+test "counterfactual QA refinements: test* names, fixtures, >256 binary bisection, and unguarded Layer-1 pinning" {
+    // 1. Pure classification checks for broadened test*/spec* names and fixture/mock/stub/snapshot dirs.
+    for p in [
+        "testmath.py", "testutil.py", "tests.py", "test1.sh", "TestMath.java", "specmath.py", "specs.rb",
+        "fixtures/expected.txt", "testdata/input.json", "__fixtures__/a.txt", "mocks/db.js", "stubs/api.py", "snapshots/ui.snap",
+    ] {
+        assert is_test_like_path(p)
+    }
+    for p in ["src/helper.py", "contest.py", "inspect.py", "config/defaults.json", "lib/app.ts", "value"] {
+        assert !is_test_like_path(p)
+    }
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-cf-qa")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        let py_probe = std.sys.command("python3")
+        py_probe.args = ["--version"]
+        let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+
+        // QA #1 (P0): `testmath.py` + `runner.sh` (`python3 -m unittest testmath 2>/dev/null`), both uncommitted and committed.
+        if has_py {
+            let repo_py = "$dir/qa1-testmath"
+            let _ = seeded(repo_py, [
+                (".gitignore", "__pycache__/\n"),
+                ("runner.sh", "python3 -m unittest testmath 2>/dev/null\n"),
+            ])?
+            put(repo_py, "testmath.py", "import unittest\nclass T(unittest.TestCase):\n def test_ok(self):\n  self.assertEqual(2 + 2, 4)\n")?
+            let r_un = prove(Options { repo: repo_py.clone(), base: "HEAD", command: ["sh", "runner.sh"] }, std.sys.Clock.now())?
+            assert !r_un.ok && r_un.exit_code == 1 && r_un.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_un.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1
+            assert r_un.warnings.any({ w => w.contains("--carry-tests testmath.py") })
+            let rc_un = prove(Options { repo: repo_py.clone(), base: "HEAD", carry_tests: ["testmath.py"], command: ["sh", "runner.sh"] }, std.sys.Clock.now())?
+            assert !rc_un.ok && rc_un.exit_code == 1 && rc_un.verdict == "BASE_ALREADY_GREEN"
+
+            // Committed `testmath.py` against `--base HEAD~1`.
+            let _ = commit_all(repo_py, "add testmath.py")?
+            let r_cm = prove(Options { repo: repo_py.clone(), base: "HEAD~1", command: ["sh", "runner.sh"] }, std.sys.Clock.now())?
+            assert !r_cm.ok && r_cm.exit_code == 1 && r_cm.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_cm.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1
+            assert r_cm.warnings.any({ w => w.contains("--carry-tests testmath.py") })
+            let rc_cm = prove(Options { repo: repo_py.clone(), base: "HEAD~1", carry_tests: ["testmath.py"], command: ["sh", "runner.sh"] }, std.sys.Clock.now())?
+            assert !rc_cm.ok && rc_cm.exit_code == 1 && rc_cm.verdict == "BASE_ALREADY_GREEN"
+        }
+
+        // QA #2 (P0) & QA #5 (P1): 33 files (32 decoys + `tests/z.sh`) and 257 files (256 decoys + `tests/z.sh`).
+        let repo_33 = "$dir/qa-decoys-33"
+        let _ = seeded(repo_33, [("wrapper.sh", "sh tests/z.sh 2>/dev/null\n")])?
+        for i in 1..33u64 { put(repo_33, "tests/a${pad3_num(i)}.sh", "exit 0\n")? }
+        put(repo_33, "tests/z.sh", "exit 0\n")?
+        let r33 = prove(Options { repo: repo_33.clone(), base: "HEAD", command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !r33.ok && r33.exit_code == 1 && r33.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r33.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1
+        assert r33.warnings.any({ w => w.contains("--carry-tests tests/z.sh") })
+        let rc33 = prove(Options { repo: repo_33.clone(), base: "HEAD", carry_tests: ["tests/z.sh"], command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !rc33.ok && rc33.exit_code == 1 && rc33.verdict == "BASE_ALREADY_GREEN"
+
+        let repo_257 = "$dir/qa-decoys-257"
+        let _ = seeded(repo_257, [("wrapper.sh", "sh tests/z.sh 2>/dev/null\n")])?
+        for i in 1..257u64 { put(repo_257, "tests/a${pad3_num(i)}.sh", "exit 0\n")? }
+        put(repo_257, "tests/z.sh", "exit 0\n")?
+        let r257 = prove(Options { repo: repo_257.clone(), base: "HEAD", command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !r257.ok && r257.exit_code == 1 && r257.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r257.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1
+        assert r257.warnings.any({ w => w.contains("--carry-tests tests/z.sh") })
+        let rc257 = prove(Options { repo: repo_257.clone(), base: "HEAD", carry_tests: ["tests/z.sh"], command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !rc257.ok && rc257.exit_code == 1 && rc257.verdict == "BASE_ALREADY_GREEN"
+
+        // QA #3 (P0): Coupled `fixtures/expected.txt` + `tests/new.sh` + `wrapper.sh` (both without and with base edits),
+        // plus pure-addition non-fixture `data/expected.txt` + `tests/new.sh`.
+        let repo_fix = "$dir/qa3-fixtures"
+        let _ = seeded(repo_fix, [("wrapper.sh", "sh tests/new.sh 2>/dev/null\n"), ("notes.txt", "v1\n")])?
+        put(repo_fix, "fixtures/expected.txt", "ok\n")?
+        put(repo_fix, "tests/new.sh", "test \"$$(cat fixtures/expected.txt 2>/dev/null)\" = ok\n")?
+        let r_fix = prove(Options { repo: repo_fix.clone(), base: "HEAD", command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !r_fix.ok && r_fix.exit_code == 1 && r_fix.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_fix.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 2
+        assert r_fix.warnings.any({ w => w.contains("--carry-tests fixtures/expected.txt") })
+        assert r_fix.warnings.any({ w => w.contains("--carry-tests tests/new.sh") })
+        let rc_fix = prove(Options { repo: repo_fix.clone(), base: "HEAD", carry_tests: ["fixtures/expected.txt", "tests/new.sh"], command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !rc_fix.ok && rc_fix.exit_code == 1 && rc_fix.verdict == "BASE_ALREADY_GREEN"
+
+        // Same fixture repro WITH an unrelated production file edit (`notes.txt`).
+        put(repo_fix, "notes.txt", "v2\n")?
+        let r_fix_ed = prove(Options { repo: repo_fix.clone(), base: "HEAD", command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !r_fix_ed.ok && r_fix_ed.exit_code == 1 && r_fix_ed.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_fix_ed.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 2
+        assert r_fix_ed.warnings.any({ w => w.contains("--carry-tests fixtures/expected.txt") })
+        assert r_fix_ed.warnings.any({ w => w.contains("--carry-tests tests/new.sh") })
+
+        // Pure addition (zero base file edits) with non-fixture data dir `data/expected.txt` + `tests/new.sh`.
+        let repo_data = "$dir/qa3-pure-add-data"
+        let _ = seeded(repo_data, [("wrapper.sh", "sh tests/new.sh 2>/dev/null\n")])?
+        put(repo_data, "data/expected.txt", "ok\n")?
+        put(repo_data, "tests/new.sh", "test \"$$(cat data/expected.txt 2>/dev/null)\" = ok\n")?
+        let r_data = prove(Options { repo: repo_data.clone(), base: "HEAD", command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !r_data.ok && r_data.exit_code == 1 && r_data.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_data.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 2
+        assert r_data.warnings.any({ w => w.contains("--carry-tests data/expected.txt") })
+        assert r_data.warnings.any({ w => w.contains("--carry-tests tests/new.sh") })
+
+        // QA #4 (P1): Direct unguarded Layer-1 execution must NEVER be overruled by Case B even when stdout matches.
+        let repo_l1 = "$dir/qa4-unguarded-l1"
+        let _ = seeded(repo_l1, [("value", "41\n")])?
+        put(repo_l1, "value", "42\n")?
+        put(repo_l1, "tests/check.sh", "test \"$$(cat value)\" = 42\n")?
+        let r_l1_sh = prove(Options { repo: repo_l1.clone(), base: "HEAD", command: ["sh", "-c", "echo running; sh tests/check.sh 2>/dev/null"] }, std.sys.Clock.now())?
+        assert !r_l1_sh.ok && r_l1_sh.exit_code == 1 && r_l1_sh.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_l1_sh.warnings.any({ w => w.contains("--carry-tests tests/check.sh") })
+        let rc_l1_sh = prove(Options { repo: repo_l1.clone(), base: "HEAD", carry_tests: ["tests/check.sh"], command: ["sh", "-c", "echo running; sh tests/check.sh 2>/dev/null"] }, std.sys.Clock.now())?
+        assert rc_l1_sh.ok && rc_l1_sh.exit_code == 0 && rc_l1_sh.verdict == "PROVEN_RED_TO_GREEN"
+
+        let node_probe = std.sys.command("node")
+        node_probe.args = ["--version"]
+        let has_node = match try std.sys.Process.run_status(node_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        if has_node {
+            put(repo_l1, "tests/check.js", "const fs = require('node:fs'); process.exit(fs.readFileSync('value', 'utf8').trim() === '42' ? 0 : 1);\n")?
+            let r_l1_js = prove(Options { repo: repo_l1.clone(), base: "HEAD", command: ["sh", "-c", "echo running; node tests/check.js 2>/dev/null"] }, std.sys.Clock.now())?
+            assert !r_l1_js.ok && r_l1_js.exit_code == 1 && r_l1_js.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_l1_js.warnings.any({ w => w.contains("--carry-tests tests/check.js") })
+            let rc_l1_js = prove(Options { repo: repo_l1.clone(), base: "HEAD", carry_tests: ["tests/check.js"], command: ["sh", "-c", "echo running; node tests/check.js 2>/dev/null"] }, std.sys.Clock.now())?
+            assert rc_l1_js.ok && rc_l1_js.exit_code == 0 && rc_l1_js.verdict == "PROVEN_RED_TO_GREEN"
+        }
+
+        // Pure production helper addition (zero base edits, zero test-like files) still proves `PROVEN_RED_TO_GREEN`.
+        let repo_pure_prod = "$dir/qa-pure-prod"
+        let _ = seeded(repo_pure_prod, [("tests/existing.sh", "test \"$$(sh src/helper.sh 2>/dev/null)\" = 42\n")])?
+        put(repo_pure_prod, "src/helper.sh", "echo 42\n")?
+        let r_pp = prove(Options { repo: repo_pure_prod.clone(), base: "HEAD", command: ["sh", "tests/existing.sh"] }, std.sys.Clock.now())?
+        assert r_pp.ok && r_pp.exit_code == 0 && r_pp.verdict == "PROVEN_RED_TO_GREEN" && r_pp.warnings.is_empty()
+    }
+}

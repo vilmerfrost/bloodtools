@@ -506,6 +506,8 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_astra_stress4_repros(room, path_env)?
     // 8. All 5 Astra 6.3 Stress #5 P0 false proofs + all 3 P1 genuine-fix controls via Empirical Counterfactual Verification.
     verify_astra_stress5_counterfactual(room, path_env)?
+    // 9. All 5 Astra 6.3 QA counterfactual refinements (testmath.py, 257 & 33 decoys bisection, fixtures/ coupling, unguarded Layer-1 pinning).
+    verify_astra_qa_counterfactual_refinements(room, path_env)?
     "shell wrappers, recursive eval, counterfactual verification, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
@@ -846,6 +848,108 @@ fn verify_astra_stress5_counterfactual(room: Room, path_env: str) needs { std.sy
         let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "stress5 $label receipt is not JSON" } }
         must(rec.ok && rec.verdict == "PROVEN_RED_TO_GREEN" && rec.warnings.is_empty(), "stress5 $label did not prove cleanly: ${ran.out}")?
     }
+}
+
+fn pad3_t(n: u64) -> str {
+    if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" }
+}
+
+fn verify_astra_qa_counterfactual_refinements(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base_env: Vec<str> = ["BLOODTOOLS_TELEMETRY=0", path_env.clone()]
+    let py_probe = std.sys.command("python3")
+    py_probe.args = ["--version"]
+    let has_py = match try std.sys.Process.run_status(py_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+
+    // 1. P0 #1: `testmath.py` + `runner.sh` (`python3 -m unittest testmath 2>/dev/null`), both uncommitted and committed.
+    if has_py {
+        let repo_py = "${room.dir}/qa-testmath"
+        let _ = seeded(repo_py, [
+            (".gitignore", "__pycache__/\n"),
+            ("runner.sh", "python3 -m unittest testmath 2>/dev/null\n"),
+        ])?
+        put(repo_py, "testmath.py", "import unittest\nclass T(unittest.TestCase):\n def test_ok(self):\n  self.assertEqual(2 + 2, 4)\n")?
+        let ran_u = call(room, ["--repo", repo_py.clone(), "--base", "HEAD", "--json", "--", "sh", "runner.sh"], base_env)?
+        must(ran_u.code == 1, "qa1 uncommitted exit ${ran_u.code} in place of 1: ${ran_u.err}${ran_u.out}")?
+        let rec_u = std.json.decode<Receipt>(ran_u.out) catch { _ => fail Refusal { why: "qa1 uncommitted receipt is not JSON" } }
+        must(!rec_u.ok && rec_u.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_u.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1 && rec_u.warnings.any({ w => w.contains("--carry-tests testmath.py") }), "qa1 uncommitted did not isolate testmath.py: ${ran_u.out}")?
+        let ran_uc = call(room, ["--repo", repo_py.clone(), "--base", "HEAD", "--carry-tests", "testmath.py", "--json", "--", "sh", "runner.sh"], base_env)?
+        must(ran_uc.code == 1 && ran_uc.out.contains("BASE_ALREADY_GREEN"), "qa1 uncommitted carried did not return BASE_ALREADY_GREEN: ${ran_uc.out}")?
+
+        let _ = commit_all(repo_py, "add testmath.py")?
+        let ran_c = call(room, ["--repo", repo_py.clone(), "--base", "HEAD~1", "--json", "--", "sh", "runner.sh"], base_env)?
+        must(ran_c.code == 1, "qa1 committed exit ${ran_c.code} in place of 1: ${ran_c.err}${ran_c.out}")?
+        let rec_c = std.json.decode<Receipt>(ran_c.out) catch { _ => fail Refusal { why: "qa1 committed receipt is not JSON" } }
+        must(!rec_c.ok && rec_c.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_c.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1 && rec_c.warnings.any({ w => w.contains("--carry-tests testmath.py") }), "qa1 committed did not isolate testmath.py: ${ran_c.out}")?
+        let ran_cc = call(room, ["--repo", repo_py.clone(), "--base", "HEAD~1", "--carry-tests", "testmath.py", "--json", "--", "sh", "runner.sh"], base_env)?
+        must(ran_cc.code == 1 && ran_cc.out.contains("BASE_ALREADY_GREEN"), "qa1 committed carried did not return BASE_ALREADY_GREEN: ${ran_cc.out}")?
+    }
+
+    // 2. P0 #2 & P1 #5: 33 files (32 decoys + `tests/z.sh`) and 257 files (256 decoys + `tests/z.sh`) isolate ONLY `tests/z.sh`.
+    for (label, decoys) in [("qa5-33", 32u64), ("qa2-257", 256u64)] {
+        let repo_d = "${room.dir}/$label"
+        let _ = seeded(repo_d, [("wrapper.sh", "sh tests/z.sh 2>/dev/null\n")])?
+        for i in 1..(decoys + 1) { put(repo_d, "tests/a${pad3_t(i)}.sh", "exit 0\n")? }
+        put(repo_d, "tests/z.sh", "exit 0\n")?
+        let ran = call(room, ["--repo", repo_d.clone(), "--base", "HEAD", "--json", "--", "sh", "wrapper.sh"], base_env)?
+        must(ran.code == 1, "$label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 1 && rec.warnings.any({ w => w.contains("--carry-tests tests/z.sh") }), "$label did not isolate ONLY tests/z.sh: ${ran.out}")?
+        let ran_c = call(room, ["--repo", repo_d.clone(), "--base", "HEAD", "--carry-tests", "tests/z.sh", "--json", "--", "sh", "wrapper.sh"], base_env)?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+
+    // 3. P0 #3: `fixtures/expected.txt` + `tests/new.sh` + `wrapper.sh` recommends BOTH (with and without unrelated edits).
+    let repo_fix = "${room.dir}/qa3-fixtures"
+    let _ = seeded(repo_fix, [("wrapper.sh", "sh tests/new.sh 2>/dev/null\n"), ("notes.txt", "v1\n")])?
+    put(repo_fix, "fixtures/expected.txt", "ok\n")?
+    put(repo_fix, "tests/new.sh", "test \"$$(cat fixtures/expected.txt 2>/dev/null)\" = ok\n")?
+    for label in ["qa3-no-edit", "qa3-with-edit"] {
+        if label == "qa3-with-edit" { put(repo_fix, "notes.txt", "v2\n")? }
+        let ran = call(room, ["--repo", repo_fix.clone(), "--base", "HEAD", "--json", "--", "sh", "wrapper.sh"], base_env)?
+        must(ran.code == 1, "$label exit ${ran.code} in place of 1: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$label receipt is not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 2 && rec.warnings.any({ w => w.contains("--carry-tests fixtures/expected.txt") }) && rec.warnings.any({ w => w.contains("--carry-tests tests/new.sh") }), "$label did not isolate fixtures/expected.txt + tests/new.sh: ${ran.out}")?
+        let ran_c = call(room, ["--repo", repo_fix.clone(), "--base", "HEAD", "--carry-tests", "fixtures/expected.txt", "--carry-tests", "tests/new.sh", "--json", "--", "sh", "wrapper.sh"], base_env)?
+        must(ran_c.code == 1 && ran_c.out.contains("BASE_ALREADY_GREEN"), "$label carried did not return BASE_ALREADY_GREEN: ${ran_c.out}")?
+    }
+
+    // 4. P1 #4: `echo running; node tests/check.js 2>/dev/null` stays `UNPROVEN_MISSING_ON_BASE` (never overruled by Case B).
+    let repo_l1 = "${room.dir}/qa4-l1-pin"
+    let _ = seeded(repo_l1, [("value", "41\n")])?
+    put(repo_l1, "value", "42\n")?
+    put(repo_l1, "tests/check.js", "const fs = require('node:fs'); process.exit(fs.readFileSync('value', 'utf8').trim() === '42' ? 0 : 1);\n")?
+    put(repo_l1, "tests/check.sh", "test \"$$(cat value)\" = 42\n")?
+    let node_probe = std.sys.command("node")
+    node_probe.args = ["--version"]
+    let has_real_node = match try std.sys.Process.run_status(node_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+    let l1_cmd: Vec<str> = if has_real_node {
+        ["sh", "-c", "echo running; node tests/check.js 2>/dev/null"]
+    } else {
+        ["sh", "-c", "echo running; sh tests/check.sh 2>/dev/null"]
+    }
+    let l1_carry = if has_real_node { "tests/check.js" } else { "tests/check.sh" }
+    let l1_env: Vec<str> = if has_real_node { [] } else { base_env.clone() }
+    let l1_args: Vec<str> = ["--repo", repo_l1.clone(), "--base", "HEAD", "--json", "--"]
+    for tok in l1_cmd { l1_args.push(tok.clone()) }
+    let ran_l1 = call(room, l1_args, l1_env)?
+    must(ran_l1.code == 1, "qa4 unguarded L1 exit ${ran_l1.code} in place of 1: ${ran_l1.err}${ran_l1.out}")?
+    let rec_l1 = std.json.decode<Receipt>(ran_l1.out) catch { _ => fail Refusal { why: "qa4 unguarded L1 receipt is not JSON" } }
+    must(!rec_l1.ok && rec_l1.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_l1.warnings.any({ w => w.contains("--carry-tests $l1_carry") }), "qa4 unguarded L1 was overruled: ${ran_l1.out}")?
+    let l1_cargs: Vec<str> = ["--repo", repo_l1.clone(), "--base", "HEAD", "--carry-tests", l1_carry.clone(), "--json", "--"]
+    for tok in l1_cmd { l1_cargs.push(tok.clone()) }
+    let ran_l1c = call(room, l1_cargs, l1_env)?
+    must(ran_l1c.code == 0, "qa4 carried exit ${ran_l1c.code} in place of 0: ${ran_l1c.err}${ran_l1c.out}")?
+    let rec_l1c = std.json.decode<Receipt>(ran_l1c.out) catch { _ => fail Refusal { why: "qa4 carried receipt is not JSON" } }
+    must(rec_l1c.ok && rec_l1c.verdict == "PROVEN_RED_TO_GREEN", "qa4 carried did not prove PROVEN_RED_TO_GREEN: ${ran_l1c.out}")?
+
+    // 5. Genuine control: pure production helper addition (zero test files) proves cleanly.
+    let repo_prod = "${room.dir}/qa-pure-prod"
+    let _ = seeded(repo_prod, [("tests/existing.sh", "test \"$$(sh src/helper.sh 2>/dev/null)\" = 42\n")])?
+    put(repo_prod, "src/helper.sh", "echo 42\n")?
+    let ran_p = call(room, ["--repo", repo_prod.clone(), "--base", "HEAD", "--json", "--", "sh", "tests/existing.sh"], base_env)?
+    must(ran_p.code == 0, "qa pure prod exit ${ran_p.code} in place of 0: ${ran_p.err}${ran_p.out}")?
+    let rec_p = std.json.decode<Receipt>(ran_p.out) catch { _ => fail Refusal { why: "qa pure prod receipt is not JSON" } }
+    must(rec_p.ok && rec_p.verdict == "PROVEN_RED_TO_GREEN" && rec_p.warnings.is_empty(), "qa pure prod did not prove cleanly: ${ran_p.out}")?
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
