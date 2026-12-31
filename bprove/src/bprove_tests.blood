@@ -632,13 +632,31 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
     ]
     let tap_enoent_flags = mark_tap_assertion_lines(tap_enoent_lines)
     assert !tap_enoent_flags[3]
+    let tap_generic_err_lines: Vec<str> = [
+        "TAP version 13",
+        "# Subtest: missing_file_error",
+        "not ok 1 - missing_file_error",
+        "  ---",
+        "  duration_ms: 0.42",
+        "  type: 'test'",
+        "  failureType: 'testCodeFailure'",
+        "  error: \"Could not find 'tests/assert_eq_test.cjs'\"",
+        "  code: 'ERR_TEST_FAILURE'",
+        "  ...",
+        "1..1",
+    ]
+    let tap_generic_err_flags = mark_tap_assertion_lines(tap_generic_err_lines)
+    assert !tap_generic_err_flags[7]
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
         let tmp = std.r#test.TempDir.with_prefix("bprove-two-layer")?
         defer std.r#test.TempDir.close(move tmp)?
         let dir = std.sys.Fs.resolve(tmp.path())?
-        // Exact Astra 6.3 fixture: base has `sub/keep`, worktree adds `./-test.cjs`, `sub/test.cjs`, `./-test.sh`.
+        // Exact Astra 6.3 fixture: base has `sub/keep` and tracked TAP generic-Error test, worktree adds `./-test.cjs`, `sub/test.cjs`, `./-test.sh`, `tests/assert_eq_test.cjs`.
         let repo = "$dir/astra8"
-        let _ = seeded(repo, [("sub/keep", "keep\n")])?
+        let _ = seeded(repo, [
+            ("sub/keep", "keep\n"),
+            ("tap_generic_missing.cjs", "const fs = require('node:fs');\nconst test = require('node:test');\ntest('missing_file_error', () => {\n  const file = 'tests/assert_eq_test.cjs';\n  if (!fs.existsSync(file)) throw new Error(\"Could not find '\" + file + \"'\");\n});\n"),
+        ])?
         put(repo, "-test.cjs", "exit 0\n")?
         put(repo, "sub/test.cjs", "exit 0\n")?
         put(repo, "-test.sh", "exit 0\n")?
@@ -694,8 +712,9 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             ("err_assertion.cjs", ["sh", "-c", "f=err_assertion.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("err_assertion.cjs", ["sh", "-c", "f=./err_assertion.cjs; if [ ! -f \"$$f\" ]; then echo \"Could not find '$$f'\" >&2; exit 1; fi"]),
             ("AssertionError.sh", ["sh", "-c", "f=./AssertionError.sh; if [ ! -f \"$$f\" ]; then echo \"sh: 1: $$f: not found\" >&2; exit 1; fi"]),
-            ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then printf 'not ok 1 - missing\\n  ---\\n  failureType: '\''testCodeFailure'\''\\n  error: |-\\n    Cannot find module '\''./sub/./test.cjs'\''\\n  code: '\''ERR_MODULE_NOT_FOUND'\''\\n  ...\\n'; exit 1; fi"]),
-            ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then printf 'not ok 1 - missing\\n  ---\\n  failureType: '\''testCodeFailure'\''\\n  error: \"ENOENT: no such file or directory, open '\''./sub/test.cjs'\''\"\\n  code: '\''ENOENT'\''\\n  ...\\n'; exit 1; fi"]),
+            ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then printf 'not ok 1 - missing\\n  ---\\n  failureType: \\047testCodeFailure\\047\\n  error: |-\\n    Cannot find module \\047./sub/./test.cjs\\047\\n  code: \\047ERR_MODULE_NOT_FOUND\\047\\n  ...\\n'; exit 1; fi"]),
+            ("sub/test.cjs", ["sh", "-c", "f=sub/test.cjs; if [ ! -f \"$$f\" ]; then printf 'not ok 1 - missing\\n  ---\\n  failureType: \\047testCodeFailure\\047\\n  error: \"ENOENT: no such file or directory, open \\047./sub/test.cjs\\047\"\\n  code: \\047ENOENT\\047\\n  ...\\n'; exit 1; fi"]),
+            ("tests/assert_eq_test.cjs", ["sh", "-c", "f=tests/assert_eq_test.cjs; if [ ! -f \"$$f\" ]; then printf 'TAP version 13\\n# Subtest: missing_file_error\\nnot ok 1 - missing_file_error\\n  ---\\n  duration_ms: 0.42\\n  type: \\047test\\047\\n  failureType: \\047testCodeFailure\\047\\n  error: \"Could not find \\047%s\\047\"\\n  code: \\047ERR_TEST_FAILURE\\047\\n  ...\\n1..1\\n' \"$$f\"; exit 1; fi"]),
         ]
         for (expected, cmd) in dyn_cases {
             // Confirm Layer 1 static scan misses it, proving Layer 2 catches it dynamically.
@@ -711,6 +730,25 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
                 command: cmd.clone(),
             }, std.sys.Clock.now())?
             assert !rc.ok && rc.exit_code == 1 && rc.verdict == "BASE_ALREADY_GREEN"
+        }
+        // Exact Astra Node --test --test-reporter=tap generic-Error repro when `node` is on PATH.
+        let node_probe = std.sys.command("node")
+        node_probe.args = ["--version"]
+        let has_node = match try std.sys.Process.run_status(node_probe) { .Ok(out) => out.status is .Code { code: 0 }, .Err(_) => false }
+        if has_node {
+            let tap_cmd: Vec<str> = ["node", "--test", "--test-reporter=tap", "tap_generic_missing.cjs"]
+            let static_tap = missing_on_base(Options { repo: repo.clone(), base: "HEAD", command: tap_cmd.clone() }, place, s, "", Overlays {})
+            assert static_tap.is_empty()
+            let r_tap = prove(Options { repo: repo.clone(), base: "HEAD", command: tap_cmd.clone() }, std.sys.Clock.now())?
+            assert !r_tap.ok && r_tap.exit_code == 1 && r_tap.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r_tap.warnings.any({ w => w.contains("does not have tests/assert_eq_test.cjs") && w.contains("--carry-tests tests/assert_eq_test.cjs") })
+            let rc_tap = prove(Options {
+                repo: repo.clone(),
+                base: "HEAD",
+                carry_tests: ["tests/assert_eq_test.cjs"],
+                command: tap_cmd,
+            }, std.sys.Clock.now())?
+            assert !rc_tap.ok && rc_tap.exit_code == 1 && rc_tap.verdict == "BASE_ALREADY_GREEN"
         }
         // Genuine red-to-green controls must NOT trigger false positives even with unrelated files and assertion prose.
         let repo_ctl = "$dir/controls"
@@ -731,7 +769,7 @@ test "two-layer fail-closed: all 8 POSIX shell bypasses, dynamic layer 2 catch, 
             ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'Error: customer \"alice\" not found' >&2; exit 1; fi"],
             ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'FAIL: user \"alice\" does not exist' >&2; exit 1; fi"],
             ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then echo 'Error: non-existent flag -e not found in No such file or directory' >&2; exit 1; fi"],
-            ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then printf 'TAP version 13\\nnot ok 1 - lookup\\n  ---\\n  duration_ms: 0.42\\n  type: '\''test'\''\\n  failureType: '\''testCodeFailure'\''\\n  error: |-\\n    Could not find '\''alice'\''\\n  code: '\''ERR_ASSERTION'\''\\n  name: '\''AssertionError'\''\\n  expected: 1\\n  actual: 0\\n  operator: '\''=='\''\\n  ...\\n'; exit 1; fi"],
+            ["sh", "-c", "if [ \"$$(sh ./app.sh)\" != 1 ]; then printf 'TAP version 13\\nnot ok 1 - lookup\\n  ---\\n  duration_ms: 0.42\\n  type: \\047test\\047\\n  failureType: \\047testCodeFailure\\047\\n  error: |-\\n    Could not find \\047alice\\047\\n  code: \\047ERR_ASSERTION\\047\\n  name: \\047AssertionError\\047\\n  expected: 1\\n  actual: 0\\n  operator: \\047==\\047\\n  ...\\n'; exit 1; fi"],
         ]
         for cmd in ctl_cmds {
             let r = prove(Options { repo: repo_ctl.clone(), base: "HEAD", command: cmd.clone() }, std.sys.Clock.now())?

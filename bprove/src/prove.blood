@@ -1200,35 +1200,20 @@ fn strip_yaml_quotes(s: str) -> str {
     t
 }
 
-fn has_block_os_missing_indicator(low: str) -> bool {
-    low.contains("cannot find module")
-        || low.contains("enoent")
-        || low.contains("no such file or directory")
-        || low.contains("no such file")
-        || low.contains("filenotfounderror")
-        || low.contains("modulenotfounderror")
-        || low.contains("module_not_found")
-        || low.contains("can't open file")
-        || low.contains("cannot find file")
-        || low.contains("file not found")
-}
-
 /// Classifies the body `lines[body_start..body_end]` of an indented TAP/YAML diagnostic block (`---` .. `...`).
-/// Returns `true` for assertion/test-failure diagnostic blocks while preserving blocks whose error is
-/// genuinely `ERR_MODULE_NOT_FOUND`, `MODULE_NOT_FOUND`, or `ENOENT`.
+/// Returns `true` only when the block has positive assertion evidence (`code: 'ERR_ASSERTION'`,
+/// `name: 'AssertionError'`, or `operator:` / `expected:` / `actual:`) and no missing-file error code.
+/// Generic `failureType: 'testCodeFailure'` (emitted for any thrown `Error`) is not an assertion.
 fn is_tap_assertion_block(lines: [str], body_start: u64, body_end: u64) -> bool {
     let key_indent: Option<u64> = .None
     let has_missing_code = false
     let has_assertion_marker = false
-    let has_test_code_failure = false
-    let has_os_missing = false
     for k in body_start..body_end {
         let trimmed_raw = trim_ws(lines[k])
         if trimmed_raw.is_empty() { continue }
         let ind = leading_indent(lines[k])
         if key_indent is .None { key_indent = .Some(ind) }
         let trimmed = std.text.ascii_lower_str(trimmed_raw)
-        if has_block_os_missing_indicator(trimmed) { has_os_missing = true }
         if key_indent is .Some(ki) && ind == ki {
             if yaml_key_val(trimmed, "code:") is .Some(v) {
                 let unq = strip_yaml_quotes(v)
@@ -1244,14 +1229,12 @@ fn is_tap_assertion_block(lines: [str], body_start: u64, body_end: u64) -> bool 
                 if unq == "assertionerror" || unq.starts_with("assertionerror ") || unq.starts_with("assertionerror[") {
                     has_assertion_marker = true
                 }
-            } else if yaml_key_val(trimmed, "failuretype:") is .Some(v) {
-                if strip_yaml_quotes(v) == "testcodefailure" { has_test_code_failure = true }
             } else if trimmed.starts_with("operator:") || trimmed.starts_with("expected:") || trimmed.starts_with("actual:") {
                 has_assertion_marker = true
             }
         }
     }
-    !has_missing_code && (has_assertion_marker || (has_test_code_failure && !has_os_missing))
+    !has_missing_code && has_assertion_marker
 }
 
 /// Marks lines lying inside indented TAP/YAML assertion diagnostic blocks (`---` .. `...`).
