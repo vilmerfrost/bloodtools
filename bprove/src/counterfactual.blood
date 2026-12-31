@@ -48,22 +48,44 @@ fn is_test_like_dir(seg: str) -> bool {
 fn is_fixture_like_dir(seg: str) -> bool {
     let low = std.text.ascii_lower_str(seg)
     low == "fixtures" || low == "fixture" || low == "__fixtures__" || low == "testdata"
-        || low == "mocks" || low == "__mocks__" || low == "stubs" || low == "snapshots" || low == "__snapshots__"
+        || low == "mocks" || low == "__mocks__" || low == "stubs"
+        || low == "snapshots" || low == "__snapshots__" || low == "goldens" || low == "golden"
 }
 
-fn has_test_or_spec_prefix(low: str) -> bool {
+fn is_data_dir(seg: str) -> bool {
+    std.text.ascii_lower_str(seg) == "data"
+}
+
+fn is_prod_code_dir(seg: str) -> bool {
+    let low = std.text.ascii_lower_str(seg)
+    low == "src" || low == "lib"
+}
+
+fn has_word_boundary_prefix(low: str, prefix: str) -> bool {
+    if low == prefix { return true }
     let bytes: [u8] = low
-    if low == "test" || low == "spec" { return true }
-    if (low.starts_with("test") || low.starts_with("spec")) && bytes.len() > 4 {
-        let next = bytes[4]
-        return std.text.is_ascii_alnum(next) || next == '_' || next == '-' || next == '.'
+    let pbytes: [u8] = prefix
+    let plen = pbytes.len()
+    if low.starts_with(prefix) && bytes.len() > plen {
+        let next = bytes[plen]
+        return next == '.' || next == '_' || next == '-'
     }
     false
 }
 
+fn is_python_test_prefix_name(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    if !low.starts_with("test") || !low.ends_with(".py") { return false }
+    let bytes: [u8] = low
+    bytes.len() > 7 && std.text.is_ascii_alnum(bytes[4])
+}
+
 fn is_test_like_name(name: str) -> bool {
     let low = std.text.ascii_lower_str(name)
-    has_test_or_spec_prefix(low)
+    has_word_boundary_prefix(low, "test")
+        || has_word_boundary_prefix(low, "tests")
+        || has_word_boundary_prefix(low, "spec")
+        || has_word_boundary_prefix(low, "specs")
         || low.contains("_test.")
         || low.contains(".test.")
         || low.contains("-test.")
@@ -79,50 +101,55 @@ fn is_test_like_name(name: str) -> bool {
 fn is_fixture_data_ext(name: str) -> bool {
     let low = std.text.ascii_lower_str(name)
     low.ends_with(".txt") || low.ends_with(".json") || low.ends_with(".yaml") || low.ends_with(".yml")
-        || low.ends_with(".csv") || low.ends_with(".toml") || low.ends_with(".xml")
-        || low.ends_with(".sql") || low.ends_with(".snap") || low.ends_with(".golden")
-}
-
-fn parent_dir_of(rel: str) -> str {
-    let bytes: [u8] = rel
-    let i = bytes.len()
-    while i > 0 && bytes[i - 1] != '/' { i -= 1 }
-    if i == 0 { "" } else { rel[..(i - 1)].clone() }
+        || low.ends_with(".toml") || low.ends_with(".csv") || low.ends_with(".tsv") || low.ends_with(".xml")
+        || low.ends_with(".snap") || low.ends_with(".golden") || low.ends_with(".expected")
+        || low.ends_with(".out") || low.ends_with(".in") || low.ends_with(".sql")
+        || low.ends_with(".html") || low.ends_with(".md")
 }
 
 /// True when `rel` lies in a test/fixture directory (`tests/`, `test/`, `__tests__/`, `spec/`,
-/// `specs/`, `t/`, `fixtures/`, `testdata/`, `__fixtures__/`, `mocks/`, `stubs/`, `snapshots/`)
-/// or matches a test/spec filename convention (`test*`, `spec*`, `*_test.*`, `*.test.*`, `*.spec.*`, etc.).
+/// `specs/`, `t/`, `fixtures/`, `fixture/`, `__fixtures__/`, `testdata/`, `mocks/`, `__mocks__/`,
+/// `stubs/`, `snapshots/`, `__snapshots__/`, `goldens/`, `golden/`) or matches a separator-bounded
+/// test/spec filename convention (plus Python's `test<alnum>*.py` outside `src/`/`lib/`).
 fn is_test_like_path(rel: str) -> bool {
     let segs: Vec<str> = [s.clone() for s in rel.split("/") if !s.is_empty()]
     if segs.is_empty() { return false }
+    let in_prod_dir = false
     for i in 0..(segs.len() - 1) {
         if is_test_like_dir(segs[i]) || is_fixture_like_dir(segs[i]) { return true }
+        if is_prod_code_dir(segs[i]) { in_prod_dir = true }
     }
-    is_test_like_name(segs[segs.len() - 1])
+    let base = segs[segs.len() - 1]
+    is_test_like_name(base) || (!in_prod_dir && is_python_test_prefix_name(base))
 }
 
-fn all_base_files_unchanged(s: Survey) -> bool {
-    s.base.files.all({ f => f.same })
+/// True when `rel` is a fixture/data file eligible to join Case A alongside a head-only test file:
+/// - Any file under a fixture/data directory (`fixtures/`, `fixture/`, `__fixtures__/`, `testdata/`,
+///   `data/`, `mocks/`, `__mocks__/`, `stubs/`, `snapshots/`, `__snapshots__/`, `goldens/`, `golden/`), OR
+/// - A non-executable data/fixture file (`.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.csv`, `.tsv`,
+///   `.xml`, `.snap`, `.golden`, `.expected`, `.out`, `.in`, `.sql`, `.html`, `.md`) outside `src/`/`lib/`.
+fn is_case_a_fixture_or_data_path(rel: str) -> bool {
+    let segs: Vec<str> = [s.clone() for s in rel.split("/") if !s.is_empty()]
+    if segs.is_empty() { return false }
+    let in_prod_dir = false
+    for i in 0..(segs.len() - 1) {
+        if is_fixture_like_dir(segs[i]) || is_data_dir(segs[i]) { return true }
+        if is_prod_code_dir(segs[i]) { in_prod_dir = true }
+    }
+    !in_prod_dir && is_fixture_data_ext(segs[segs.len() - 1])
 }
 
 /// Collects Case A counterfactual candidates from uncarried head-only files (sorted):
-/// - Always includes test-like and fixture/testdata/mock/stub/snapshot files.
-/// - When zero tracked base files were modified or deleted and at least one test/fixture file was added,
-///   includes all uncarried head-only files.
-/// - Otherwise, when at least one test/fixture file was added, also includes sibling data/fixture files
-///   in the same directory.
+/// - Requires at least one uncarried head-only test/fixture file.
+/// - Includes all uncarried head-only test/fixture files and eligible fixture/data files
+///   (regardless of whether unrelated tracked base files were modified), while NEVER including
+///   arbitrary production code files (such as `src/helper.sh` or `src/spectrum.sh`).
 fn collect_case_a_candidates(place: bgit.repo.Place, s: Survey, ov: Overlays) -> Vec<str> needs { std.sys.Fs } {
     let (all, tests) = collect_uncarried_head_only(place, s, ov)
     if tests.is_empty() { return [] }
-    if all_base_files_unchanged(s) { return all }
-    let test_dirs: Set<str> = Set.new()
-    for rel in tests { test_dirs.insert(parent_dir_of(rel)) }
     let candidates: Vec<str> = []
     for rel in all {
-        if is_test_like_path(rel)
-            || (is_fixture_data_ext(path_basename(rel)) && test_dirs.contains(parent_dir_of(rel)))
-        {
+        if is_test_like_path(rel) || is_case_a_fixture_or_data_path(rel) {
             candidates.push(rel.clone())
         }
     }
@@ -363,6 +390,38 @@ fn same_path_set(a: [str], b: [str]) -> bool {
     true
 }
 
+fn build_case_a_missing(folder: str, culprits: [str], truncated: bool) -> Vec<MissingOnBase> {
+    if truncated && culprits.len() > MAX_TRUNCATED_CARRY_HINTS {
+        return [MissingOnBase {
+            rel: "",
+            carry: "",
+            guarded: false,
+            from_layer1: false,
+            note: "adding ${culprits.len()} uncarried head-only test/fixture files turns --base green without production edits (bisection hit its time/run limit before isolating a minimal set; the listed count is a verified passing superset that may include non-minimal files); pass --carry-tests for the test files your command needs",
+        }]
+    }
+    let out: Vec<MissingOnBase> = []
+    if truncated {
+        let noun = if culprits.len() == 1 { "file" } else { "files" }
+        out.push(MissingOnBase {
+            rel: "",
+            carry: "",
+            guarded: false,
+            from_layer1: false,
+            note: "bisection hit its time/run limit before isolating a minimal set; the ${culprits.len()} listed $noun form a verified passing superset that may include non-minimal files",
+        })
+    }
+    for rel in culprits {
+        out.push(MissingOnBase {
+            rel: rel.clone(),
+            carry: carry_for_rel(folder, rel),
+            guarded: false,
+            from_layer1: false,
+        })
+    }
+    out
+}
+
 /// Empirical Counterfactual Verification for red-base / green-head runs:
 /// - Case B (overrulable suspicions only: Layer-2 output mentions and guarded/passive Layer-1 mentions):
 ///   Direct unguarded Layer-1 command references are NEVER overruled by Case B.
@@ -433,25 +492,7 @@ fn empirical_verify(
             } else {
                 bisect_subset(cf, [], candidates, mut budget)
             }
-            if budget.truncated && culprits.len() > MAX_TRUNCATED_CARRY_HINTS {
-                return [MissingOnBase {
-                    rel: "",
-                    carry: "",
-                    guarded: false,
-                    from_layer1: false,
-                    note: "adding ${culprits.len()} uncarried head-only test/fixture files turns --base green without production edits (bisection budget reached before isolating a minimal set); pass --carry-tests for the test files your command needs",
-                }]
-            }
-            let out: Vec<MissingOnBase> = []
-            for rel in culprits {
-                out.push(MissingOnBase {
-                    rel: rel.clone(),
-                    carry: carry_for_rel(cf.folder, rel),
-                    guarded: false,
-                    from_layer1: false,
-                })
-            }
-            return out
+            return build_case_a_missing(cf.folder, culprits, budget.truncated)
         }
     }
 

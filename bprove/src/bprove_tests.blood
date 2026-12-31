@@ -1270,15 +1270,31 @@ fn pad3_num(n: u64) -> str {
 }
 
 test "counterfactual QA refinements: test* names, fixtures, >256 binary bisection, and unguarded Layer-1 pinning" {
-    // 1. Pure classification checks for broadened test*/spec* names and fixture/mock/stub/snapshot dirs.
+    // 1. Pure classification checks for separator-bounded test/spec names, Python test*.py outside src/lib,
+    //    and fixture/mock/stub/snapshot/golden dirs.
     for p in [
-        "testmath.py", "testutil.py", "tests.py", "test1.sh", "TestMath.java", "specmath.py", "specs.rb",
-        "fixtures/expected.txt", "testdata/input.json", "__fixtures__/a.txt", "mocks/db.js", "stubs/api.py", "snapshots/ui.snap",
+        "testmath.py", "testutil.py", "tests.py", "test.sh", "test_foo.py", "test-bar.js",
+        "spec.rb", "spec_helper.rb", "spec-bar.js", "specs.rb", "specs/foo.rb", "foo_spec.rb", "foo.spec.ts", "foo_spec",
+        "fixtures/expected.txt", "testdata/input.json", "__fixtures__/a.txt", "mocks/db.js", "stubs/api.py",
+        "snapshots/ui.snap", "goldens/a.txt", "golden/b.txt",
     ] {
         assert is_test_like_path(p)
     }
-    for p in ["src/helper.py", "contest.py", "inspect.py", "config/defaults.json", "lib/app.ts", "value"] {
+    for p in [
+        "src/helper.sh", "src/helper.py", "src/spectrum.sh", "spectrum.sh", "src/special.py", "special.py",
+        "src/testimony.sh", "src/testimony.py", "testimony.sh", "contest.py", "inspect.py",
+        "config/defaults.json", "lib/app.ts", "data/expected.txt", "value",
+    ] {
         assert !is_test_like_path(p)
+    }
+    for p in [
+        "data/expected.txt", "data/raw.bin", "fixtures/a.bin", "goldens/a.bin", "golden/a.bin",
+        "expected.txt", "cases/sample.json", "docs/expected.md", "notes.expected", "io/case.in", "io/case.out", "tables/a.tsv",
+    ] {
+        assert is_case_a_fixture_or_data_path(p)
+    }
+    for p in ["src/helper.sh", "src/spectrum.sh", "src/config.json", "lib/defaults.yaml", "helper.sh", "app.py"] {
+        assert !is_case_a_fixture_or_data_path(p)
     }
 
     provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
@@ -1400,5 +1416,62 @@ test "counterfactual QA refinements: test* names, fixtures, >256 binary bisectio
         put(repo_pure_prod, "src/helper.sh", "echo 42\n")?
         let r_pp = prove(Options { repo: repo_pure_prod.clone(), base: "HEAD", command: ["sh", "tests/existing.sh"] }, std.sys.Clock.now())?
         assert r_pp.ok && r_pp.exit_code == 0 && r_pp.verdict == "PROVEN_RED_TO_GREEN" && r_pp.warnings.is_empty()
+    }
+}
+
+test "counterfactual QA #16: prod isolation, spectrum boundary, data+edit Case A, and truncated <=8 warning" {
+    // 1. Pure unit check for Fix #4: truncated bisection with <= 8 files MUST emit an uncertainty/superset note.
+    let trunc_small = build_case_a_missing("", ["tests/c.sh", "tests/z.sh"], true)
+    assert trunc_small.len() == 3
+    assert !trunc_small[0].note.is_empty()
+    assert trunc_small[0].note.contains("bisection hit its time/run limit")
+    assert trunc_small[0].note.contains("verified passing superset")
+    assert trunc_small[0].note.contains("non-minimal")
+    assert trunc_small[1].rel == "tests/c.sh" && trunc_small[1].carry == "tests/c.sh"
+    assert trunc_small[2].rel == "tests/z.sh" && trunc_small[2].carry == "tests/z.sh"
+
+    let exact_small = build_case_a_missing("", ["tests/z.sh"], false)
+    assert exact_small.len() == 1 && exact_small[0].note.is_empty() && exact_small[0].rel == "tests/z.sh"
+
+    let trunc_large = build_case_a_missing("", ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9"], true)
+    assert trunc_large.len() == 1 && trunc_large[0].note.contains("bisection hit its time/run limit")
+    assert trunc_large[0].note.contains("verified passing superset")
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-cf-qa16")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        // 2. QA #16 P1: `src/helper.sh` + unrelated `tests/unrelated.sh` MUST prove `PROVEN_RED_TO_GREEN`.
+        let repo_helper = "$dir/qa16-helper-unrelated"
+        let _ = seeded(repo_helper, [("tests/existing.sh", "test \"$$(sh src/helper.sh 2>/dev/null)\" = 42\n")])?
+        put(repo_helper, "src/helper.sh", "echo 42\n")?
+        put(repo_helper, "tests/unrelated.sh", "exit 0\n")?
+        let r_h = prove(Options { repo: repo_helper.clone(), base: "HEAD", command: ["sh", "tests/existing.sh"] }, std.sys.Clock.now())?
+        assert r_h.ok && r_h.exit_code == 0 && r_h.verdict == "PROVEN_RED_TO_GREEN" && r_h.warnings.is_empty()
+
+        // 3. QA #16 P2: `src/spectrum.sh` MUST NOT be misclassified as a spec test (with or without unrelated test).
+        let repo_spec = "$dir/qa16-spectrum"
+        let _ = seeded(repo_spec, [("tests/existing.sh", "test \"$$(sh src/spectrum.sh 2>/dev/null)\" = 42\n")])?
+        put(repo_spec, "src/spectrum.sh", "echo 42\n")?
+        let r_s1 = prove(Options { repo: repo_spec.clone(), base: "HEAD", command: ["sh", "tests/existing.sh"] }, std.sys.Clock.now())?
+        assert r_s1.ok && r_s1.exit_code == 0 && r_s1.verdict == "PROVEN_RED_TO_GREEN" && r_s1.warnings.is_empty()
+        put(repo_spec, "tests/unrelated.sh", "exit 0\n")?
+        let r_s2 = prove(Options { repo: repo_spec.clone(), base: "HEAD", command: ["sh", "tests/existing.sh"] }, std.sys.Clock.now())?
+        assert r_s2.ok && r_s2.exit_code == 0 && r_s2.verdict == "PROVEN_RED_TO_GREEN" && r_s2.warnings.is_empty()
+
+        // 4. QA #16 P0: `data/expected.txt` + `tests/new.sh` + unrelated edit to `notes.txt` MUST refuse and recommend BOTH.
+        let repo_data_ed = "$dir/qa16-data-edit"
+        let _ = seeded(repo_data_ed, [("wrapper.sh", "sh tests/new.sh 2>/dev/null || exit 1\n"), ("notes.txt", "v1\n")])?
+        put(repo_data_ed, "data/expected.txt", "ok\n")?
+        put(repo_data_ed, "tests/new.sh", "test \"$$(cat data/expected.txt)\" = ok\n")?
+        put(repo_data_ed, "notes.txt", "v2\n")?
+        let r_de = prove(Options { repo: repo_data_ed.clone(), base: "HEAD", command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !r_de.ok && r_de.exit_code == 1 && r_de.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_de.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 2
+        assert r_de.warnings.any({ w => w.contains("--carry-tests data/expected.txt") })
+        assert r_de.warnings.any({ w => w.contains("--carry-tests tests/new.sh") })
+        let rc_de = prove(Options { repo: repo_data_ed.clone(), base: "HEAD", carry_tests: ["data/expected.txt", "tests/new.sh"], command: ["sh", "wrapper.sh"] }, std.sys.Clock.now())?
+        assert !rc_de.ok && rc_de.exit_code == 1 && rc_de.verdict == "BASE_ALREADY_GREEN"
     }
 }

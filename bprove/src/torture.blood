@@ -508,6 +508,8 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_astra_stress5_counterfactual(room, path_env)?
     // 9. All 5 Astra 6.3 QA counterfactual refinements (testmath.py, 257 & 33 decoys bisection, fixtures/ coupling, unguarded Layer-1 pinning).
     verify_astra_qa_counterfactual_refinements(room, path_env)?
+    // 10. All 4 Astra 6.3 QA #16 counterfactual edge fixes (src/helper.sh + unrelated test, src/spectrum.sh, data/+notes edit, truncated <=8 warning).
+    verify_astra_qa16_counterfactual_fixes(room, path_env)?
     "shell wrappers, recursive eval, counterfactual verification, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
@@ -950,6 +952,53 @@ fn verify_astra_qa_counterfactual_refinements(room: Room, path_env: str) needs {
     must(ran_p.code == 0, "qa pure prod exit ${ran_p.code} in place of 0: ${ran_p.err}${ran_p.out}")?
     let rec_p = std.json.decode<Receipt>(ran_p.out) catch { _ => fail Refusal { why: "qa pure prod receipt is not JSON" } }
     must(rec_p.ok && rec_p.verdict == "PROVEN_RED_TO_GREEN" && rec_p.warnings.is_empty(), "qa pure prod did not prove cleanly: ${ran_p.out}")?
+}
+
+fn verify_astra_qa16_counterfactual_fixes(room: Room, path_env: str) needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base_env: Vec<str> = ["BLOODTOOLS_TELEMETRY=0", path_env.clone()]
+
+    // 1. P1: `src/helper.sh` + unrelated `tests/unrelated.sh` MUST prove `PROVEN_RED_TO_GREEN`.
+    let repo_helper = "${room.dir}/qa16-helper-unrelated"
+    let _ = seeded(repo_helper, [("tests/existing.sh", "test \"$$(sh src/helper.sh 2>/dev/null)\" = 42\n")])?
+    put(repo_helper, "src/helper.sh", "echo 42\n")?
+    put(repo_helper, "tests/unrelated.sh", "exit 0\n")?
+    let ran_h = call(room, ["--repo", repo_helper.clone(), "--base", "HEAD", "--json", "--", "sh", "tests/existing.sh"], base_env)?
+    must(ran_h.code == 0, "qa16 helper+unrelated exit ${ran_h.code} in place of 0: ${ran_h.err}${ran_h.out}")?
+    let rec_h = std.json.decode<Receipt>(ran_h.out) catch { _ => fail Refusal { why: "qa16 helper+unrelated receipt is not JSON" } }
+    must(rec_h.ok && rec_h.verdict == "PROVEN_RED_TO_GREEN" && rec_h.warnings.is_empty(), "qa16 helper+unrelated did not prove cleanly: ${ran_h.out}")?
+
+    // 2. P2: `src/spectrum.sh` MUST NOT be misclassified as a `spec*` test.
+    let repo_spec = "${room.dir}/qa16-spectrum"
+    let _ = seeded(repo_spec, [("tests/existing.sh", "test \"$$(sh src/spectrum.sh 2>/dev/null)\" = 42\n")])?
+    put(repo_spec, "src/spectrum.sh", "echo 42\n")?
+    let ran_s = call(room, ["--repo", repo_spec.clone(), "--base", "HEAD", "--json", "--", "sh", "tests/existing.sh"], base_env)?
+    must(ran_s.code == 0, "qa16 spectrum exit ${ran_s.code} in place of 0: ${ran_s.err}${ran_s.out}")?
+    let rec_s = std.json.decode<Receipt>(ran_s.out) catch { _ => fail Refusal { why: "qa16 spectrum receipt is not JSON" } }
+    must(rec_s.ok && rec_s.verdict == "PROVEN_RED_TO_GREEN" && rec_s.warnings.is_empty(), "qa16 spectrum did not prove cleanly: ${ran_s.out}")?
+
+    // 3. P0: `data/expected.txt` + `tests/new.sh` + unrelated edit to `notes.txt` MUST refuse and recommend BOTH.
+    let repo_data = "${room.dir}/qa16-data-edit"
+    let _ = seeded(repo_data, [("wrapper.sh", "sh tests/new.sh 2>/dev/null || exit 1\n"), ("notes.txt", "v1\n")])?
+    put(repo_data, "data/expected.txt", "ok\n")?
+    put(repo_data, "tests/new.sh", "test \"$$(cat data/expected.txt)\" = ok\n")?
+    put(repo_data, "notes.txt", "v2\n")?
+    let ran_d = call(room, ["--repo", repo_data.clone(), "--base", "HEAD", "--json", "--", "sh", "wrapper.sh"], base_env)?
+    must(ran_d.code == 1, "qa16 data+edit exit ${ran_d.code} in place of 1: ${ran_d.err}${ran_d.out}")?
+    let rec_d = std.json.decode<Receipt>(ran_d.out) catch { _ => fail Refusal { why: "qa16 data+edit receipt is not JSON" } }
+    must(!rec_d.ok && rec_d.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_d.warnings.filter({ w => w.contains("--carry-tests ") }).len() == 2 && rec_d.warnings.any({ w => w.contains("--carry-tests data/expected.txt") }) && rec_d.warnings.any({ w => w.contains("--carry-tests tests/new.sh") }), "qa16 data+edit did not isolate data/expected.txt + tests/new.sh: ${ran_d.out}")?
+    let ran_dc = call(room, ["--repo", repo_data.clone(), "--base", "HEAD", "--carry-tests", "data/expected.txt", "--carry-tests", "tests/new.sh", "--json", "--", "sh", "wrapper.sh"], base_env)?
+    must(ran_dc.code == 1 && ran_dc.out.contains("BASE_ALREADY_GREEN"), "qa16 data+edit carried did not return BASE_ALREADY_GREEN: ${ran_dc.out}")?
+
+    // 4. P1: Truncated bisection with `<= 8` files MUST emit an explicit truncation/superset uncertainty warning.
+    let repo_trunc = "${room.dir}/qa16-trunc-small"
+    let _ = seeded(repo_trunc, [("wrapper.sh", "test -f tests/z.sh || { sleep 8; exit 1; }\n")])?
+    for name in ["tests/a.sh", "tests/b.sh", "tests/c.sh", "tests/z.sh"] {
+        put(repo_trunc, name, "exit 0\n")?
+    }
+    let ran_t = call(room, ["--repo", repo_trunc.clone(), "--base", "HEAD", "--json", "--", "sh", "wrapper.sh"], base_env)?
+    must(ran_t.code == 1, "qa16 trunc exit ${ran_t.code} in place of 1: ${ran_t.err}${ran_t.out}")?
+    let rec_t = std.json.decode<Receipt>(ran_t.out) catch { _ => fail Refusal { why: "qa16 trunc receipt is not JSON" } }
+    must(!rec_t.ok && rec_t.verdict == "UNPROVEN_MISSING_ON_BASE" && rec_t.warnings.any({ w => w.contains("bisection hit its time/run limit") && w.contains("superset") && w.contains("non-minimal") }) && rec_t.warnings.any({ w => w.contains("--carry-tests tests/z.sh") }), "qa16 trunc did not emit truncation superset warning: ${ran_t.out}")?
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
