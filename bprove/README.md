@@ -34,12 +34,18 @@ Any end of the command on the base that is not 0 counts as red. bprove cannot kn
 - When a `pytest` command exits `5` (`no tests ran` / `collected 0 items`) on `--base`, bprove refuses
   `PROVEN_RED_TO_GREEN` as `UNPROVEN_MISSING_ON_BASE` because `--base` ran zero tests.
 - Empirical counterfactual verification also checks uncarried head-only, modified, and deleted files in test, check,
-  fixture, data, golden, snapshot, and sample directories (`tests/`, `spec/`, `checks/`, `check/`, `verify/`, `ci/`,
-  `qa/`, `integration/`, `e2e/`, `fixtures/`, `testdata/`, `golden/`, `snapshots/`, `__snapshots__/`, `data/`, `cases/`,
-  `samples/`, `sample/`, regardless of extension), standalone fixture/data filenames (`expected*`, `fixture*`, `golden*`,
-  `snapshot*`, `.snap`, `.golden`, `.expected`, `.dat`, `.csv`, `.tsv`) and test-marked files outside production source
-  directories, as well as modified or deleted existing test, fixture, data, and runner files (including directly invoked
-  scripts outside production source directories) even when no new test file was added. If applying those changes—copying
+  fixture, mock, data, golden, snapshot, and sample directories (`tests/`, `test/`, `__tests__/`, `spec/`, `specs/`, `t/`,
+  `fixtures/`, `fixture/`, `__fixtures__/`, `testdata/`, `mocks/`, `__mocks__/`, `stubs/`, `golden/`, `goldens/`,
+  `snapshots/`, `__snapshots__/`, and—outside production source directories—`checks/`, `check/`, `verify/`, `ci/`, `qa/`,
+  `integration/`, `e2e/`, `acceptance/`, `regression/`, `data/`, `cases/`, `samples/`, `sample/`, regardless of extension),
+  standalone fixture/data files outside production source directories—matching `.snap`, `.golden`, `.expected`, `.dat`,
+  `.csv`, or `.tsv` by extension, or matching `expected*` / `fixture*` / `golden*` / `snapshot*` (including separator-bounded
+  `*_expected`, `*-expected`, `*.expected.*`, etc.) when extensionless or using a recognized data/fixture extension (`.txt`,
+  `.json`, `.yaml`, `.yml`, `.toml`, `.csv`, `.tsv`, `.xml`, `.snap`, `.golden`, `.expected`, `.out`, `.in`, `.sql`, `.html`,
+  `.md`, `.dat`, `.ini`, `.cfg`, `.conf`, `.bin`, `.raw`)—any file with one of those recognized data/fixture extensions
+  outside production source directories when at least one head-only test file is present, and test-marked files outside
+  production source directories, as well as modified or deleted existing test, fixture, data, and runner files (including
+  directly invoked scripts outside production source directories) even when no new test file was added. If applying those changes—copying
   added/modified candidates and removing deleted candidates—turns `--base` green without production edits, or if adding
   head-only test/fixture/data files changes how `--base` fails (normalizing only explicit runner timing/duration phrases
   like `elapsed: 11 ms` while preserving assertion operands like `expected=10ms got=12ms`), binary-search bisection
