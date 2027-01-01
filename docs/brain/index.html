@@ -5,8 +5,8 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="bbrain 2.0.0">
-<meta name="description" content="Search symbols, calls, commits and documents across 24 public repositories in bloodtools v0.7.0.">
-<title>bbrain 2.0.0 · bloodtools v0.7.0 explorer</title>
+<meta name="description" content="Search symbols, calls, commits and documents across 24 public repositories in bloodtools v0.7.0.1 with bbrain 2.0.0.">
+<title>bbrain 2.0.0 · bloodtools v0.7.0.1 explorer</title>
 <link rel="icon" type="image/svg+xml" href="../assets/bbrain.svg">
 <link rel="stylesheet" href="app.css">
 <script src="app.js" defer></script>
@@ -26,9 +26,9 @@
 <main class="wrap">
   <div class="intro">
     <div>
-      <p class="kicker">bbrain 2.0.0</p>
+      <p class="kicker">bbrain 2.0.0 · 10 MCP tools · 0.55 ms MCP</p>
       <h1>Code <mark>Explorer</mark></h1>
-      <p class="lead">Find a symbol and trace its callers, tests and history.</p>
+      <p class="lead">Map polyglot architectures, ask natural-language questions, list repo inventories, and trace symbols across 24 public repositories.</p>
     </div>
     <svg class="branches" viewBox="0 0 400 150" fill="none" aria-hidden="true">
       <defs>
@@ -66,6 +66,73 @@
     <a href="#q=prepare_shim&amp;repo=bloodtools">Command routing</a>
     <a href="#q=parse_port&amp;repo=bloodtools&amp;action=trace&amp;target=parse_port">Trace a function</a>
   </div>
+  <section class="showcase" aria-labelledby="capabilities-heading">
+    <div class="showcase-head">
+      <div>
+        <p class="showcase-kicker">bbrain 2.0.0 · Offline Codebase Memory</p>
+        <h2 id="capabilities-heading">CLI &amp; MCP Capabilities</h2>
+      </div>
+      <div class="bench-strip" role="list" aria-label="bbrain benchmarks">
+        <div class="bench-card" role="listitem">
+          <span class="bench-val">0.55 ms</span>
+          <span class="bench-lbl">Internal MCP query</span>
+        </div>
+        <div class="bench-card" role="listitem">
+          <span class="bench-val">10 tools</span>
+          <span class="bench-lbl">Native stdio MCP</span>
+        </div>
+        <div class="bench-card" role="listitem">
+          <span class="bench-val">3.19 ms</span>
+          <span class="bench-lbl">1M Linux symbols</span>
+        </div>
+        <div class="bench-card" role="listitem">
+          <span class="bench-val">0 locks</span>
+          <span class="bench-lbl">600-proc WAL storm</span>
+        </div>
+      </div>
+    </div>
+    <ul class="cap-grid">
+      <li class="cap-card">
+        <div class="cap-top"><code>bbrain map</code><span class="cap-tag">onboard · --max</span></div>
+        <p>Instant polyglot architecture overview: subsystems, hubs, routes, tables and hotspots.</p>
+      </li>
+      <li class="cap-card">
+        <div class="cap-top"><code>bbrain ask</code><span class="cap-tag">NL routing</span></div>
+        <p>Confidence-tagged natural-language answers with connected flows and Explore deeper next steps.</p>
+      </li>
+      <li class="cap-card">
+        <div class="cap-top"><code>bbrain list</code><span class="cap-tag">inventory</span></div>
+        <p>Exact structured repo inventory across routes, tables, CLI flags, auth guards, env vars, jobs and tests.</p>
+      </li>
+      <li class="cap-card">
+        <div class="cap-top"><code>bbrain query</code><span class="cap-tag">&lt; 5 ms</span></div>
+        <p>Find what is already built, reverted, flag-OFF, or a genuine gap with zero online dependencies.</p>
+      </li>
+      <li class="cap-card">
+        <div class="cap-top"><code>bbrain dupes</code><span class="cap-tag">dedup</span></div>
+        <p>Match todos, specs and historical commits before duplicating existing work.</p>
+      </li>
+      <li class="cap-card">
+        <div class="cap-top"><code>bbrain trace</code><span class="cap-tag">cross-stack</span></div>
+        <p>Bidirectional field and caller tracing across UI, API, services, SQL, queues and tests — plus <code>callers</code>, <code>impact</code> and <code>can-delete</code>.</p>
+      </li>
+    </ul>
+    <div class="mcp-bar">
+      <span class="mcp-label">10 MCP TOOLS</span>
+      <div class="mcp-pills">
+        <code>bbrain_ask</code>
+        <code>bbrain_map</code>
+        <code>bbrain_list</code>
+        <code>bbrain_query</code>
+        <code>bbrain_dupes</code>
+        <code>bbrain_callers</code>
+        <code>bbrain_trace</code>
+        <code>bbrain_impact</code>
+        <code>bbrain_can_delete</code>
+        <code>bbrain_investigate</code>
+      </div>
+    </div>
+  </section>
   <p id="credit" hidden>bpython 0.2.0 by Jeff Garzik · <a href="https://github.com/jgarzik/bpython">jgarzik/bpython</a> ·
     <a href="https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md">MIT license</a>
   </p>
@@ -82,7 +149,7 @@
   </div>
 </main>
 <footer class="wrap credits">
-  <a href="../">bloodtools v0.7.0</a>
+  <a href="../">bloodtools v0.7.0.1</a>
   <a href="../docs/#tool-bbrain">bbrain documentation ↗</a>
 </footer>
 <div id="toast" role="status"></div>

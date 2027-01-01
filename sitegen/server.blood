@@ -57,6 +57,9 @@ pub fn sanitize_request_path(raw_target: str) -> Option<str> {
     if trimmed == "docs" {
         return .Some("docs/index.html")
     }
+    if trimmed == "brain" {
+        return .Some("brain/index.html")
+    }
     if trimmed.ends_with("/") {
         return .Some("${trimmed}index.html")
     }

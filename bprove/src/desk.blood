@@ -52,7 +52,7 @@ fn open_desk(root: str) -> Desk needs { std.sys.Fs } fails { Refusal } {
 
 fn owns(fd: std.os.Fd, path: str) -> bool needs { std.sys.Fs } {
     try {
-        std.sys.Fs.lock(fd, .ExclusiveNonBlocking)?
+        std.sys.Fs.lock(fd, .ExclusiveNonBlocking)? // bsynth-ok: lock ownership transfers to linear Desk.lock, closed in close_desk or open_desk
         std.sys.Fs.stat_fd(fd)?.file_id() == std.sys.Fs.stat(path)?.file_id()
     } catch { std.sys.IoError { .. } => false }
 }

@@ -98,25 +98,22 @@ priv fn push_code_box(mut h: std.bytes.Bytes, label: str, code: str, copy_label:
 
 // The changelog of the current release. Keep it in step with "New in" in README.md.
 priv fn push_whats_new(mut h: std.bytes.Bytes) {
-    h.push_str("<h3 class=\"doc-h3\" id=\"whats-new\">New in v${version()}</h3>\n")
-    h.push_str("<p class=\"doc-p\">Blood 0.0.28 powers all 23 commands. Both downloads include <strong>bpython 0.2.0</strong>, a Python 3.12.12 runtime with its standard library and no Homebrew or OpenSSL links. MIT License · Copyright (c) 2026 Jeff Garzik · <a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\">jgarzik/bpython</a> · <a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md\">Third-party licenses</a></p>\n")
+    h.push_str("<h3 class=\"doc-h3\" id=\"whats-new\">New in v0.7.0.1 (v${version()} series)</h3>\n")
+    h.push_str("<p class=\"doc-p\">Blood 0.0.28 powers all 23 commands. Both downloads include <strong>bpython 0.2.0</strong>, a free-threaded Python 3.12.12 runtime (10.76× 4-thread / 9.66× int / 3.77× startup / 3.47× float / 2.31× JSON vs CPython 3.12, 493/493 unit tests) with its standard library and no Homebrew or OpenSSL links. MIT License · Copyright (c) 2026 Jeff Garzik · <a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\">jgarzik/bpython</a> · <a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md\">Third-party licenses</a></p>\n")
     let news = [
+        ("bbrain 2.0.0", "New <code>bbrain map</code>/<code>onboard</code> (<code>--max</code>), <code>bbrain ask</code> (natural-language routing), and <code>bbrain list</code> (inventory) alongside <code>query</code>, <code>dupes</code>, <code>callers</code>, <code>trace</code>, <code>impact</code> and <code>can-delete</code>. Serves 10 MCP tools (<code>bbrain_ask</code>, <code>bbrain_map</code>, <code>bbrain_list</code>, etc.) at 0.55 ms internal MCP query. Add task lists with <code>--todos-dir</code>, browse locally with <code>bbrain web</code>, or open the <a href=\"../brain/\">24-repository explorer</a>."),
+        ("btest 2.0.1", "48/48 torture + 50/50 mutate-check. Adds <code>--max-pool-rss-mb auto</code> (70% automatic RSS throttle + 500 MiB Python/Vitest / 1536 MiB Blood defaults), <code>--vitest --changed-from</code> (Vitest 3/4/5), <code>--strict-markers</code>/<code>--strict</code>, <code>session.exitstatus</code>, synchronous PGID signal cleanup, and migrated PostgreSQL templates (<code>--pg-template-sql schema.sql</code>)."),
+        ("broute 1.7.0", "Adds <code>broute pick --explain</code>, <code>plan</code>, <code>doctor</code>, <code>matrix</code> and <code>sync-telemetry</code>, backed by a schema 10 quota cache (4096 msg-ID dedup, rolling 5h/7d expiry, cold 429 enforcement) at 3.59 ms warm CLI / 0.494 ms MCP."),
+        ("bsynth 1.8.0", "34/34 torture · 41.5M lines/s @ 7.0 MiB peak RSS. Adds <code>bsynth explain &lt;HAZARD&gt;</code>, compound fencing guards, and Go/Rust arbitrary-receiver lock-order inversion alongside <code>STALE_ASYNC_RESPONSE</code>."),
+        ("blint 2.8.0", "57/57 torture · 99.35% less stdout. Adds <code>blint explain &lt;RULE&gt;</code>, <code>blint check --pack vue|ts|python|blood|docs</code>, guarded <code>blint fix</code>, and cross-file broken reference detection (including wildcard <code>export *</code> barrels) in <code>blint review --base</code>. The Blood pack catches compiler advice even when <code>blood lint</code> exits 0."),
         ("bloodtools ${version()}", "Choose a command with <code>bloodtools guide --for-task test</code>. Use <code>bloodtools doctor --harness</code> or <code>bloodtools facts --json</code> to check all 23 tools, pins, active links, runtime imports and CLI/MCP contracts."),
-        ("bprep 0.1.0 · V07", "Run <code>bprep --tier edit --json</code> after an edit. Cold preflight targets &lt; 1.0 s. Checking 100 changed files took about 7 ms."),
-        ("bprove 0.1.0 · V09", "Run <code>bprove --base HEAD --json -- blood test</code> before committing. Compare the test on a copy-on-write base and your working tree. The cold overhead target is &lt; 1.0 s for small trees, excluding test time."),
-        ("bsafe 0.4.0 · V06", "Seven tools now share the Pure-Blood <code>bsafe.index</code> symbol extractor."),
-        ("bgit 2.8.0 and shims", "All 29,302 Git, grep and rg checks matched. Blood handled 19,301 of 21,365 Git calls (90.34%). Set <code>BLOODTOOLS_SHIM_RECEIPT=1</code> to see the predicted engine, actual engine and reason on stderr."),
-        ("bbrain 2.0.0", "Use <code>bbrain trace discount_cents --direction both --json</code> to follow a field across the stack. Add task lists with <code>--todos-dir</code>. Browse locally with <code>bbrain web</code> or open the <a href=\"../brain/\">24-repository explorer</a>."),
-        ("bdiff-live 1.8.0", "Resident memory fell to 17.8 MiB on macOS and 7.3 MiB on Linux."),
-        ("blint 2.8.0", "The compact report cut stdout by 99.35%. Run <code>blint check --repo . --pack blood</code> to catch advice even when <code>blood lint</code> exits 0."),
-        ("btest 2.0.0", "Use <code>--jobs auto</code> for RAM-aware scheduling. Run Vitest 3/4/5 suites and clone migrated PostgreSQL templates with <code>--pg-template-sql schema.sql</code>."),
-        ("bguard 3.5.0", "Use typed matchers and <code>--always-policy-file</code> to apply local rules. The hot path targets 10 µs at p50."),
-        ("bcode 2.8.0", "Follow <code>next_cursor</code> until it is null on any paged result. <code>files_only</code> keeps every matching file across pages."),
-        ("bedit 1.3.0", "Review minimal diffs and undo a recorded edit with <code>bedit undo receipt.json</code>."),
-        ("bview 1.8.0", "Use <code>--ignore-polling</code> for pages with background requests."),
-        ("btelemetry 0.4.0", "Group calls by provider, session, UTC day or outcome in one inclusive window. Full groups add up to the total. <code>--top N</code> limits displayed rows and keeps the newest days."),
-        ("Packaging", "Check names, modes and file contents across the BLDTLS02 bundle and archive with <code>bloodtools pack compare a.bin a.tar.gz</code>."),
-        ("Boat", "Maintainers can run the Linux fleet checks with <code>bloodtools upgrade-check --boat</code> and rehearse a release with <code>bloodtools ship --boat --out DIR</code>. Both use paid sandboxes."),
+        ("bprep 0.1.0 · V07", "20/20 tests, 18/18 torture. Run <code>bprep --tier edit --json</code> after an edit. Cold preflight targets &lt; 1.0 s. Checking 100 changed files took about 7 ms."),
+        ("bprove 0.1.0 · V09", "34/34 tests, 20/20 torture. Run <code>bprove --base HEAD --json -- blood test</code> before committing. Compare the test on a copy-on-write base and your working tree. The cold overhead target is &lt; 1.0 s for small trees, excluding test time."),
+        ("bsafe 0.4.1 · V06", "1,320/1,320 streaming parity at 329 MiB/s. Seven tools share the Pure-Blood <code>bsafe.index</code> symbol extractor."),
+        ("bgit 2.8.1 and shims", "Beats Git 10/10 at 24k refs. All 29,302 Git, grep and rg checks matched. Blood handled 19,301 of 21,365 Git calls (90.34%). Set <code>BLOODTOOLS_SHIM_RECEIPT=1</code> to see the predicted engine, actual engine and reason on stderr."),
+        ("Suite hardening", "<code>bguard 3.5.1</code> (97/97 torture, 10 µs p50 hot path target), <code>bproxy 1.2.1</code> (4,144 req/s, 67k ordered FIFO), <code>bedit 1.3.1</code> (447 MiB/s, 59/59 torture, displaced-original write preservation, <code>bedit undo receipt.json</code>), <code>bcomp 1.8.1</code> (0.35 ms warm pack, streaming multiline redaction), <code>bcode 2.8.1</code> (73/73 torture, v10 index, <code>next_cursor</code>, <code>files_only</code>), <code>bdiff-live 1.8.1</code> (24.6× cached, file/dir ancestor conflicts, 17.8 MiB Mac / 7.3 MiB Linux RSS), <code>bcloud 2.8.1</code> (13 MCP tools, 50 ms on 320 Bicep files), and <code>bview 1.8.1</code> (47.5 ms warm check, 56/56 torture, <code>--ignore-polling</code>)."),
+        ("btelemetry 0.4.1", "Group calls by provider, session, UTC day or outcome in one inclusive window. Full groups add up to the total. <code>--top N</code> limits displayed rows and keeps the newest days."),
+        ("Packaging & Boat", "Check names, modes and file contents across the BLDTLS02 bundle and archive with <code>bloodtools pack compare a.bin a.tar.gz</code>. Maintainers can run Linux fleet checks with <code>bloodtools upgrade-check --boat</code> and rehearse releases with <code>bloodtools ship --boat --out DIR</code>."),
     ]
     for (name, text) in news { h.push_str("<p class=\"doc-p\"><strong>${name}.</strong> ${text}</p>\n") }
 }
@@ -266,6 +263,9 @@ priv fn push_docs_tools_section(mut h: std.bytes.Bytes) {
         h.push_str("<a class=\"tool-repo-link\" href=\"${html_escape(t.repo_url)}\" target=\"_blank\" rel=\"noopener noreferrer\" aria-label=\"Open ${html_escape(t.name)} repository on GitHub\">GitHub · ${html_escape(t.name)} source →</a>\n")
         h.push_str("</div>\n")
         h.push_str("<p class=\"tool-ref-summary\">${html_escape(t.summary)}</p>\n")
+        if t.slug == "bbrain" {
+            push_bbrain_docs_showcase(mut h)
+        }
         push_explorer_link(mut h, t.slug, "../")
         if !t.attribution.is_empty() {
             h.push_str("<p class=\"tool-ref-credit\">${html_escape(t.attribution)} · <a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\">jgarzik/bpython</a> · <a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md\">Third-party licenses</a></p>\n")
@@ -281,6 +281,34 @@ priv fn push_docs_tools_section(mut h: std.bytes.Bytes) {
         h.push_str("</div>\n</article>\n")
     }
     h.push_str("</div>\n<p class=\"docs-empty-msg\" id=\"docs-tools-empty\" hidden>No matching tools — press Esc or select All to reset.</p>\n</section>\n")
+}
+
+priv fn push_bbrain_docs_showcase(mut h: std.bytes.Bytes) {
+    h.push_str("<div class=\"bbrain-showcase\">\n")
+    h.push_str("<div class=\"bbrain-metrics\">\n")
+    h.push_str("<div class=\"bbrain-stat\"><span class=\"bbrain-stat-val num\">0.55 ms</span><span class=\"bbrain-stat-lbl\">Internal MCP query</span></div>\n")
+    h.push_str("<div class=\"bbrain-stat\"><span class=\"bbrain-stat-val num\">10 tools</span><span class=\"bbrain-stat-lbl\">Native stdio MCP</span></div>\n")
+    h.push_str("<div class=\"bbrain-stat\"><span class=\"bbrain-stat-val num\">3.19 ms</span><span class=\"bbrain-stat-lbl\">1M Linux symbols</span></div>\n")
+    h.push_str("<div class=\"bbrain-stat\"><span class=\"bbrain-stat-val num\">0 locks</span><span class=\"bbrain-stat-lbl\">600-proc WAL storm</span></div>\n")
+    h.push_str("</div>\n")
+    h.push_str("<div class=\"bbrain-cmd-grid\">\n")
+    let cmds = [
+        ("bbrain map", "Polyglot architecture overview (alias: onboard, --max)"),
+        ("bbrain ask", "Natural-language routing with confidence & Explore deeper"),
+        ("bbrain list", "Exact inventory: routes, tables, cli, auth, env, jobs, tests"),
+        ("bbrain query", "Built, in-flight, reverted, or gap in < 5 ms offline"),
+        ("bbrain dupes", "Match todos and commits before duplicating work"),
+        ("bbrain trace", "Bidirectional cross-stack tracer (UI <-> API <-> SQL)"),
+    ]
+    for (cmd, desc) in cmds {
+        h.push_str("<div class=\"bbrain-cmd-item\"><code>${html_escape(cmd)}</code><span>${html_escape(desc)}</span></div>\n")
+    }
+    h.push_str("</div>\n")
+    h.push_str("<div class=\"bbrain-mcp-row\"><span class=\"meta-key\">10 MCP TOOLS:</span> ")
+    for tool_name in ["bbrain_ask", "bbrain_map", "bbrain_list", "bbrain_query", "bbrain_dupes", "bbrain_callers", "bbrain_trace", "bbrain_impact", "bbrain_can_delete", "bbrain_investigate"] {
+        h.push_str("<code class=\"bbrain-mcp-pill\">${tool_name}</code> ")
+    }
+    h.push_str("</div>\n</div>\n")
 }
 
 priv fn push_docs_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {

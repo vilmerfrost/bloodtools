@@ -25,15 +25,15 @@ priv fn render_guide(json: bool, task: str = "") -> str {
             Tip { instead_of: "manual review", command: "blint review --base main" },
             Tip { instead_of: "trial execution", command: "bguard explain --cmd 'git status'" },
             Tip { instead_of: "manual Bicep review", command: "bcloud bicep audit ." },
-            Tip { instead_of: "symbol hunting", command: "bbrain index && bbrain query retry" },
+            Tip { instead_of: "symbol hunting", command: "bbrain map && bbrain ask 'how does auth work?'" },
             Tip { instead_of: "raw logs", command: "bcomp run -- git status" },
-            Tip { instead_of: "pytest", command: "btest pytest tests/ -k login -x" },
+            Tip { instead_of: "pytest", command: "btest pytest tests/ -k login -x --max-pool-rss-mb auto" },
             Tip { instead_of: "manual race checks", command: "bsynth scan --repo ." },
             Tip { instead_of: "comparing worktrees", command: "bdiff-live scan" },
             Tip { instead_of: "manual merge plans", command: "bmerge plan --base main --branches topic --gate-cmd 'blood test'" },
             Tip { instead_of: "browser QA", command: "bview check http://localhost:3000 --a11y" },
             Tip { instead_of: "ssh", command: "bssh build -- uname -sm" },
-            Tip { instead_of: "guessing models", command: "broute pick --task review" },
+            Tip { instead_of: "guessing models", command: "broute pick --task review --explain" },
             Tip { instead_of: "untraced MCP", command: "bproxy mcp --log calls.jsonl -- bcode mcp" },
             Tip { instead_of: "raw shell", command: "bsandbox run --no-net -- /usr/bin/true" },
             Tip { instead_of: "sed -i", command: "bedit replace a.txt --old x --new y" },
@@ -58,8 +58,9 @@ priv fn render_guide(json: bool, task: str = "") -> str {
         }
         if task == "test" || task == "all" {
             card.tools.push(Tip { command: "btest run --plan --max-modules 40 --json", instead_of: "preview and limit module selection" })
-            card.tools.push(Tip { command: "btest run --blood-pkg . --jobs auto --compact", instead_of: "use the 1536 MiB Blood pool, exit 78 means the stock runner is unavailable" })
-            card.tools.push(Tip { command: "btest run --vitest --jobs auto --compact", instead_of: "run local Vitest 3, 4 or 5" })
+            card.tools.push(Tip { command: "btest run --blood-pkg . --jobs auto --max-pool-rss-mb auto --compact", instead_of: "use the 1536 MiB Blood pool (70% automatic RSS throttle); exit 78 means no stock runner" })
+            card.tools.push(Tip { command: "btest run --vitest --changed-from main --jobs auto --compact", instead_of: "run affected local Vitest 3, 4 or 5 suites" })
+            card.tools.push(Tip { command: "btest pytest tests/ --strict-markers --max-pool-rss-mb auto", instead_of: "enforce registered markers and automatic RSS throttling" })
             card.tools.push(Tip { command: "btest run --lf-only", instead_of: "rerun recorded failures only" })
             card.tools.push(Tip { command: "btest pytest tests --baseline main", instead_of: "compare a trusted baseline" })
             card.tools.push(Tip { command: "btest status --json", instead_of: "inspect a live run" })
@@ -73,10 +74,15 @@ priv fn render_guide(json: bool, task: str = "") -> str {
         if task == "edit" || task == "all" {
             card.tools.push(Tip { command: "bcode pack --repo . --task 'retry handling' --budget 1200 --json", instead_of: "collect context with code_pack over MCP" })
             card.tools.push(Tip { command: "bprep --tier edit --json", instead_of: "check the edit before committing" })
+            card.tools.push(Tip { command: "bbrain map --max 25", instead_of: "instant polyglot architecture overview (alias: onboard)" })
+            card.tools.push(Tip { command: "bbrain ask 'how does auth work?'", instead_of: "natural-language routing with confidence & Explore deeper" })
+            card.tools.push(Tip { command: "bbrain list routes --missing-auth", instead_of: "exact structured repo inventory (routes, tables, cli, auth, env, jobs, tests)" })
             card.tools.push(Tip { command: "bbrain index --todos-dir todos", instead_of: "index source and task cards" })
             card.tools.push(Tip { command: "bbrain query --no-refresh 'retry handling'", instead_of: "read the saved index" })
+            card.tools.push(Tip { command: "bbrain callers parse_header --json", instead_of: "paginated callers with edge evidence" })
+            card.tools.push(Tip { command: "bbrain can-delete legacy_helper --json", instead_of: "safe deletion verdict with dynamic & truncation guards" })
             card.tools.push(Tip { command: "bbrain dupes 'Add retry handling'", instead_of: "check existing work" })
-            card.tools.push(Tip { command: "bbrain trace retry --exceptions", instead_of: "follow errors" })
+            card.tools.push(Tip { command: "bbrain trace retry --exceptions", instead_of: "follow errors across the stack" })
             card.tools.push(Tip { command: "bdiff-live claim-check --json", instead_of: "check --from-git scope by default" })
             card.tools.push(Tip { command: "bedit replace-symbol app.go --symbol run --new 'func run() { start() }' --dry-run", instead_of: "preview a symbol replacement" })
             card.tools.push(Tip { command: "bedit batch edits.json --dry-run", instead_of: "validate all edits together" })
@@ -90,17 +96,24 @@ priv fn render_guide(json: bool, task: str = "") -> str {
             card.tools.push(Tip { command: "blood map --hotspots --in .", instead_of: "inspect local package hotspots from its directory" })
             card.tools.push(Tip { command: "blood check && blood lint && blood test", instead_of: "check the package and read all compiler advice" })
             card.tools.push(Tip { command: "blint check --repo . --pack blood", instead_of: "gate compiler advice even on exit 0" })
-            card.tools.push(Tip { command: "bsynth scan --repo . --json", instead_of: "inspect T1741 lock-file races" })
+            card.tools.push(Tip { command: "bsynth scan --repo . --json", instead_of: "inspect race, lock-order and T1741 lock-file hazards" })
+            card.tools.push(Tip { command: "bsynth explain LOCK_ORDER_INVERSION", instead_of: "read plain-English hazard guide and suppression rules" })
             card.tools.push(Tip { command: "bloodtools doctor --harness --json", instead_of: "verify the installed suite" })
             card.tools.push(Tip { command: "bloodtools shim explain -- git status", instead_of: "inspect routing without running Git" })
             card.tools.push(Tip { command: "bloodtools stats --since 1d --by-outcome --by-trace --sla-ms 1000", instead_of: "inspect cold compliance and expected misses" })
             card.tools.push(Tip { command: "btest run --blood-pkg . --plan --json", instead_of: "check runner selection. Exit 78 means no stock runner, never a pass" })
         }
         if task == "pr" || task == "all" {
-            card.tools.push(Tip { command: "blint review --base main", instead_of: "review changed files" })
+            card.tools.push(Tip { command: "blint review --base main", instead_of: "review changed files including cross-file broken references" })
+            card.tools.push(Tip { command: "blint check --repo . --pack vue,ts,python", instead_of: "run targeted language rule packs" })
+            card.tools.push(Tip { command: "blint explain VUE_ICON_BUTTON_A11Y", instead_of: "inspect a lint rule description and fix guidance" })
+            card.tools.push(Tip { command: "blint fix --repo . --dry-run", instead_of: "preview guarded console autofixes" })
             card.tools.push(Tip { command: "bprove --base main -- blood test", instead_of: "attach a red-to-green proof" })
             card.tools.push(Tip { command: "blint check --repo . --pack docs", instead_of: "check Markdown" })
             card.tools.push(Tip { command: "bsynth pr-check --base main --baseline .bsynth-baseline.json", instead_of: "compare hazards with a saved baseline" })
+            card.tools.push(Tip { command: "broute pick --task 'review PR' --explain", instead_of: "inspect model routing receipts and runner-up deltas" })
+            card.tools.push(Tip { command: "broute plan --tasks 'api|ui|sql' --with-qa", instead_of: "plan multi-task model assignments with cross-family QA" })
+            card.tools.push(Tip { command: "broute doctor --json && broute matrix --compact --json", instead_of: "check routing health and compact model matrix" })
             card.tools.push(Tip { command: "bguard explain --cmd 'git status'", instead_of: "explain a policy decision" })
             card.tools.push(Tip { command: "bguard policy lint example.toml --json", instead_of: "validate policy rules" })
             card.tools.push(Tip { command: "bloodtools versions --json | bjq --require .hub_version --require .tools", instead_of: "assert report fields" })

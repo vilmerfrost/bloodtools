@@ -203,9 +203,9 @@ fn push_libraries(mut h: std.bytes.Bytes, docs: bool) {
     }
     h.push_str("<p class=\"doc-p\">These three Pure-Blood packages ship as source dependencies. The installer adds no commands for them.</p>")
     h.push_str("<div class=\"tool-ref-list\">")
-    for (name, release) in [("bsafe", "0.4.0"), ("bcow", "0.3.0"), ("btelemetry", "0.4.0")] {
+    for (name, release) in [("bsafe", "0.4.1"), ("bcow", "0.3.0"), ("btelemetry", "0.4.1")] {
         let summary = if name == "bsafe" {
-            "V06 · The shared Pure-Blood bsafe.index extracts symbols for bbrain, bcode, bedit, bsynth, blint, btest and bprep. Use bsafe.fixture for disposable test data. Keep durable writes for production data."
+            "V06 · 1,320/1,320 streaming parity at 329 MiB/s. The shared Pure-Blood bsafe.index extracts symbols for bbrain, bcode, bedit, bsynth, blint, btest and bprep. Use bsafe.fixture for disposable test data. Keep durable writes for production data."
         } else if name == "bcow" {
             "Copy-on-write cloning for worktrees. A 38-line C11 shim calls clonefile on APFS and FICLONE on Linux."
         } else {
