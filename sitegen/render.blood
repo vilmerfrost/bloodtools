@@ -58,7 +58,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     let install_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh"
     let single_cmd = "curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file"
     h.push_str("<main id=\"main\">\n<section class=\"hero-band\" id=\"top\">\n<div class=\"wrap hero-grid\">\n<div>\n")
-    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.28 · 23 CLIs · v${version()} · 29,302 shim parity checks</span></div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>Blood 0.0.30 · 23 CLIs · v${version()} · 29,302 shim parity checks</span></div>\n")
     h.push_str("<h1 class=\"hero-title\">Developer tools at <mark class=\"stamp\">native speed</mark></h1>\n")
     h.push_str("<p class=\"hero-sub\">Search code, prepare worktrees, run tests and review changes with <span class=\"hi\">23 CLIs</span> and 3 shared libraries. The suite spans 26 Pure-Blood packages for macOS arm64 or Linux x86_64.</p>\n")
     h.push_str("<p><a class=\"tool-repo-link\" href=\"brain/\">Search code across 24 repositories →</a></p>\n")
@@ -85,7 +85,7 @@ priv fn push_hero(mut h: std.bytes.Bytes) {
     h.push_str("</div>\n</div>\n")
     h.push_str("<div class=\"hero-art\">\n")
     h.push_str(render_hero_sculpture_svg())
-    h.push_str("<div class=\"hero-art-caption num\">01 // BLOOD 0.0.28 · 23 COMMANDS</div>\n")
+    h.push_str("<div class=\"hero-art-caption num\">01 // BLOOD 0.0.30 · 23 COMMANDS</div>\n")
     h.push_str("</div>\n</div>\n</section>\n")
 }
 
@@ -274,7 +274,7 @@ priv fn push_race_json(mut h: std.bytes.Bytes) {
 
 priv fn push_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
     h.push_str("<footer class=\"site-footer\">\n<div class=\"wrap footer-inner\">\n")
-    h.push_str("<div class=\"footer-stamp num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.28</div>\n")
+    h.push_str("<div class=\"footer-stamp num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.30</div>\n")
     h.push_str("<div class=\"footer-links\">\n")
     h.push_str("<a class=\"footer-link\" href=\"docs/\">Docs</a>\n")
     h.push_str("<a class=\"footer-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")

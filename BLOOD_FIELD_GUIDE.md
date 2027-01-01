@@ -1,4 +1,4 @@
-# Blood `0.0.28` Field Guide
+# Blood `0.0.30` Field Guide
 
 > **Rule #1 — Start with `blood guide`, `blood show`, and `blood map` every time.**
 > Before writing a single line of Blood code, run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`, and `blood guide list` — plus `blood show <symbol>`, `blood map --sig` (signatures), and `blood map --hotspots` (oversized/complex functions) from inside a Blood package. Never guess Rust, Zig, or Go syntax.
@@ -38,9 +38,9 @@ Use `bloodtools sync --pin FILE` to check and install a pinned release across ho
 
 ## 1. Always Query `blood guide` First
 
-Blood `0.0.28` has deliberate, cohesive ergonomics that differ from Rust and Zig in small but crucial ways:
+Blood `0.0.30` has deliberate, cohesive ergonomics that differ from Rust and Zig in small but crucial ways:
 
-| Concept | Blood `0.0.28` | Common Guess (Wrong) |
+| Concept | Blood `0.0.30` | Common Guess (Wrong) |
 |---|---|---|
 | Mutable local | `let x = 0` (`let` is mutable by default) | `let mut x = 0` |
 | Call-site mutability | `v.push(move item)` | `push(&mut v, item)` |
@@ -50,7 +50,7 @@ Blood `0.0.28` has deliberate, cohesive ergonomics that differ from Rust and Zig
 | Effects & errors | `fn f() -> T needs { S } fails { E }` | `fn f() -> Result<T, E>` |
 | Error propagation | `?`, `??`, `try { ... } catch { ... }` | `try!`, `.unwrap()` |
 
-Five more traps that the syntax guide does not warn about, each of which still holds in `0.0.28`:
+Five more traps that the syntax guide does not warn about, each of which still holds in `0.0.30`:
 
 - **`std.sys.Stat` has `.len`, not `.size`.** It is a field, so write `std.sys.Fs.stat(p)?.len` without a call.
 - **`TempDir` is linear and `join` can fail.** Write `defer std.r#test.TempDir.close(move tmp)?` right after you create it, and `tmp.join("a")?` with the `?`.
@@ -62,7 +62,7 @@ Make `blood guide` the very first line of every `AGENTS.md`, `CLAUDE.md`, and sk
 
 ---
 
-### Upgrading to Blood `0.0.28`
+### Upgrading to Blood `0.0.30`
 
 Run `blood guide upgrading` first. The [agent skill](skills/blood-engineering/SKILL.md) has the full order. Two changes since `0.0.27` stop almost every build:
 
@@ -112,7 +112,7 @@ Both macOS and Linux default pipes fill at **`64 KB`**. If a Blood parent proces
 - **Fix:** Send **`<= 32 KB`**, then drain `stdout` before writing the next batch.
 
 ### C. Target-Scoped FFI Link Blocks in `package.blood`
-Blood `0.0.28` supports clean target-scoped `Link` blocks inside `Ffi`:
+Blood `0.0.30` supports clean target-scoped `Link` blocks inside `Ffi`:
 
 ```blood
 ffi: Ffi {

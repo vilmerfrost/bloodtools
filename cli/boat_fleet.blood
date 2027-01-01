@@ -253,7 +253,7 @@ priv fn run_lanes(plan: FleetPlan, boxes: Vec<str>, roots: Vec<FleetRoot>) -> Ve
     out
 }
 
-priv struct FleetOptions { aliases: Map<str, str> = Map.new(), repos_dir: str = "..", snapshot: str = "blood-linux-028", jobs: u64 = 4, only: Vec<str> = [], json: bool = false, dry_run: bool = false, out: str = "" }
+priv struct FleetOptions { aliases: Map<str, str> = Map.new(), repos_dir: str = "..", snapshot: str = "blood-linux-030", jobs: u64 = 4, only: Vec<str> = [], json: bool = false, dry_run: bool = false, out: str = "" }
 
 /// The options of `upgrade-check` and `ship`. `--boat` has to be there: these commands start machines that cost money.
 priv fn fleet_options(args: Vec<str>) -> FleetOptions fails { CliError } {

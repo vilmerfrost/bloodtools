@@ -19,7 +19,7 @@ SELECTED_TOOLS=""
 
 usage() {
   cat <<'EOF'
-bloodtools installer — pure-Blood 0.0.28 suite (23 CLIs including bloodtools)
+bloodtools installer — pure-Blood 0.0.30 suite (23 CLIs including bloodtools)
 
 Usage:
   curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh
@@ -35,7 +35,7 @@ Options:
   --sha256 HEX        Pin the archive or single-file bundle (64 hex digits, or $BLOODTOOLS_SHA256)
   --with-bpython      Accepted for older commands: bpython is part of the suite since v0.6.8
   --tool NAME         Install only a specific tool (may be repeated)
-  --from-source       Build from source using the local Blood 0.0.28+ toolchain
+  --from-source       Build from source using the local Blood 0.0.30+ toolchain
   -h, --help          Show this help message
 
 Tools (the bloodtools hub is always installed):

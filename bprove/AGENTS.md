@@ -1,7 +1,7 @@
 # bprove development
 
 Run `blood guide`, `blood guide std` and `blood guide ffi` before you edit, and read `skills/blood-engineering/SKILL.md` at the
-top of bloodtools. Everything here is Blood 0.0.28, tests too.
+top of bloodtools. Everything here is Blood 0.0.30, tests too.
 
 ## Files
 

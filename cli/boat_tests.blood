@@ -134,7 +134,7 @@ test "upgrade-check tests commits, replays failures, blocks changed checkouts an
             }
         }
         let calls = std.sys.Fs.read_text("$root/calls")?
-        assert calls.contains("--from blood-linux-028 --count 2") && calls.contains("--no-env") && calls.contains("--inbound boat-only") && !calls.contains(root)
+        assert calls.contains("--from blood-linux-030 --count 2") && calls.contains("--no-env") && calls.contains("--inbound boat-only") && !calls.contains(root)
 
         // One finding of the linter is a failure, although the tool ends with 0.
         std.sys.write_text("$root/repos/bjq/findings", "1")?

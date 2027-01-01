@@ -333,7 +333,7 @@ test "build_site_end_to_end" {
         assert(html.contains("bdiff-live"))
         assert(html.contains("bmerge"))
         assert(html.contains("broute"))
-        assert(html.contains("by pure Blood 0.0.28"))
+        assert(html.contains("by pure Blood 0.0.30"))
         assert(html.contains("https://bloodtools.bloodpkgs.org/install.sh"))
         assert(html.contains("--single-file"))
         assert(html.contains("--from-source"))

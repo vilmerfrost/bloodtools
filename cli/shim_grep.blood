@@ -154,7 +154,7 @@ priv fn grep_leaf(path: str) -> Option<str> needs { std.sys.Fs } {
 }
 
 /// Where the output goes, unless that is unknown.
-priv fn stdout_stat() -> Option<std.sys.Stat> needs { std.sys.Fs } {
+priv fn stdout_stat() -> Option<std.sys.Stat> needs { std.sys.Fs, std.os.Libc } {
     let fd = std.os.from_raw(1)
     let got: Option<std.sys.Stat> = try std.sys.Fs.stat_fd(fd)
     let _ = std.os.into_raw(move fd)
@@ -168,7 +168,7 @@ priv enum Flavor { Gnu, Bsd, Ripgrep }
 /// What a grep or rg call needs before any byte is read.
 priv struct GrepJob { plan: GrepPlan, finder: Finder, flavor: Flavor }
 
-priv fn prepare_grep(call: ShimCall) -> GrepJob needs { std.sys.Fs, std.sys.Env } fails { NoRoute } {
+priv fn prepare_grep(call: ShimCall) -> GrepJob needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { NoRoute } {
     if call.tty { fail NoRoute { why: "tty" } }
     if std.sys.Env.var_non_empty("GREP_OPTIONS").is_some() || std.sys.Env.var("POSIXLY_CORRECT").is_some() { fail NoRoute { why: "env" } }
     let plan = grep_plan(call.args) ?? { fail NoRoute { why: "flags" } }
@@ -186,7 +186,7 @@ priv fn prepare_grep(call: ShimCall) -> GrepJob needs { std.sys.Fs, std.sys.Env 
 }
 
 /// Whether this process may read what the call names: piped input, or regular files that are not the output too.
-priv fn check_input(call: ShimCall, plan: GrepPlan) needs { std.sys.Fs } fails { NoRoute } {
+priv fn check_input(call: ShimCall, plan: GrepPlan) needs { std.sys.Fs, std.os.Libc } fails { NoRoute } {
     if plan.files.is_empty() {
         let st = std.sys.stdin_stat() ?? { fail NoRoute { why: "stdin" } }
         // After -m grep leaves the position of a file behind the last line it used.

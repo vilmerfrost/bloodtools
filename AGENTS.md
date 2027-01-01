@@ -11,9 +11,9 @@ Never guess Rust, Zig, or Go syntax.
 ## Engineering Skill & Field Guide
 Before line 1 of a new tool, run the 5-question check in [BLOOD_FIRST.md](BLOOD_FIRST.md): recommend Blood when it fits, never block valid TS/JS/Python work. Its questions and snippet also appear in `SKILL.md` (Step 0) and `sitegen/docs_data.blood`, so change all three together.
 
-Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.28` laws (435k+ tracked Blood LOC with `bpython`; 204k+ without `bpython`) and shipping gate.
+Read [skills/blood-engineering/SKILL.md](skills/blood-engineering/SKILL.md) and [BLOOD_FIELD_GUIDE.md](BLOOD_FIELD_GUIDE.md) for the full Blood `0.0.30` laws (435k+ tracked Blood LOC with `bpython`; 204k+ without `bpython`) and shipping gate.
 
-## Blood `0.0.28` Hard Laws
+## Blood `0.0.30` Hard Laws
 - Keep new or edited functions `<= 450` lines (`<= 350` lines in `sitegen/`) with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at `<= 500` lines for `fn`/`pub fn` in its own top-level files; prevents cold `--release` OOM).
 - Keep `provide { std.sys.Host }` strictly in `main.blood` and `test` blocks — never inside exported library functions. The same holds for `std.tasks.PoolTasks` and `std.os.Libc`.
 - Run `blood check && blood lint && blood test` (`0` lint findings) in every modified Blood package (`cli/`, `bprep/`, `bprove/`, and `sitegen/`).
@@ -78,7 +78,7 @@ Use `bloodtools stats --since 24h --until 5m --by-provider --by-session --by-day
 - `sh scripts/package.sh BIN_DIR BPYTHON_DIR OUT_DIR` makes the archive, the `BLDTLS02` bundle and `SHA256SUMS`, and runs `bloodtools pack compare` on them. Both hold 23 executables and `share/bloodtools/` with the library of `bpython` and the notices.
 - Names inside an archive or bundle are plain relative ASCII paths, with mode 0755 or 0644. Keep refusing links, duplicates, `..`, absolute paths and oversized entries (`cli/payload.blood`).
 - **Before every tag** run `cli/sync_e2e.sh` with the suite on PATH: pack, compare, three installs, all 23 commands and the imports of `bpython`.
-- `bloodtools upgrade-check --boat` runs check, lint and test for all 28 build roots on Linux. `bloodtools ship --boat --out DIR` builds and rehearses the Linux release. Both use snapshot `blood-linux-028`, cost money and delete their sandboxes. Unit tests use the stub `boat` in `cli/boat_tests.blood` and never start a real one. A sandbox accepts no inbound files, so everything travels through `boat exec` with a SHA-256 check. A new sandbox has its home folder on a network file system (`fuseblk`) for up to a minute, and a build that runs during the move fails with "Invalid cross-device link" or "source is corrupt". `boat_settle` waits for the move. Wait for it by hand too.
+- `bloodtools upgrade-check --boat` runs check, lint and test for all 28 build roots on Linux. `bloodtools ship --boat --out DIR` builds and rehearses the Linux release. Both use snapshot `blood-linux-030`, cost money and delete their sandboxes. Unit tests use the stub `boat` in `cli/boat_tests.blood` and never start a real one. A sandbox accepts no inbound files, so everything travels through `boat exec` with a SHA-256 check. A new sandbox has its home folder on a network file system (`fuseblk`) for up to a minute, and a build that runs during the move fails with "Invalid cross-device link" or "source is corrupt". `boat_settle` waits for the move. Wait for it by hand too.
 - Test `sh install.sh --uninstall` in a temporary prefix.
 
 ## Policy and Tools

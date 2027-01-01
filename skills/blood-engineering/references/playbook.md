@@ -1,6 +1,6 @@
 # Blood upgrade playbook
 
-First written for the bloodtools v0.6.0 upgrade to Blood 0.0.26: 18 CLIs and two shared libraries in 20 repositories. bloodtools v0.7.0 runs on Blood 0.0.28, and the [skill](../SKILL.md) has the steps for that version. `bloodtools upgrade-check --boat` tests all 24 repositories on Linux after such an upgrade.
+First written for the bloodtools v0.6.0 upgrade to Blood 0.0.26: 18 CLIs and two shared libraries in 20 repositories. Current bloodtools runs on Blood 0.0.30, and the [skill](../SKILL.md) has the steps for that version. `bloodtools upgrade-check --boat` tests all 24 repositories on Linux after such an upgrade.
 
 Use `bloodtools guide` in any directory for 20 command examples. Add `--json` for structured output. `bloodtools doctor` checks `./config/bloodtools-pin.json` when present. Use `--pin FILE` to select another pin. A mismatch prints the sync command without installing anything.
 `bproxy 1.1.1` records HTTP/SSE and MCP stdio, breaks loops, replays calls and exports quota snapshots. Try `bproxy mcp --log calls.jsonl -- bcode mcp`. `bsandbox 1.1.1` runs commands under macOS Seatbelt or Linux Landlock and seccomp. Try `bsandbox run --no-net -- /usr/bin/true`.

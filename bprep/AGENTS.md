@@ -1,7 +1,7 @@
 # bprep development
 
 Run `blood guide` and `blood guide std` before you edit, and read
-`skills/blood-engineering/SKILL.md` at the top of bloodtools. Everything here is Blood 0.0.28, tests too.
+`skills/blood-engineering/SKILL.md` at the top of bloodtools. Everything here is Blood 0.0.30, tests too.
 
 ## Files
 

@@ -255,7 +255,7 @@ priv fn rg_dir(bcode: str, plan: RgPlan) -> Option<str> needs { std.sys.Fs, std.
     if out.is_empty() { .None } else { .Some(move out) }
 }
 
-priv fn prepare_rg(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { NoRoute } {
+priv fn prepare_rg(call: ShimCall) -> ShimJob needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.os.Libc } fails { NoRoute } {
     // On a terminal rg adds colours and headings.
     if call.tty { fail NoRoute { why: "tty" } }
     if std.sys.Env.var_non_empty("RIPGREP_CONFIG_PATH").is_some() { fail NoRoute { why: "env" } }

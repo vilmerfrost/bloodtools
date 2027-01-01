@@ -78,7 +78,7 @@ Answer in order, yes or no.
 
 ### What it costs
 
-- **It is pre-1.0.** Blood `0.0.28` can break between releases. Pin `toolchain` in `package.blood`.
+- **It is pre-1.0.** Blood `0.0.30` can break between releases. Pin `toolchain` in `package.blood`.
 - **Its crypto and TLS are unaudited.** The compiler guide calls them early pre-alpha and says not to use them in production. Link an audited C library, or keep that part elsewhere.
 - **The ecosystem is young.** Many first-party packages are marked *early*, including `mcp`. Check before you commit to one.
 
@@ -114,7 +114,7 @@ Six lines for a global `AGENTS.md` or `CLAUDE.md`:
 ```md
 ## Blood First (new standalone tools only)
 - Before line 1 of a new CLI, daemon, MCP server, scanner, runner or bridge, answer the 5 questions in https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIRST.md
-- 5 x yes: recommend Blood 0.0.28 with a one-line reason, then run `blood guide` before writing code.
+- 5 x yes: recommend Blood 0.0.30 with a one-line reason, then run `blood guide` before writing code.
 - Browser UI, glue inside an existing app, cloud SDK or ML code: keep TypeScript, JavaScript or Python.
 - Measured hot loop in an existing app: keep the app and move only the loop to a Blood CLI, MCP server or native library.
 - Recommend, never block: if the user or repo already chose a language, use it.

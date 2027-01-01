@@ -4,8 +4,8 @@ priv fn push_docs_head(mut h: std.bytes.Bytes) {
     h.push_str("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n")
     h.push_str("<meta charset=\"utf-8\">\n")
     h.push_str("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
-    h.push_str("<title>bloodtools v${version()} Docs — Install, AI Agent Recipes, Blood 0.0.28 Field Guide &amp; Tool Reference</title>\n")
-    h.push_str("<meta name=\"description\" content=\"Official documentation for bloodtools v${version()} with 1-line install (all 23 CLIs), AI coding agent setup, the 435k+ LOC Blood 0.0.28 Field Guide (204k+ without bpython), and reference directory.\">\n")
+    h.push_str("<title>bloodtools v${version()} Docs — Install, AI Agent Recipes, Blood 0.0.30 Field Guide &amp; Tool Reference</title>\n")
+    h.push_str("<meta name=\"description\" content=\"Official documentation for bloodtools v${version()} with 1-line install (all 23 CLIs), AI coding agent setup, the 435k+ LOC Blood 0.0.30 Field Guide (204k+ without bpython), and reference directory.\">\n")
     h.push_str("<link rel=\"icon\" type=\"image/svg+xml\" href=\"../assets/mark.svg\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.googleapis.com\">\n")
     h.push_str("<link rel=\"preconnect\" href=\"https://fonts.gstatic.com\" crossorigin>\n")
@@ -37,7 +37,7 @@ priv fn push_docs_nav(mut h: std.bytes.Bytes) {
 
 priv fn push_docs_hero(mut h: std.bytes.Bytes) {
     h.push_str("<section class=\"docs-hero\" id=\"top\">\n<div class=\"wrap\">\n")
-    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>bloodtools Documentation · Blood 0.0.28 · 23 CLIs + 3 Shared Libraries</span></div>\n")
+    h.push_str("<div class=\"hero-kicker\"><span class=\"hero-kicker-dot\" aria-hidden=\"true\"></span><span>bloodtools Documentation · Blood 0.0.30 · 23 CLIs + 3 Shared Libraries</span></div>\n")
     h.push_str("<h1 class=\"docs-title\">Operational <mark class=\"stamp\">Docs</mark> &amp; Field Guide</h1>\n")
     h.push_str("<p class=\"docs-lead\">Explore 26 Pure-Blood packages in <code>v${version()}</code>. Install the commands and configure your coding agent. <a class=\"explorer-link\" href=\"../brain/\">Search code across 24 repositories →</a></p>\n")
     h.push_str("<div class=\"docs-rule1-banner\">\n")
@@ -67,7 +67,7 @@ priv fn push_docs_sidebar(mut h: std.bytes.Bytes) {
     h.push_str("<a class=\"docs-side-link is-active\" href=\"#install\" data-spy=\"install\"><span class=\"num\">01</span> Install &amp; Quickstart</a>\n")
     h.push_str("<a class=\"docs-side-link\" href=\"#agents\" data-spy=\"agents\"><span class=\"num\">02</span> AI Coding Agents</a>\n")
     h.push_str("<a class=\"docs-side-link\" href=\"#when-blood\" data-spy=\"when-blood\"><span class=\"num\">03</span> When to Build in Blood</a>\n")
-    h.push_str("<a class=\"docs-side-link\" href=\"#field-guide\" data-spy=\"field-guide\"><span class=\"num\">04</span> Blood 0.0.28 Field Guide</a>\n")
+    h.push_str("<a class=\"docs-side-link\" href=\"#field-guide\" data-spy=\"field-guide\"><span class=\"num\">04</span> Blood 0.0.30 Field Guide</a>\n")
     h.push_str("<a class=\"docs-side-link\" href=\"#traps\" data-spy=\"traps\"><span class=\"num\">05</span> Wrong → Right Traps</a>\n")
     h.push_str("<a class=\"docs-side-link\" href=\"#tools\" data-spy=\"tools\"><span class=\"num\">06</span> CLI Reference</a>\n")
     h.push_str("<a class=\"docs-side-link\" href=\"#libraries\" data-spy=\"libraries\"><span class=\"num\">07</span> Shared Libraries</a>\n")
@@ -99,7 +99,7 @@ priv fn push_code_box(mut h: std.bytes.Bytes, label: str, code: str, copy_label:
 // The changelog of the current release. Keep it in step with "New in" in README.md.
 priv fn push_whats_new(mut h: std.bytes.Bytes) {
     h.push_str("<h3 class=\"doc-h3\" id=\"whats-new\">New in v0.7.0.1 (v${version()} series)</h3>\n")
-    h.push_str("<p class=\"doc-p\">Blood 0.0.28 powers all 23 commands. Both downloads include <strong>bpython 0.2.0</strong>, a free-threaded Python 3.12.12 runtime (10.76× 4-thread / 9.66× int / 3.77× startup / 3.47× float / 2.31× JSON vs CPython 3.12, 493/493 unit tests) with its standard library and no Homebrew or OpenSSL links. MIT License · Copyright (c) 2026 Jeff Garzik · <a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\">jgarzik/bpython</a> · <a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md\">Third-party licenses</a></p>\n")
+    h.push_str("<p class=\"doc-p\">Blood 0.0.30 powers all 23 commands. Both downloads include <strong>bpython 0.2.0</strong>, a free-threaded Python 3.12.12 runtime (10.76× 4-thread / 9.66× int / 3.77× startup / 3.47× float / 2.31× JSON vs CPython 3.12, 493/493 unit tests) with its standard library and no Homebrew or OpenSSL links. MIT License · Copyright (c) 2026 Jeff Garzik · <a class=\"tool-repo-link\" href=\"https://github.com/jgarzik/bpython\">jgarzik/bpython</a> · <a class=\"tool-repo-link\" href=\"https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md\">Third-party licenses</a></p>\n")
     let news = [
         ("bbrain 2.0.0", "New <code>bbrain map</code>/<code>onboard</code> (<code>--max</code>), <code>bbrain ask</code> (natural-language routing), and <code>bbrain list</code> (inventory) alongside <code>query</code>, <code>dupes</code>, <code>callers</code>, <code>trace</code>, <code>impact</code> and <code>can-delete</code>. Serves 10 MCP tools (<code>bbrain_ask</code>, <code>bbrain_map</code>, <code>bbrain_list</code>, etc.) at 0.55 ms internal MCP query. Add task lists with <code>--todos-dir</code>, browse locally with <code>bbrain web</code>, or open the <a href=\"../brain/\">24-repository explorer</a>."),
         ("btest 2.0.1", "48/48 torture + 50/50 mutate-check. Adds <code>--max-pool-rss-mb auto</code> (70% automatic RSS throttle + 500 MiB Python/Vitest / 1536 MiB Blood defaults), <code>--vitest --changed-from</code> (Vitest 3/4/5), <code>--strict-markers</code>/<code>--strict</code>, <code>session.exitstatus</code>, synchronous PGID signal cleanup, and migrated PostgreSQL templates (<code>--pg-template-sql schema.sql</code>)."),
@@ -132,7 +132,7 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
     h.push_str("<p class=\"doc-p\">The installer puts the Python standard library in <code>share/bloodtools/bpython/stdlib</code> alongside the bin directory. Try <code>bpython -c &#39;import json&#39;</code>.</p>\n")
     push_code_box(mut h, "Standard Install (macOS arm64 & Linux x86_64)", std_install, "standard install command")
     push_code_box(mut h, "Single-File BLDTLS02 Bundle (E2B Sandboxes, Containers & Air-Gapped VPS)", single_install, "single-file install command")
-    push_code_box(mut h, "Build From Source (Requires Blood 0.0.28+ & git)", src_install, "source install command")
+    push_code_box(mut h, "Build From Source (Requires Blood 0.0.30+ & git)", src_install, "source install command")
     push_whats_new(mut h)
     h.push_str("<h3 class=\"doc-h3\">Update all 23 commands</h3>\n")
     h.push_str("<p class=\"doc-p\">After the first install, Run <code>bloodtools update --check --json</code> for a read-only comparison with the latest release. Run <code>bloodtools update</code> to install it. An equal version skips installation unless you supply <code>--force</code> or a pin.</p>\n")
@@ -158,12 +158,12 @@ priv fn push_docs_install_section(mut h: std.bytes.Bytes) {
 }
 
 priv fn push_docs_agents_section(mut h: std.bytes.Bytes) {
-    let snippet = "## Rule #1 — Always Run `blood guide` First\nRun `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`,\nand `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.\n\n## Blood 0.0.28 Hard Laws\n- Keep new or edited functions <= 450 lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at <= 500 lines for `fn`/`pub fn` in its own top-level files).\n- Keep `provide { std.sys.Host }` in `main.blood` and tests only.\n- Run `blood check && blood lint && blood test` (0 lint findings) after edits.\n\n## Dogfood Local bloodtools\n- `bbrain index --db /tmp/repo.bbrain.db --repo . --json` (run first; expands ~/ via $$HOME & auto-creates parent dirs)\n- `bbrain query --db /tmp/repo.bbrain.db \"<concept>\" --json` (< 5 ms lookup)\n- `bcomp run -- blood test` (compresses by default even in non-TTY shells; `--raw`/`--verbatim` for raw; `--boundary tool-result` still supported)\n- `bsynth scan --repo . --json` (< 100 ms race/lock/crash scan)\n- `bdiff-live claim-check --files <paths> --repo . --json` (worktree guard)\n- `bview check <url> --viewports desktop,iphone15 --a11y --json` (headless QA)"
+    let snippet = "## Rule #1 — Always Run `blood guide` First\nRun `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`,\nand `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.\n\n## Blood 0.0.30 Hard Laws\n- Keep new or edited functions <= 450 lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at <= 500 lines for `fn`/`pub fn` in its own top-level files).\n- Keep `provide { std.sys.Host }` in `main.blood` and tests only.\n- Run `blood check && blood lint && blood test` (0 lint findings) after edits.\n\n## Dogfood Local bloodtools\n- `bbrain index --db /tmp/repo.bbrain.db --repo . --json` (run first; expands ~/ via $$HOME & auto-creates parent dirs)\n- `bbrain query --db /tmp/repo.bbrain.db \"<concept>\" --json` (< 5 ms lookup)\n- `bcomp run -- blood test` (compresses by default even in non-TTY shells; `--raw`/`--verbatim` for raw; `--boundary tool-result` still supported)\n- `bsynth scan --repo . --json` (< 100 ms race/lock/crash scan)\n- `bdiff-live claim-check --files <paths> --repo . --json` (worktree guard)\n- `bview check <url> --viewports desktop,iphone15 --a11y --json` (headless QA)"
     let recipes = "# 1. Index & query repo symbols/history in < 5 ms (offline; ~/ expands via $$HOME)\nbbrain index --db /tmp/repo.bbrain.db --repo . --json\nbbrain query --db /tmp/repo.bbrain.db \"dispatch handler\" --json\n\n# 2. Compress verbose test/build logs without dropping failures (compresses by default even in non-TTY shells; --raw/--verbatim for raw)\nbcomp run -- blood test\nbcomp pack --repo . --task \"fix parser\" --json\n\n# 3. Catch lock, race, and crash hazards before commit\nbsynth scan --repo . --json\n\n# 4. Run zero-subprocess Python/Postgres tests & parallel worktree guards\nbtest pytest tests/ --pg-pool --jobs 8 --compact\nbdiff-live claim-check --files src/main.blood --repo . --json\n\n# 5. Headless visual + WCAG 2.1 A11y QA + stdio MCP server config\nbview check http://127.0.0.1:8787/ --viewports desktop,iphone15 --a11y --json\nbloodtools mcp-config all"
     h.push_str("<section class=\"doc-section\" id=\"agents\">\n")
     h.push_str("<div class=\"rail-num\">02 / AI CODING AGENTS</div>\n")
     h.push_str("<h2 class=\"doc-h2\">Using bloodtools with <mark class=\"stamp\">AI agents</mark></h2>\n")
-    h.push_str("<p class=\"doc-p\">Drop this starter block into your repository's <code>AGENTS.md</code> and <code>CLAUDE.md</code>. Keep <code>blood guide</code> as Rule #1 so agents always check exact Blood 0.0.28 signatures instead of guessing Rust or Zig syntax.</p>\n")
+    h.push_str("<p class=\"doc-p\">Drop this starter block into your repository's <code>AGENTS.md</code> and <code>CLAUDE.md</code>. Keep <code>blood guide</code> as Rule #1 so agents always check exact Blood 0.0.30 signatures instead of guessing Rust or Zig syntax.</p>\n")
     push_code_box(mut h, "Drop-In AGENTS.md / CLAUDE.md Snippet", snippet, "AGENTS.md snippet")
     h.push_str("<h3 class=\"doc-h3\">Everyday Dogfooding &amp; MCP Recipes</h3>\n")
     h.push_str("<p class=\"doc-p\">Ten tools ship native newline-delimited JSON-RPC stdio MCP servers (<code>bview mcp</code>, <code>bbrain mcp --db PATH</code>, <code>bsynth mcp</code>, <code>bcomp mcp</code>, <code>bdiff-live mcp</code>, <code>bssh mcp</code>, <code>bcode mcp</code>, <code>bcloud mcp</code>, <code>bedit mcp</code>, and <code>broute mcp</code> exposing <code>broute_pick</code>, <code>broute_spin_check</code>, <code>broute_quota</code>). Run <code>bloodtools mcp-config all</code> to emit ready-to-paste client JSON — for browser QA, <code>bview mcp</code> replaces heavy Playwright stacks with a 2.91 MB invisible Chrome pool.</p>\n")
@@ -201,10 +201,10 @@ priv fn push_docs_when_blood_section(mut h: std.bytes.Bytes) {
 priv fn push_docs_field_guide_section(mut h: std.bytes.Bytes) {
     let laws = all_field_laws()
     h.push_str("<section class=\"doc-section\" id=\"field-guide\">\n")
-    h.push_str("<div class=\"rail-num\">04 / 435K+ LOC BLOOD 0.0.28 FIELD GUIDE</div>\n")
+    h.push_str("<div class=\"rail-num\">04 / 435K+ LOC BLOOD 0.0.30 FIELD GUIDE</div>\n")
     h.push_str("<h2 class=\"doc-h2\">Six production <mark class=\"stamp\">laws</mark></h2>\n")
     h.push_str("<p class=\"doc-p\">Distilled from 435k+ tracked Blood LOC with <code>bpython</code> (204k+ without <code>bpython</code>), benchmarked on <code>torvalds/linux</code>, <code>microsoft/vscode</code>, and <code>python/cpython</code> on macOS <code>arm64</code> and Linux <code>x86_64</code>.</p>\n")
-    h.push_str("<p class=\"doc-p\">Upgrading to Blood 0.0.28? Declare direct imports with <code>Dep</code> and remove redundant grants (#8925). After matching <code>Map.get_view()</code>, use scalar values directly (#9371). For a fallible loop that consumes a vector, use <code>for item in move items</code>. See the <a href=\"https://github.com/vilmerfrost/bloodtools/blob/main/skills/blood-engineering/references/playbook.md\">upgrade playbook</a>.</p>\n")
+    h.push_str("<p class=\"doc-p\">Upgrading to Blood 0.0.30? Declare direct imports with <code>Dep</code> and remove redundant grants (#8925). After matching <code>Map.get_view()</code>, use scalar values directly (#9371). For a fallible loop that consumes a vector, use <code>for item in move items</code>. See the <a href=\"https://github.com/vilmerfrost/bloodtools/blob/main/skills/blood-engineering/references/playbook.md\">upgrade playbook</a>.</p>\n")
     h.push_str("<div class=\"laws-grid\">\n")
     for law in laws {
         h.push_str("<article class=\"law-card\">\n")
@@ -222,7 +222,7 @@ priv fn push_docs_traps_section(mut h: std.bytes.Bytes) {
     let traps = all_traps()
     h.push_str("<section class=\"doc-section\" id=\"traps\">\n")
     h.push_str("<div class=\"rail-num\">05 / WRONG → RIGHT TRAPS</div>\n")
-    h.push_str("<h2 class=\"doc-h2\">Thirteen Blood 0.0.28 <mark class=\"stamp\">traps</mark> fixed fast</h2>\n")
+    h.push_str("<h2 class=\"doc-h2\">Thirteen Blood 0.0.30 <mark class=\"stamp\">traps</mark> fixed fast</h2>\n")
     h.push_str("<p class=\"doc-p\">The exact syntax, compiler, ownership, subprocess, and report mistakes agents hit most often — paired side-by-side with the verified fix. Run <code>blood show &lt;symbol&gt;</code> any time you need an exact stdlib signature.</p>\n")
     h.push_str("<div class=\"traps-grid\">\n")
     for tr in traps {
@@ -313,7 +313,7 @@ priv fn push_bbrain_docs_showcase(mut h: std.bytes.Bytes) {
 
 priv fn push_docs_footer_and_script(mut h: std.bytes.Bytes, gen_ms: str) {
     h.push_str("<footer class=\"site-footer\">\n<div class=\"wrap footer-inner\">\n")
-    h.push_str("<div class=\"footer-stamp num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.28</div>\n")
+    h.push_str("<div class=\"footer-stamp num\">Generated in <strong>${html_escape(gen_ms)} ms</strong> by pure Blood 0.0.30</div>\n")
     h.push_str("<div class=\"footer-links\">\n")
     h.push_str("<a class=\"footer-link\" href=\"../\">Home</a>\n")
     h.push_str("<a class=\"footer-link\" href=\"https://github.com/vilmerfrost/bloodtools\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n")

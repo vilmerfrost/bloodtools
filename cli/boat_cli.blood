@@ -7,7 +7,7 @@ namespace bloodtools
 // frame of `boat exec` counts as an exit status, so a cut connection is never a pass. And a sandbox gets no
 // secret and accepts connections from Boat only, so every file travels through `boat exec` with its SHA-256.
 
-priv const BOAT_SNAPSHOT: str = "blood-linux-028"
+priv const BOAT_SNAPSHOT: str = "blood-linux-030"
 /// The last net when this computer dies: the sandbox ends by itself.
 priv const BOAT_TTL: str = "7200"
 

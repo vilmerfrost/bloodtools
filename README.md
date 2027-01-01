@@ -78,7 +78,7 @@ Use `bloodtools mcp-config bproxy` or `bloodtools mcp-config bsandbox` to wrap `
 
 `btest 2.0.0` supports LPT sharding with `--shard K/M`, a warm fork zygote for Python child processes, `--time-scale N` for tests that sleep, and opt-in `--split-tests`. `--compact` prints only the summary and `rerun:` preserves the original flags.
 
-Blood `0.0.28` powers all 23 CLIs and all three shared libraries on macOS arm64 and Linux x86_64. `btest` catches `50/50` planted mutations.
+Blood `0.0.30` powers all 23 CLIs and all three shared libraries on macOS arm64 and Linux x86_64. `btest` catches `50/50` planted mutations.
 
 **bguard v3.5.0** checks commands across seven providers. The **Zero-Friction Hard-Denylist** allows valid calls by default across all seven providers. You can use `# comments`, globs, `if`, `for`, `while`, inline environment variables and `$(...)` with Git, `gh`, `npm`, `pnpm` and POSIX tools. For example, `NODE_ENV=test npm run custom` and `gh pr merge 42 --squash` pass without a rule.
 
@@ -356,7 +356,7 @@ curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file
 # Install specific tools or a custom prefix
 curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --prefix /usr/local/bin --tool btest --tool bview
 
-# Build from source (automatic fallback on unsupported architectures; requires Blood 0.0.28+ & git)
+# Build from source (automatic fallback on unsupported architectures; requires Blood 0.0.30+ & git)
 curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source
 ```
 

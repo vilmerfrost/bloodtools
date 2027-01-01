@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>bloodtools v0.7.1 Docs — Install, AI Agent Recipes, Blood 0.0.28 Field Guide &amp; Tool Reference</title>
-<meta name="description" content="Official documentation for bloodtools v0.7.1 with 1-line install (all 23 CLIs), AI coding agent setup, the 435k+ LOC Blood 0.0.28 Field Guide (204k+ without bpython), and reference directory.">
+<title>bloodtools v0.7.1 Docs — Install, AI Agent Recipes, Blood 0.0.30 Field Guide &amp; Tool Reference</title>
+<meta name="description" content="Official documentation for bloodtools v0.7.1 with 1-line install (all 23 CLIs), AI coding agent setup, the 435k+ LOC Blood 0.0.30 Field Guide (204k+ without bpython), and reference directory.">
 <link rel="icon" type="image/svg+xml" href="../assets/mark.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1624,7 +1624,7 @@ a:focus-visible, button:focus-visible {
 <main id="main">
 <section class="docs-hero" id="top">
 <div class="wrap">
-<div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>bloodtools Documentation · Blood 0.0.28 · 23 CLIs + 3 Shared Libraries</span></div>
+<div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>bloodtools Documentation · Blood 0.0.30 · 23 CLIs + 3 Shared Libraries</span></div>
 <h1 class="docs-title">Operational <mark class="stamp">Docs</mark> &amp; Field Guide</h1>
 <p class="docs-lead">Explore 26 Pure-Blood packages in <code>v0.7.1</code>. Install the commands and configure your coding agent. <a class="explorer-link" href="../brain/">Search code across 24 repositories →</a></p>
 <div class="docs-rule1-banner">
@@ -1653,7 +1653,7 @@ a:focus-visible, button:focus-visible {
 <a class="docs-side-link is-active" href="#install" data-spy="install"><span class="num">01</span> Install &amp; Quickstart</a>
 <a class="docs-side-link" href="#agents" data-spy="agents"><span class="num">02</span> AI Coding Agents</a>
 <a class="docs-side-link" href="#when-blood" data-spy="when-blood"><span class="num">03</span> When to Build in Blood</a>
-<a class="docs-side-link" href="#field-guide" data-spy="field-guide"><span class="num">04</span> Blood 0.0.28 Field Guide</a>
+<a class="docs-side-link" href="#field-guide" data-spy="field-guide"><span class="num">04</span> Blood 0.0.30 Field Guide</a>
 <a class="docs-side-link" href="#traps" data-spy="traps"><span class="num">05</span> Wrong → Right Traps</a>
 <a class="docs-side-link" href="#tools" data-spy="tools"><span class="num">06</span> CLI Reference</a>
 <a class="docs-side-link" href="#libraries" data-spy="libraries"><span class="num">07</span> Shared Libraries</a>
@@ -1713,11 +1713,11 @@ a:focus-visible, button:focus-visible {
 <pre class="doc-pre"><code>curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --single-file</code></pre>
 </div>
 <div class="doc-code-block">
-<div class="doc-code-head"><span class="doc-code-label">Build From Source (Requires Blood 0.0.28+ &amp; git)</span><button class="btn-copy-inline" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source" aria-label="Copy source install command">Copy</button></div>
+<div class="doc-code-head"><span class="doc-code-label">Build From Source (Requires Blood 0.0.30+ &amp; git)</span><button class="btn-copy-inline" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source" aria-label="Copy source install command">Copy</button></div>
 <pre class="doc-pre"><code>curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source</code></pre>
 </div>
 <h3 class="doc-h3" id="whats-new">New in v0.7.0.1 (v0.7.1 series)</h3>
-<p class="doc-p">Blood 0.0.28 powers all 23 commands. Both downloads include <strong>bpython 0.2.0</strong>, a free-threaded Python 3.12.12 runtime (10.76× 4-thread / 9.66× int / 3.77× startup / 3.47× float / 2.31× JSON vs CPython 3.12, 493/493 unit tests) with its standard library and no Homebrew or OpenSSL links. MIT License · Copyright (c) 2026 Jeff Garzik · <a class="tool-repo-link" href="https://github.com/jgarzik/bpython">jgarzik/bpython</a> · <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md">Third-party licenses</a></p>
+<p class="doc-p">Blood 0.0.30 powers all 23 commands. Both downloads include <strong>bpython 0.2.0</strong>, a free-threaded Python 3.12.12 runtime (10.76× 4-thread / 9.66× int / 3.77× startup / 3.47× float / 2.31× JSON vs CPython 3.12, 493/493 unit tests) with its standard library and no Homebrew or OpenSSL links. MIT License · Copyright (c) 2026 Jeff Garzik · <a class="tool-repo-link" href="https://github.com/jgarzik/bpython">jgarzik/bpython</a> · <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md">Third-party licenses</a></p>
 <p class="doc-p"><strong>bbrain 2.0.0.</strong> New <code>bbrain map</code>/<code>onboard</code> (<code>--max</code>), <code>bbrain ask</code> (natural-language routing), and <code>bbrain list</code> (inventory) alongside <code>query</code>, <code>dupes</code>, <code>callers</code>, <code>trace</code>, <code>impact</code> and <code>can-delete</code>. Serves 10 MCP tools (<code>bbrain_ask</code>, <code>bbrain_map</code>, <code>bbrain_list</code>, etc.) at 0.55 ms internal MCP query. Add task lists with <code>--todos-dir</code>, browse locally with <code>bbrain web</code>, or open the <a href="../brain/">24-repository explorer</a>.</p>
 <p class="doc-p"><strong>btest 2.0.1.</strong> 48/48 torture + 50/50 mutate-check. Adds <code>--max-pool-rss-mb auto</code> (70% automatic RSS throttle + 500 MiB Python/Vitest / 1536 MiB Blood defaults), <code>--vitest --changed-from</code> (Vitest 3/4/5), <code>--strict-markers</code>/<code>--strict</code>, <code>session.exitstatus</code>, synchronous PGID signal cleanup, and migrated PostgreSQL templates (<code>--pg-template-sql schema.sql</code>).</p>
 <p class="doc-p"><strong>broute 1.7.0.</strong> Adds <code>broute pick --explain</code>, <code>plan</code>, <code>doctor</code>, <code>matrix</code> and <code>sync-telemetry</code>, backed by a schema 10 quota cache (4096 msg-ID dedup, rolling 5h/7d expiry, cold 429 enforcement) at 3.59 ms warm CLI / 0.494 ms MCP.</p>
@@ -1814,13 +1814,13 @@ bloodtools unpack --prefix ~/.local/bin --symlinks</code></pre>
 <section class="doc-section" id="agents">
 <div class="rail-num">02 / AI CODING AGENTS</div>
 <h2 class="doc-h2">Using bloodtools with <mark class="stamp">AI agents</mark></h2>
-<p class="doc-p">Drop this starter block into your repository's <code>AGENTS.md</code> and <code>CLAUDE.md</code>. Keep <code>blood guide</code> as Rule #1 so agents always check exact Blood 0.0.28 signatures instead of guessing Rust or Zig syntax.</p>
+<p class="doc-p">Drop this starter block into your repository's <code>AGENTS.md</code> and <code>CLAUDE.md</code>. Keep <code>blood guide</code> as Rule #1 so agents always check exact Blood 0.0.30 signatures instead of guessing Rust or Zig syntax.</p>
 <div class="doc-code-block">
 <div class="doc-code-head"><span class="doc-code-label">Drop-In AGENTS.md / CLAUDE.md Snippet</span><button class="btn-copy-inline" type="button" data-copy="## Rule #1 — Always Run `blood guide` First
 Run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`,
 and `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.
 
-## Blood 0.0.28 Hard Laws
+## Blood 0.0.30 Hard Laws
 - Keep new or edited functions &lt;= 450 lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at &lt;= 500 lines for `fn`/`pub fn` in its own top-level files).
 - Keep `provide { std.sys.Host }` in `main.blood` and tests only.
 - Run `blood check &amp;&amp; blood lint &amp;&amp; blood test` (0 lint findings) after edits.
@@ -1836,7 +1836,7 @@ and `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.
 Run `blood guide`, `blood guide std`, `blood guide packages`, `blood guide ffi`,
 and `blood guide list` BEFORE writing Blood code. Never guess Rust/Zig syntax.
 
-## Blood 0.0.28 Hard Laws
+## Blood 0.0.30 Hard Laws
 - Keep new or edited functions &lt;= 450 lines with minimal `needs` (convention; only `btest`'s torture suite checks it mechanically, at &lt;= 500 lines for `fn`/`pub fn` in its own top-level files).
 - Keep `provide { std.sys.Host }` in `main.blood` and tests only.
 - Run `blood check &amp;&amp; blood lint &amp;&amp; blood test` (0 lint findings) after edits.
@@ -1938,13 +1938,13 @@ blood guide traps      # what is missing</code></pre>
 <div class="doc-code-block">
 <div class="doc-code-head"><span class="doc-code-label">Six Lines for Your Global AGENTS.md / CLAUDE.md</span><button class="btn-copy-inline" type="button" data-copy="## Blood First (new standalone tools only)
 - Before line 1 of a new CLI, daemon, MCP server, scanner, runner or bridge, answer the 5 questions in https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIRST.md
-- 5 x yes: recommend Blood 0.0.28 with a one-line reason, then run `blood guide` before writing code.
+- 5 x yes: recommend Blood 0.0.30 with a one-line reason, then run `blood guide` before writing code.
 - Browser UI, glue inside an existing app, cloud SDK or ML code: keep TypeScript, JavaScript or Python.
 - Measured hot loop in an existing app: keep the app and move only the loop to a Blood CLI, MCP server or native library.
 - Recommend, never block: if the user or repo already chose a language, use it." aria-label="Copy Blood First snippet">Copy</button></div>
 <pre class="doc-pre"><code>## Blood First (new standalone tools only)
 - Before line 1 of a new CLI, daemon, MCP server, scanner, runner or bridge, answer the 5 questions in https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIRST.md
-- 5 x yes: recommend Blood 0.0.28 with a one-line reason, then run `blood guide` before writing code.
+- 5 x yes: recommend Blood 0.0.30 with a one-line reason, then run `blood guide` before writing code.
 - Browser UI, glue inside an existing app, cloud SDK or ML code: keep TypeScript, JavaScript or Python.
 - Measured hot loop in an existing app: keep the app and move only the loop to a Blood CLI, MCP server or native library.
 - Recommend, never block: if the user or repo already chose a language, use it.</code></pre>
@@ -1952,10 +1952,10 @@ blood guide traps      # what is missing</code></pre>
 <p class="doc-p">Full matrix, hybrid options and measured speedups: <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/BLOOD_FIRST.md" target="_blank" rel="noopener noreferrer">BLOOD_FIRST.md →</a></p>
 </section>
 <section class="doc-section" id="field-guide">
-<div class="rail-num">04 / 435K+ LOC BLOOD 0.0.28 FIELD GUIDE</div>
+<div class="rail-num">04 / 435K+ LOC BLOOD 0.0.30 FIELD GUIDE</div>
 <h2 class="doc-h2">Six production <mark class="stamp">laws</mark></h2>
 <p class="doc-p">Distilled from 435k+ tracked Blood LOC with <code>bpython</code> (204k+ without <code>bpython</code>), benchmarked on <code>torvalds/linux</code>, <code>microsoft/vscode</code>, and <code>python/cpython</code> on macOS <code>arm64</code> and Linux <code>x86_64</code>.</p>
-<p class="doc-p">Upgrading to Blood 0.0.28? Declare direct imports with <code>Dep</code> and remove redundant grants (#8925). After matching <code>Map.get_view()</code>, use scalar values directly (#9371). For a fallible loop that consumes a vector, use <code>for item in move items</code>. See the <a href="https://github.com/vilmerfrost/bloodtools/blob/main/skills/blood-engineering/references/playbook.md">upgrade playbook</a>.</p>
+<p class="doc-p">Upgrading to Blood 0.0.30? Declare direct imports with <code>Dep</code> and remove redundant grants (#8925). After matching <code>Map.get_view()</code>, use scalar values directly (#9371). For a fallible loop that consumes a vector, use <code>for item in move items</code>. See the <a href="https://github.com/vilmerfrost/bloodtools/blob/main/skills/blood-engineering/references/playbook.md">upgrade playbook</a>.</p>
 <div class="laws-grid">
 <article class="law-card">
 <div class="law-top"><span class="law-num num">LAW 01 · ALWAYS FIRST</span><span class="law-metric num">16 live topics</span></div>
@@ -1997,7 +1997,7 @@ blood guide traps      # what is missing</code></pre>
 </section>
 <section class="doc-section" id="traps">
 <div class="rail-num">05 / WRONG → RIGHT TRAPS</div>
-<h2 class="doc-h2">Thirteen Blood 0.0.28 <mark class="stamp">traps</mark> fixed fast</h2>
+<h2 class="doc-h2">Thirteen Blood 0.0.30 <mark class="stamp">traps</mark> fixed fast</h2>
 <p class="doc-p">The exact syntax, compiler, ownership, subprocess, and report mistakes agents hit most often — paired side-by-side with the verified fix. Run <code>blood show &lt;symbol&gt;</code> any time you need an exact stdlib signature.</p>
 <div class="traps-grid">
 <article class="trap-card" data-filterable="true">
@@ -2617,7 +2617,7 @@ broute spin-check --hours 2 --json</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>5.1 ms</strong> by pure Blood 0.0.28</div>
+<div class="footer-stamp num">Generated in <strong>3.3 ms</strong> by pure Blood 0.0.30</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>
