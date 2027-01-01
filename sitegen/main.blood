@@ -1,7 +1,7 @@
 namespace sitegen
 
 pub fn version() -> str {
-    "0.7.0"
+    "0.7.1"
 }
 
 @derive(Copy, Eq, Show)

@@ -1,6 +1,6 @@
 Package {
     name: "bloodtools"
-    version: "0.7.0"
+    version: "0.7.1"
     toolchain: "0.0.28"
     entry: "bloodtools.main"
     ffi: Ffi { symbols: ["dup2", "lseek"] }
