@@ -1,6 +1,6 @@
 namespace bloodtools
 
-pub const VERSION: str = "0.7.1"
+pub const VERSION: str = "0.7.2"
 /// Entries may lie in folders and carry a mode. Hubs up to 0.6.7 wrote and read only `BUNDLE_MAGIC_V1`:
 /// a flat list of executables.
 pub const BUNDLE_MAGIC: str = "BLDTLS02"

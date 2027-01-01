@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>bloodtools v0.7.1 Docs — Install, AI Agent Recipes, Blood 0.0.30 Field Guide &amp; Tool Reference</title>
-<meta name="description" content="Official documentation for bloodtools v0.7.1 with 1-line install (all 23 CLIs), AI coding agent setup, the 435k+ LOC Blood 0.0.30 Field Guide (204k+ without bpython), and reference directory.">
+<title>bloodtools v0.7.2 Docs — Install, AI Agent Recipes, Blood 0.0.30 Field Guide &amp; Tool Reference</title>
+<meta name="description" content="Official documentation for bloodtools v0.7.2 with 1-line install (all 23 CLIs), AI coding agent setup, the 435k+ LOC Blood 0.0.30 Field Guide (204k+ without bpython), and reference directory.">
 <link rel="icon" type="image/svg+xml" href="../assets/mark.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1626,14 +1626,14 @@ a:focus-visible, button:focus-visible {
 <div class="wrap">
 <div class="hero-kicker"><span class="hero-kicker-dot" aria-hidden="true"></span><span>bloodtools Documentation · Blood 0.0.30 · 23 CLIs + 3 Shared Libraries</span></div>
 <h1 class="docs-title">Operational <mark class="stamp">Docs</mark> &amp; Field Guide</h1>
-<p class="docs-lead">Explore 26 Pure-Blood packages in <code>v0.7.1</code>. Install the commands and configure your coding agent. <a class="explorer-link" href="../brain/">Search code across 24 repositories →</a></p>
+<p class="docs-lead">Explore 26 Pure-Blood packages in <code>v0.7.2</code>. Install the commands and configure your coding agent. <a class="explorer-link" href="../brain/">Search code across 24 repositories →</a></p>
 <div class="docs-rule1-banner">
 <span class="docs-rule1-badge">RULE #1</span>
 <p class="docs-rule1-text">Always run <code>blood guide</code>, <code>blood guide std</code>, <code>blood guide packages</code>, <code>blood guide ffi</code>, <code>blood guide list</code>, and (inside a Blood package) <code>blood show &lt;symbol&gt;</code>, <code>blood map --sig</code> (signatures), and <code>blood map --hotspots</code> (oversized/complex functions) before writing Blood code. Never guess Rust or Zig syntax.</p>
 </div>
 <div class="hero-specs docs-hero-specs">
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> 435k+ tracked Blood LOC with bpython (204k+ without)</span>
-<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 23 CLIs (v0.7.1)</span>
+<span class="hero-spec-item"><span class="hero-spec-mark">■</span> 23 CLIs (v0.7.2)</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> 29,302 shim parity checks</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Prebuilt macOS arm64 + Linux x86_64</span>
 <span class="hero-spec-item"><span class="hero-spec-mark">■</span> Press <code>/</code> to filter docs</span>
@@ -1700,7 +1700,7 @@ a:focus-visible, button:focus-visible {
 <section class="doc-section" id="install">
 <div class="rail-num">01 / INSTALL &amp; QUICKSTART</div>
 <h2 class="doc-h2">Zero-dependency <mark class="stamp">prebuilt</mark> install</h2>
-<p class="doc-p">Prebuilt, SHA-256 verified release binaries for all 23 CLIs (<code>v0.7.1</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code>. Upgrading from an older hub? Run the installer once. Earlier hubs cannot read the new release layout.</p>
+<p class="doc-p">Prebuilt, SHA-256 verified release binaries for all 23 CLIs (<code>v0.7.2</code>) on macOS <code>arm64</code> and Linux <code>x86_64</code> install into <code>~/.local/bin</code> without a Blood compiler or <code>sudo</code>. Upgrading from an older hub? Run the installer once. Earlier hubs cannot read the new release layout.</p>
 <p class="doc-p">Pin an archive or single-file bundle with <code>--sha256 HEX</code> or <code>BLOODTOOLS_SHA256</code>. The installer checks all 64 hex digits before extraction. A pin disables source builds.</p>
 <p class="doc-p">Run <code>sh install.sh --uninstall --prefix DIR</code> to remove unchanged suite files recorded in that directory.</p>
 <p class="doc-p">The installer puts the Python standard library in <code>share/bloodtools/bpython/stdlib</code> alongside the bin directory. Try <code>bpython -c &#39;import json&#39;</code>.</p>
@@ -1716,14 +1716,14 @@ a:focus-visible, button:focus-visible {
 <div class="doc-code-head"><span class="doc-code-label">Build From Source (Requires Blood 0.0.30+ &amp; git)</span><button class="btn-copy-inline" type="button" data-copy="curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source" aria-label="Copy source install command">Copy</button></div>
 <pre class="doc-pre"><code>curl -fsSL https://bloodtools.bloodpkgs.org/install.sh | sh -s -- --from-source</code></pre>
 </div>
-<h3 class="doc-h3" id="whats-new">New in v0.7.0.1 (v0.7.1 series)</h3>
+<h3 class="doc-h3" id="whats-new">New in v0.7.0.1 (v0.7.2 series)</h3>
 <p class="doc-p">Blood 0.0.30 powers all 23 commands. Both downloads include <strong>bpython 0.2.0</strong>, a free-threaded Python 3.12.12 runtime (10.76× 4-thread / 9.66× int / 3.77× startup / 3.47× float / 2.31× JSON vs CPython 3.12, 493/493 unit tests) with its standard library and no Homebrew or OpenSSL links. MIT License · Copyright (c) 2026 Jeff Garzik · <a class="tool-repo-link" href="https://github.com/jgarzik/bpython">jgarzik/bpython</a> · <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools/blob/main/THIRD_PARTY_LICENSES.md">Third-party licenses</a></p>
 <p class="doc-p"><strong>bbrain 2.0.0.</strong> New <code>bbrain map</code>/<code>onboard</code> (<code>--max</code>), <code>bbrain ask</code> (natural-language routing), and <code>bbrain list</code> (inventory) alongside <code>query</code>, <code>dupes</code>, <code>callers</code>, <code>trace</code>, <code>impact</code> and <code>can-delete</code>. Serves 10 MCP tools (<code>bbrain_ask</code>, <code>bbrain_map</code>, <code>bbrain_list</code>, etc.) at 0.55 ms internal MCP query. Add task lists with <code>--todos-dir</code>, browse locally with <code>bbrain web</code>, or open the <a href="../brain/">24-repository explorer</a>.</p>
 <p class="doc-p"><strong>btest 2.0.1.</strong> 48/48 torture + 50/50 mutate-check. Adds <code>--max-pool-rss-mb auto</code> (70% automatic RSS throttle + 500 MiB Python/Vitest / 1536 MiB Blood defaults), <code>--vitest --changed-from</code> (Vitest 3/4/5), <code>--strict-markers</code>/<code>--strict</code>, <code>session.exitstatus</code>, synchronous PGID signal cleanup, and migrated PostgreSQL templates (<code>--pg-template-sql schema.sql</code>).</p>
 <p class="doc-p"><strong>broute 1.7.0.</strong> Adds <code>broute pick --explain</code>, <code>plan</code>, <code>doctor</code>, <code>matrix</code> and <code>sync-telemetry</code>, backed by a schema 10 quota cache (4096 msg-ID dedup, rolling 5h/7d expiry, cold 429 enforcement) at 3.59 ms warm CLI / 0.494 ms MCP.</p>
 <p class="doc-p"><strong>bsynth 1.8.0.</strong> 34/34 torture · 41.5M lines/s @ 7.0 MiB peak RSS. Adds <code>bsynth explain &lt;HAZARD&gt;</code>, compound fencing guards, and Go/Rust arbitrary-receiver lock-order inversion alongside <code>STALE_ASYNC_RESPONSE</code>.</p>
 <p class="doc-p"><strong>blint 2.8.0.</strong> 57/57 torture · 99.35% less stdout. Adds <code>blint explain &lt;RULE&gt;</code>, <code>blint check --pack vue|ts|python|blood|docs</code>, guarded <code>blint fix</code>, and cross-file broken reference detection (including wildcard <code>export *</code> barrels) in <code>blint review --base</code>. The Blood pack catches compiler advice even when <code>blood lint</code> exits 0.</p>
-<p class="doc-p"><strong>bloodtools 0.7.1.</strong> Choose a command with <code>bloodtools guide --for-task test</code>. Use <code>bloodtools doctor --harness</code> or <code>bloodtools facts --json</code> to check all 23 tools, pins, active links, runtime imports and CLI/MCP contracts.</p>
+<p class="doc-p"><strong>bloodtools 0.7.2.</strong> Choose a command with <code>bloodtools guide --for-task test</code>. Use <code>bloodtools doctor --harness</code> or <code>bloodtools facts --json</code> to check all 23 tools, pins, active links, runtime imports and CLI/MCP contracts.</p>
 <p class="doc-p"><strong>bprep 0.1.0 · V07.</strong> 20/20 tests, 18/18 torture. Run <code>bprep --tier edit --json</code> after an edit. Cold preflight targets &lt; 1.0 s. Checking 100 changed files took about 7 ms.</p>
 <p class="doc-p"><strong>bprove 0.1.0 · V09.</strong> 34/34 tests, 20/20 torture. Run <code>bprove --base HEAD --json -- blood test</code> before committing. Compare the test on a copy-on-write base and your working tree. The cold overhead target is &lt; 1.0 s for small trees, excluding test time.</p>
 <p class="doc-p"><strong>bsafe 0.4.1 · V06.</strong> 1,320/1,320 streaming parity at 329 MiB/s. Seven tools share the Pure-Blood <code>bsafe.index</code> symbol extractor.</p>
@@ -1742,10 +1742,10 @@ bloodtools update</code></pre>
 <p class="doc-p">Use <code>--version vX.Y.Z</code> to select a tag. The hub detects its own directory and layout. Override them with <code>--dir DIR</code> and <code>--single-file</code> or <code>--tarball</code>. Use <code>--base-url URL</code> for a trusted HTTPS releases mirror.</p>
 <p class="doc-p">System curl handles HTTPS. Blood checks the release SHA256SUMS and any additional <code>--sha256 HEX</code> pin before staging the tools. Each file swaps atomically, with rollback on a failed swap.</p>
 <h3 class="doc-h3">Sync a pinned release</h3>
-<p class="doc-p">Use the v0.7.1 hub to check all 23 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>
+<p class="doc-p">Use the v0.7.2 hub to check all 23 local executables and sync a release over bssh without Python. Replace each placeholder with the trusted 64-digit SHA-256 for the corresponding asset. Include a digest for each platform and layout you select.</p>
 <div class="doc-code-block">
 <div class="doc-code-head"><span class="doc-code-label">bloodtools-pin.json</span><button class="btn-copy-inline" type="button" data-copy="{
-  &quot;version&quot;: &quot;v0.7.1&quot;,
+  &quot;version&quot;: &quot;v0.7.2&quot;,
   &quot;darwin_arm64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
   &quot;darwin_arm64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
   &quot;linux_x86_64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
@@ -1753,7 +1753,7 @@ bloodtools update</code></pre>
   &quot;hosts&quot;: [&quot;build-a&quot;, &quot;build-b&quot;]
 }" aria-label="Copy pin file template">Copy</button></div>
 <pre class="doc-pre"><code>{
-  &quot;version&quot;: &quot;v0.7.1&quot;,
+  &quot;version&quot;: &quot;v0.7.2&quot;,
   &quot;darwin_arm64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
   &quot;darwin_arm64_bin_sha256&quot;: &quot;BUNDLE_DIGEST&quot;,
   &quot;linux_x86_64_tar_sha256&quot;: &quot;ARCHIVE_DIGEST&quot;,
@@ -2551,7 +2551,7 @@ broute spin-check --hours 2 --json</code></pre>
 <div class="tool-title-group"><span class="tool-idx num">20</span><h3 class="tool-ref-name">bloodtools</h3><span class="tool-cat-tag">Code &amp; Context</span></div>
 <a class="tool-repo-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer" aria-label="Open bloodtools repository on GitHub">GitHub · bloodtools source →</a>
 </div>
-<p class="tool-ref-summary">Choose a task with bloodtools guide --for-task edit. Check versions and capabilities with bloodtools doctor --harness or bloodtools facts --json. Use bloodtools shims enable for drop-in commands, bloodtools stats for usage and bloodtools sync --pin FILE across hosts. &lt; 5 ms warm inventory · v0.7.1 · v0.7.0.1 release · 23 CLIs · 3 shared libraries</p>
+<p class="tool-ref-summary">Choose a task with bloodtools guide --for-task edit. Check versions and capabilities with bloodtools doctor --harness or bloodtools facts --json. Use bloodtools shims enable for drop-in commands, bloodtools stats for usage and bloodtools sync --pin FILE across hosts. &lt; 5 ms warm inventory · v0.7.2 · v0.7.0.1 release · 23 CLIs · 3 shared libraries</p>
 <div class="doc-code-block doc-code-compact">
 <div class="doc-code-head"><span class="doc-code-label">Key Commands</span><button class="btn-copy-inline" type="button" data-copy="bloodtools guide --for-task edit" aria-label="Copy bloodtools commands">Copy</button></div>
 <pre class="doc-pre"><code>bloodtools guide --for-task edit</code></pre>
@@ -2617,7 +2617,7 @@ broute spin-check --hours 2 --json</code></pre>
 </main>
 <footer class="site-footer">
 <div class="wrap footer-inner">
-<div class="footer-stamp num">Generated in <strong>3.3 ms</strong> by pure Blood 0.0.30</div>
+<div class="footer-stamp num">Generated in <strong>3.4 ms</strong> by pure Blood 0.0.30</div>
 <div class="footer-links">
 <a class="footer-link" href="../">Home</a>
 <a class="footer-link" href="https://github.com/vilmerfrost/bloodtools" target="_blank" rel="noopener noreferrer">GitHub</a>

@@ -1,6 +1,6 @@
 Package {
     name: "sitegen"
-    version: "0.7.1"
+    version: "0.7.2"
     toolchain: "0.0.30"
     entry: "sitegen.main"
 }

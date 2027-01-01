@@ -178,8 +178,8 @@ priv fn is_roster_mismatch_error(detail: str, bssh_bin: str) -> bool {
 
 // Pin the installer independently of the release mirror and the artifact pin. The digest is that of
 // ../install.sh, and sync_e2e.sh fails when the two part.
-priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.7.1/install.sh"
-priv const SYNC_INSTALLER_SHA: str = "95cd5570293e984587fab9c140ab862a67d83c4662cfd40e3529f4660bd8418d"
+priv const SYNC_INSTALLER: str = "https://raw.githubusercontent.com/vilmerfrost/bloodtools/v0.7.2/install.sh"
+priv const SYNC_INSTALLER_SHA: str = "915aa9898c275357f8bfd8d86ebad098cdf84bc612440e6f4efcbf5fd043d8af"
 
 priv const REMOTE_UPDATE_BODY: str = r#""$dir/bloodtools" update --version "$1" --sha256 "$2" --json --dir "$dir" --base-url "$3" "$4" >&2
 "#
