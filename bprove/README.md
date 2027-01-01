@@ -140,7 +140,7 @@ Above about 5,000 files the first proof takes more than a second. Most of that i
 
 ## Build and verify
 
-Unit tests (`33` passing in `bprove`), torture suite (`20/20`), hazard scan, and lint:
+Unit tests (`34` passing in `bprove`), torture suite (`20/20`), hazard scan, and lint:
 
 ```sh
 blood check && blood lint

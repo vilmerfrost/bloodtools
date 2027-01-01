@@ -45,6 +45,8 @@ struct CfResult {
     norm_err: str,
     norm_combined: str,
     ok_run: bool,
+    interrupted: bool = false,
+    fail_reason: str = "",
 }
 
 @derive(Copy)
@@ -214,13 +216,10 @@ fn is_fixture_or_expected_name(name: str) -> bool {
     let low = std.text.ascii_lower_str(name)
     if is_standalone_data_ext(low) { return true }
     if !is_fixture_data_ext(low) && low.contains(".") { return false }
-    has_word_boundary_prefix(low, "expected")
-        || has_word_boundary_prefix(low, "fixture")
-        || has_word_boundary_prefix(low, "fixtures")
-        || has_word_boundary_prefix(low, "golden")
-        || has_word_boundary_prefix(low, "goldens")
-        || has_word_boundary_prefix(low, "snapshot")
-        || has_word_boundary_prefix(low, "snapshots")
+    low.starts_with("expected")
+        || low.starts_with("fixture")
+        || low.starts_with("golden")
+        || low.starts_with("snapshot")
         || low.contains("_expected.") || low.contains(".expected.") || low.contains("-expected.")
         || low.contains("_fixture.") || low.contains(".fixture.") || low.contains("-fixture.")
         || low.contains("_golden.") || low.contains(".golden.") || low.contains("-golden.")
@@ -636,17 +635,18 @@ fn collect_case_a_candidates(
     for f in s.base.files {
         if f.same || is_git_meta_path(f.path) || is_ignored_dep_path(f.path) || overlaid(f.path, ov) { continue }
         let src = "${place.top}/${f.path}"
-        let deleted = match try std.sys.Fs.lstat(src) {
-            .Ok(_) => false,
-            .Err(e) => e.kind is .NotFound,
+        let (deleted, replaced_by_dir) = match try std.sys.Fs.lstat(src) {
+            .Ok(st) => (false, st.kind is .Dir),
+            .Err(e) => (e.kind is .NotFound, false),
         }
-        if deleted {
+        if deleted || replaced_by_dir {
             if f.mode == bgit.tree.GITLINK { continue }
             let is_del_cand = is_test_like_path(f.path)
                 || is_standalone_fixture_or_data_path(f.path)
                 || (!base_dir.is_empty() && is_test_file_content(base_dir, f.path))
                 || is_runner_like_path(f.path)
                 || (!is_in_prod_code_dir(f.path) && invoked_scripts.contains(f.path))
+                || (replaced_by_dir && head_only.any({ rel => rel.starts_with("${f.path}/") }))
             if !is_del_cand { continue }
             if deleted_base_set.insert(f.path.clone()) {
                 deleted_base.push(f.path.clone())
@@ -1167,7 +1167,7 @@ fn remove_cf_path(top: str, checkout: str, rel: str) -> bool needs { std.sys.Fs,
     }
     let cur = std.path.parent(rel) ?? ""
     while !cur.is_empty() && cur != "." {
-        if (try std.sys.Fs.lstat("$top/$cur")).is_ok() { break }
+        if (try std.sys.Fs.lstat("$top/$cur")) is .Ok(st) && (st.kind is .Dir) { break }
         let entries = std.sys.Fs.list("$checkout/$cur") ?? Vec.new<std.sys.DirEntry>()
         if !entries.is_empty() { break }
         if (try std.sys.Fs.remove_tree("$checkout/$cur")).is_err() { break }
@@ -1177,11 +1177,14 @@ fn remove_cf_path(top: str, checkout: str, rel: str) -> bool needs { std.sys.Fs,
 }
 
 /// Runs the command once on a fresh disposable base checkout `$dir/cf-<step_id>` overlaid with
-/// `extra_files` (copying added/modified paths and removing any paths in `deleted_base`).
+/// `extra_files` (removing any paths in `deleted_base` first, then copying added/modified paths).
 /// Cleans up `$dir/cf-<step_id>` and its logs on every return path without touching `$dir/base` or the CoW pool.
 fn run_cf_once(cf: CfCtx, extra_files: [str], deleted_base: Set<str>, step_id: u64) -> CfResult
     needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
 {
+    if std.tasks.scope_cancelled() {
+        return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, interrupted: true, fail_reason: "interrupted" }
+    }
     let cf_checkout = "${cf.dir}/cf-$step_id"
     let cf_log = "${cf.dir}/cf-$step_id.log"
     let cf_err_log = "${cf.dir}/cf-$step_id.err.log"
@@ -1191,21 +1194,29 @@ fn run_cf_once(cf: CfCtx, extra_files: [str], deleted_base: Set<str>, step_id: u
         std.sys.Fs.remove(cf_log) ?? ()
         std.sys.Fs.remove(cf_err_log) ?? ()
     }
-    if (try build_base(cf.place, cf.s.base, cf.root, cf_checkout, cf.o.pool, now_ms())).is_err() {
-        return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false }
+    if (try build_base(cf.place, cf.s.base, cf.root, cf_checkout, cf.o.pool, now_ms())) is .Err(e) {
+        return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, interrupted: std.tasks.scope_cancelled(), fail_reason: "counterfactual base checkout failed (${e.why})" }
     }
-    if (try apply_overlays(cf.place.top, cf_checkout, cf.ov)).is_err() {
-        return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false }
+    if (try apply_overlays(cf.place.top, cf_checkout, cf.ov)) is .Err(e) {
+        return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, interrupted: std.tasks.scope_cancelled(), fail_reason: "counterfactual overlay failed (${e.why})" }
     }
     let canonical_top = std.sys.Fs.resolve(cf.place.top) ?? cf.place.top.clone()
     for rel in extra_files {
         if deleted_base.contains(rel) {
             if !remove_cf_path(canonical_top, cf_checkout, rel) {
-                return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false }
+                return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, interrupted: std.tasks.scope_cancelled(), fail_reason: "counterfactual removal of ${shown(rel)} failed" }
             }
-        } else if (try carry_tree(canonical_top, cf_checkout, rel, 0)).is_err() {
-            return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false }
         }
+    }
+    for rel in extra_files {
+        if !deleted_base.contains(rel) {
+            if (try carry_tree(canonical_top, cf_checkout, rel, 0)) is .Err(e) {
+                return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, interrupted: std.tasks.scope_cancelled(), fail_reason: "counterfactual overlay of ${shown(rel)} failed (${e.why})" }
+            }
+        }
+    }
+    if std.tasks.scope_cancelled() {
+        return CfResult { ended: Ended {}, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, interrupted: true, fail_reason: "interrupted" }
     }
     let cf_san = path_sanitizer(SanitizeRoots {
         base_root: cf_checkout.clone(),
@@ -1218,8 +1229,14 @@ fn run_cf_once(cf: CfCtx, extra_files: [str], deleted_base: Set<str>, step_id: u
     let race = Race { command: cf.o.command.clone(), timeout_ns: cf.o.timeout_ns, repeat: 1, expect_base_pass: false }
     let stop = std.sync.Atomic.new(false)
     let lap = run_lane(l, race, stop)
-    if !lap.trouble.is_empty() || lap.ended.timed_out {
-        return CfResult { ended: lap.ended, norm_out: "", norm_err: "", norm_combined: "", ok_run: false }
+    if lap.trouble == "interrupted" || std.tasks.scope_cancelled() {
+        return CfResult { ended: lap.ended, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, interrupted: true, fail_reason: "interrupted" }
+    }
+    if lap.ended.timed_out {
+        return CfResult { ended: lap.ended, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, fail_reason: "counterfactual verification timed out" }
+    }
+    if !lap.trouble.is_empty() {
+        return CfResult { ended: lap.ended, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, fail_reason: "counterfactual verification did not complete (${cf_san.sanitize(lap.trouble)})" }
     }
     let norm_out = normalize_cf_output(read_log_bounded(cf_log) ?? "", cf_san)
     let norm_err = normalize_cf_output(read_log_bounded(cf_err_log) ?? "", cf_san)
@@ -1256,8 +1273,9 @@ fn BisectGoal.matches(g: BisectGoal, res: CfResult) -> bool {
 /// Finds a minimal subset of `active` such that `base + (fixed ∪ subset)` satisfies `goal`,
 /// given that `base + (fixed ∪ active)` already satisfies `goal`.
 fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], deleted_base: Set<str>, goal: BisectGoal, mut budget: BisectBudget) -> Vec<str>
-    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
+    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { Refusal }
 {
+    if std.tasks.scope_cancelled() { fail Refusal { why: "interrupted" } }
     if active.len() <= 1 { return active.to_vec() }
     if budget.exhausted() {
         budget.truncated = true
@@ -1267,27 +1285,29 @@ fn bisect_subset(cf: CfCtx, fixed: [str], active: [str], deleted_base: Set<str>,
     let left = active[..mid].to_vec()
     let right = active[mid..].to_vec()
     let res_l = run_cf_once(cf, concat_paths(fixed, left), deleted_base, budget.step)
+    if res_l.interrupted { fail Refusal { why: "interrupted" } }
     budget.step += 1
     budget.runs += 1
     if goal.matches(res_l) {
-        return bisect_subset(cf, fixed, left, deleted_base, goal, mut budget)
+        return bisect_subset(cf, fixed, left, deleted_base, goal, mut budget)?
     }
     if budget.exhausted() {
         budget.truncated = true
         return active.to_vec()
     }
     let res_r = run_cf_once(cf, concat_paths(fixed, right), deleted_base, budget.step)
+    if res_r.interrupted { fail Refusal { why: "interrupted" } }
     budget.step += 1
     budget.runs += 1
     if goal.matches(res_r) {
-        return bisect_subset(cf, fixed, right, deleted_base, goal, mut budget)
+        return bisect_subset(cf, fixed, right, deleted_base, goal, mut budget)?
     }
     if budget.exhausted() {
         budget.truncated = true
         return active.to_vec()
     }
-    let min_right = bisect_subset(cf, concat_paths(fixed, left), right, deleted_base, goal, mut budget)
-    let min_left = bisect_subset(cf, concat_paths(fixed, min_right), left, deleted_base, goal, mut budget)
+    let min_right = bisect_subset(cf, concat_paths(fixed, left), right, deleted_base, goal, mut budget)?
+    let min_left = bisect_subset(cf, concat_paths(fixed, min_right), left, deleted_base, goal, mut budget)?
     concat_paths(min_left, min_right)
 }
 
@@ -1356,6 +1376,45 @@ priv fn build_case_a_missing(
     out
 }
 
+priv fn build_cf_incomplete_missing(
+    folder: str, cands: [str], modified_base: Set<str>, deleted_base: Set<str>, res: CfResult,
+) -> Vec<MissingOnBase> {
+    let reason = if !res.fail_reason.is_empty() {
+        res.fail_reason.clone()
+    } else if res.ended.timed_out {
+        "counterfactual verification timed out"
+    } else {
+        "counterfactual verification did not complete"
+    }
+    let out: Vec<MissingOnBase> = [MissingOnBase {
+        rel: "",
+        carry: "",
+        guarded: false,
+        from_layer1: false,
+        note: "$reason after applying uncarried test/fixture changes, so --base could not be verified empirically; pass --carry-tests for the test/fixture files your command needs",
+    }]
+    if cands.len() <= MAX_TRUNCATED_CARRY_HINTS {
+        for rel in cands {
+            let carry = carry_for_rel(folder, rel)
+            let note = if deleted_base.contains(rel) {
+                "${shown(rel)} was deleted on head"
+            } else if modified_base.contains(rel) {
+                "the base has an older version of ${shown(rel)}; pass --carry-tests ${shown(carry)} to run it on the base"
+            } else {
+                ""
+            }
+            out.push(MissingOnBase {
+                rel: rel.clone(),
+                carry,
+                guarded: false,
+                from_layer1: false,
+                note,
+            })
+        }
+    }
+    out
+}
+
 /// Empirical Counterfactual Verification for red-base / green-head runs:
 /// - Case B (overrulable suspicions only: Layer-2 output mentions and guarded/passive Layer-1 mentions):
 ///   Direct unguarded Layer-1 command references are NEVER overruled by Case B.
@@ -1363,15 +1422,16 @@ priv fn build_case_a_missing(
 ///   reproduces the exact same non-zero exit code and normalized error output.
 /// - Case A (when no suspicions remain): applies all uncarried test/fixture/data/runner candidate
 ///   changes (copying head-only and modified base files, and removing deleted base files) onto a
-///   disposable base checkout (failing closed above `MAX_CF_OVERLAY_FILES`). Refuses both when
-///   `base + C` passes without production edits AND when adding head-only files changes why `--base`
-///   fails (`!cf_failure_preserved`), using delta debugging (`bisect_subset`) to isolate the exact
-///   minimal culprit(s) without decoys.
+///   disposable base checkout (failing closed above `MAX_CF_OVERLAY_FILES` or whenever any
+///   counterfactual run times out or fails to complete). Refuses both when `base + C` passes without
+///   production edits AND when adding head-only files changes why `--base` fails (`!cf_failure_preserved`),
+///   using delta debugging (`bisect_subset`) to isolate the exact minimal culprit(s) without decoys.
 fn empirical_verify(
     cf: CfCtx, base_code: i64, base_log: str, base_err_log: str, base_san: PathSanitizer, move suspected: Vec<MissingOnBase>,
 ) -> Vec<MissingOnBase>
-    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
+    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { Refusal }
 {
+    if std.tasks.scope_cancelled() { fail Refusal { why: "interrupted" } }
     let base_out_raw = read_log_bounded(base_log) ?? ""
     let base_err_raw = if base_err_log.is_empty() { "" } else { read_log_bounded(base_err_log) ?? "" }
     let base_any_raw = if base_err_raw.is_empty() { base_out_raw.clone() } else if base_out_raw.is_empty() { base_err_raw.clone() } else { "$base_out_raw\n$base_err_raw" }
@@ -1402,6 +1462,7 @@ fn empirical_verify(
         let sus_rels: Vec<str> = [m.rel.clone() for m in overrulable]
         let res = run_cf_once(cf, sus_rels, empty_deleted, step)
         step += 1
+        if res.interrupted { fail Refusal { why: "interrupted" } }
         let same_failure = if !res.ok_run || res.ended.code == 0 || res.ended.code != base_code {
             false
         } else {
@@ -1416,6 +1477,15 @@ fn empirical_verify(
             }
         }
         if !same_failure {
+            if !res.ok_run && !res.fail_reason.is_empty() {
+                pinned.push(MissingOnBase {
+                    rel: "",
+                    carry: "",
+                    guarded: false,
+                    from_layer1: false,
+                    note: "${res.fail_reason}, so --base could not be verified empirically",
+                })
+            }
             for m in overrulable { pinned.push(m.clone()) }
             return pinned
         }
@@ -1440,12 +1510,16 @@ fn empirical_verify(
         }
         let res = run_cf_once(cf, candidates, case_a.deleted_base_set, step)
         step += 1
-        if res.ok_run && res.ended.code == 0 {
+        if res.interrupted { fail Refusal { why: "interrupted" } }
+        if !res.ok_run {
+            return build_cf_incomplete_missing(cf.folder, candidates, case_a.modified_base_set, case_a.deleted_base_set, res)
+        }
+        if res.ended.code == 0 {
             let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
             let culprits = if candidates.len() <= 1 {
                 candidates
             } else {
-                bisect_subset(cf, [], candidates, case_a.deleted_base_set, .TurnGreen, mut budget)
+                bisect_subset(cf, [], candidates, case_a.deleted_base_set, .TurnGreen, mut budget)?
             }
             return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, case_a.deleted_base_set, .TurnedGreen)
         }
@@ -1457,22 +1531,26 @@ fn empirical_verify(
                 step += 1
                 r
             }
-            if ho_res.ok_run && ho_res.ended.code == 0 {
+            if ho_res.interrupted { fail Refusal { why: "interrupted" } }
+            if !ho_res.ok_run {
+                return build_cf_incomplete_missing(cf.folder, head_only_cands, case_a.modified_base_set, case_a.deleted_base_set, ho_res)
+            }
+            if ho_res.ended.code == 0 {
                 let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
                 let culprits = if head_only_cands.len() <= 1 {
                     head_only_cands
                 } else {
-                    bisect_subset(cf, [], head_only_cands, empty_deleted, .TurnGreen, mut budget)
+                    bisect_subset(cf, [], head_only_cands, empty_deleted, .TurnGreen, mut budget)?
                 }
                 return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, case_a.deleted_base_set, .TurnedGreen)
             }
-            if ho_res.ok_run && !cf_failure_preserved(ho_res, base_code, orig_pair) {
+            if !cf_failure_preserved(ho_res, base_code, orig_pair) {
                 let budget = BisectBudget { step, runs: 0, started_ns: std.sys.Clock.now() }
                 let goal = BisectGoal.ChangeFailure { base_code, orig: orig_pair }
                 let culprits = if head_only_cands.len() <= 1 {
                     head_only_cands
                 } else {
-                    bisect_subset(cf, [], head_only_cands, empty_deleted, goal, mut budget)
+                    bisect_subset(cf, [], head_only_cands, empty_deleted, goal, mut budget)?
                 }
                 return build_case_a_missing(cf.folder, culprits, budget.truncated, case_a.modified_base_set, case_a.deleted_base_set, .ChangedFailure)
             }

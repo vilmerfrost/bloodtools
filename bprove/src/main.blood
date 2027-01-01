@@ -24,6 +24,27 @@ fn telemetry_command(args: [str]) -> str {
 @derive(Copy)
 struct Outcome { code: u8, warm: Option<bool> }
 
+struct Prepared { outcome: Outcome, stdout_text: str = "", stderr_text: str = "" }
+
+fn prepare_prove(args: [str], started: u64) -> Prepared
+    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks } fails { Refusal }
+{
+    let o = parse_options(args)?
+    let r = prove(o, started)?
+    if std.tasks.scope_cancelled() { fail Refusal { why: "interrupted" } }
+    let text = if o.handle { "${envelope(r, btelemetry.trace_id_label(std.sys.Env.var("BLOODTOOLS_TRACE_ID") ?? ""), now_ms())?}\n" }
+        else if o.json { "${std.json.encode(r)}\n" } else { human(r) }
+    Prepared { outcome: Outcome { code: r.exit_code, warm: .Some(r.cache_state == "warm") }, stdout_text: text }
+}
+
+fn guarded_prepare(args: [str], started: u64) -> Prepared
+    needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.tasks.Tasks }
+{
+    try { prepare_prove(args, started)? } catch {
+        Refusal { why } => Prepared { outcome: Outcome { code: 2, warm: .None }, stderr_text: "bprove: $why" },
+    }
+}
+
 fn run(args: [str], started: u64) -> Outcome
     needs { std.os.Libc, bcow.CowSys, Me, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { Refusal, std.sys.IoError }
 {
@@ -33,12 +54,9 @@ fn run(args: [str], started: u64) -> Outcome
         if a == "--help" || a == "-h" { std.sys.Stdio.write_out(HELP)?; return Outcome { code: 0, warm: .None } }
         if a == "--version" { std.sys.Stdio.write_out("bprove $VERSION\n")?; return Outcome { code: 0, warm: .None } }
     }
-    let o = parse_options(args)?
-    let r = prove(o, started)?
-    let text = if o.handle { "${envelope(r, btelemetry.trace_id_label(std.sys.Env.var("BLOODTOOLS_TRACE_ID") ?? ""), now_ms())?}\n" }
-        else if o.json { "${std.json.encode(r)}\n" } else { human(r) }
-    std.sys.Stdio.write_out(text)?
-    Outcome { code: r.exit_code, warm: .Some(r.cache_state == "warm") }
+    let prepared = prepare_prove(args, started)?
+    if !prepared.stdout_text.is_empty() { std.sys.Stdio.write_out(prepared.stdout_text)? }
+    prepared.outcome
 }
 
 fn guarded(args: [str], started: u64) -> Outcome
@@ -75,10 +93,23 @@ fn watched(args: [str], started: u64) -> Outcome
                     code
                 }
             }
-            out = guarded(args, started)
+            let prepared = guarded_prepare(args, started)
             done.store(true, .Release)
-            let code = std.tasks.Task.join(move monitor)?
-            if code != 0 { out.code = code }
+            let sig_code = std.tasks.Task.join(move monitor)?
+            if sig_code == 0 {
+                let pending = watcher.with { mut w => std.sys.Signals.wait(w, .Some(0))? }
+                if pending is .Some(signal) {
+                    sig_code = if signal == .Int { 130 } else if signal == .Hup { 129 } else { 143 }
+                }
+            }
+            if sig_code != 0 {
+                std.sys.Stdio.eprintln("bprove: interrupted")
+                out = Outcome { code: sig_code, warm: .None }
+            } else {
+                if !prepared.stderr_text.is_empty() { std.sys.Stdio.eprintln(prepared.stderr_text) }
+                if !prepared.stdout_text.is_empty() { std.sys.Stdio.write_out(prepared.stdout_text)? }
+                out = prepared.outcome
+            }
         }
     }
     std.sys.Signals.close(std.sync.Mutex.into_inner(move watcher))?

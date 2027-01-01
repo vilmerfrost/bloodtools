@@ -98,6 +98,22 @@ fn copy_carried_file(src: str, dest: str, rel: str, mode: u16) needs { std.sys.F
     std.sys.Fs.write_all(fd, data) catch { e => fail io_refusal("--carry-tests", e) }
 }
 
+fn clear_file_ancestors(checkout: str, rel: str) needs { std.sys.Fs } fails { Refusal } {
+    let segs: Vec<str> = [s.clone() for s in rel.split("/") if !s.is_empty()]
+    if segs.len() < 2 { return }
+    let cur = ""
+    for i in 0..(segs.len() - 1) {
+        if bad_name(segs[i]) { fail Refusal { why: "--carry-tests cannot target ${shown(rel)}" } }
+        cur = if cur.is_empty() { segs[i].clone() } else { "$cur/${segs[i]}" }
+        let path = "$checkout/$cur"
+        if (try std.sys.Fs.lstat(path)) is .Ok(st) {
+            if !(st.kind is .Dir) {
+                std.sys.Fs.remove(path) catch { e => fail io_refusal("--carry-tests", e) }
+            }
+        }
+    }
+}
+
 fn carry_tree(top: str, checkout: str, rel: str, depth: u64) needs { std.sys.Fs } fails { Refusal } {
     if depth > 64 { fail Refusal { why: "--carry-tests directory is nested too deep: ${shown(rel)}" } }
     let src = "$top/$rel"
@@ -105,11 +121,19 @@ fn carry_tree(top: str, checkout: str, rel: str, depth: u64) needs { std.sys.Fs 
     if !resolved.starts_with("$top/") { fail Refusal { why: "--carry-tests path ${shown(rel)} escapes the repository root" } }
     let st = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(src)) catch { e => fail io_refusal("--carry-tests", e) }
     if st.kind is .File {
+        clear_file_ancestors(checkout, rel)?
         copy_carried_file(src, "$checkout/$rel", rel, st.mode)?
         return
     }
     if !(st.kind is .Dir) { return }
-    std.sys.Fs.make_dir_all("$checkout/$rel") catch { e => fail io_refusal("--carry-tests", e) }
+    clear_file_ancestors(checkout, rel)?
+    let dest_dir = "$checkout/$rel"
+    if (try std.sys.Fs.lstat(dest_dir)) is .Ok(existing) {
+        if !(existing.kind is .Dir) {
+            std.sys.Fs.remove(dest_dir) catch { e => fail io_refusal("--carry-tests", e) }
+        }
+    }
+    std.sys.Fs.make_dir_all(dest_dir) catch { e => fail io_refusal("--carry-tests", e) }
     let entries = std.sys.Fs.list(src) catch { e => fail io_refusal("--carry-tests", e) }
     for e in entries {
         if bad_name(e.name) { continue }
@@ -175,7 +199,16 @@ pub fn prove(o: Options, started: u64) -> Receipt
         let dyn_missing = dynamic_missing_on_base(o.command, place, s, folder, ov, "$dir/base.log", "$dir/base.err.log", done.san, missing)
         for m in dyn_missing { missing.push(m.clone()) }
         let cf = CfCtx { o: o.clone(), place: place.clone(), s: s.clone(), folder: folder.clone(), ov: ov.clone(), vars: vars.clone(), home: home.clone(), root: root.clone(), dir: dir.clone() }
-        missing = empirical_verify(cf, done.base.code, "$dir/base.log", "$dir/base.err.log", done.san, move missing)
+        missing = try {
+            empirical_verify(cf, done.base.code, "$dir/base.log", "$dir/base.err.log", done.san, move missing)?
+        } catch {
+            Refusal { why } => { unlink_overlays("$dir/base", ov); let _ = close_desk(move desk, false); fail Refusal { why } },
+        }
+    }
+    if std.tasks.scope_cancelled() {
+        unlink_overlays("$dir/base", ov)
+        let _ = close_desk(move desk, false)
+        fail Refusal { why: "interrupted" }
     }
     let verdict = decide(o.expect_base_pass, done.base, done.head, !missing.is_empty())
     let keep = o.keep_base && verdict.exit() != 0
@@ -184,6 +217,7 @@ pub fn prove(o: Options, started: u64) -> Receipt
     // Both only wait for the disk: removing the files of the base, and asking whether the checkout is still the same.
     let last = std.tasks.par_map([true, false], { look => last_step(look, place, settings, if keep { "" } else { dir }) })
     if !close_desk(move desk, keep) { warnings.push("the base checkout could not be removed; the next proof tries again") }
+    if std.tasks.scope_cancelled() { fail Refusal { why: "interrupted" } }
     let .Some(after) = last[0].clone() else { fail Refusal { why: "the checkout could not be read again after the run" } }
     let stable = after.hash == s.head.hash
     if !stable { warnings.push("the checkout changed while the command ran, so the proof is for the state before it: ${changed(s.head, after)}") }

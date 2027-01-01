@@ -2329,3 +2329,119 @@ test "counterfactual Cold Stress #9: deleted failing tests and standalone data/f
         assert r_cs.ok && r_cs.exit_code == 0 && r_cs.verdict == "PROVEN_RED_TO_GREEN" && r_cs.warnings.is_empty()
     }
 }
+
+test "counterfactual Cold Stress #10: timeout fail-closed, file-to-dir fixture replacement, expected* prefixes, and signal interruption" {
+    // 1. Pure checks: separator-free expected*/fixture*/golden*/snapshot* stem prefixes outside prod dirs.
+    for p in [
+        "expectedValue.txt", "ExpectedOutput.json", "fixtureData.json", "goldenResult.txt",
+        "snapshotV2.json", "expectedValue", "fixtureBlob", "sub/expectedValue.txt",
+    ] {
+        assert is_standalone_fixture_or_data_path(p)
+    }
+    for p in [
+        "src/expectedValue.txt", "lib/fixtureData.json", "pkg/goldenResult.txt", "cmd/snapshotV2.json",
+        "app/expectedValue.txt", "internal/expectedValue.txt", "core/expectedValue.txt",
+        "expectedValue.py", "fixtureHelper.sh", "custom_vault/expected.xyz",
+    ] {
+        assert !is_standalone_fixture_or_data_path(p)
+    }
+    let inc = build_cf_incomplete_missing(
+        "",
+        ["data/expected.txt"],
+        Set.new(),
+        Set.new(),
+        CfResult { ended: Ended { timed_out: true }, norm_out: "", norm_err: "", norm_combined: "", ok_run: false, fail_reason: "counterfactual verification timed out" },
+    )
+    assert inc.len() == 2
+    assert inc[0].note.contains("counterfactual verification timed out")
+    assert inc[1].rel == "data/expected.txt"
+
+    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, bcow.CowSys, bgit.PlainSystem, Me } {
+        let tmp = std.r#test.TempDir.with_prefix("bprove-cs10")?
+        defer std.r#test.TempDir.close(move tmp)?
+        let dir = std.sys.Fs.resolve(tmp.path())?
+
+        // 2. CRITICAL #1: Counterfactual 200ms timeout must fail closed (NEVER PROVEN_RED_TO_GREEN).
+        let repo_to = "$dir/cs10-cf-timeout"
+        let _ = seeded(repo_to, [("run.sh", "test -f data/expected.txt || exit 1\ntest -f fast || sleep 1\n")])?
+        put(repo_to, "data/expected.txt", "ok\n")?
+        put(repo_to, "fast", "1\n")?
+        for use_pool in [true, false] {
+            let r = prove(Options { repo: repo_to.clone(), base: "HEAD", timeout_ns: 200_000_000, pool: use_pool, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("counterfactual verification timed out") })
+            assert r.warnings.any({ w => w.contains("--carry-tests data/expected.txt") })
+        }
+
+        // 3. CRITICAL #2: Base fixture file `data/expected` replaced by dir `data/expected/ok`.
+        let repo_fd = "$dir/cs10-file-to-dir"
+        let _ = seeded(repo_fd, [
+            ("data/expected", "old\n"),
+            ("run.sh", "test -f data/expected/ok\n"),
+        ])?
+        std.sys.Fs.remove("$repo_fd/data/expected")?
+        put(repo_fd, "data/expected/ok", "ok\n")?
+        for use_pool in [true, false] {
+            let r = prove(Options { repo: repo_fd.clone(), base: "HEAD", pool: use_pool, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("--carry-tests data/expected/ok") })
+        }
+        let rc_fd = prove(Options { repo: repo_fd.clone(), base: "HEAD", carry_tests: ["data/expected/ok"], command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert !rc_fd.ok && rc_fd.exit_code == 1 && rc_fd.verdict == "BASE_ALREADY_GREEN"
+        let r_del_only = prove(Options { repo: repo_fd.clone(), base: "HEAD", command: ["sh", "-c", "test ! -f data/expected"] }, std.sys.Clock.now())?
+        assert !r_del_only.ok && r_del_only.exit_code == 1 && r_del_only.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_del_only.warnings.any({ w => w.contains("data/expected was deleted on head") })
+        let _ = commit_all(repo_fd, "replace data/expected file with dir")?
+        for use_pool in [true, false] {
+            let r = prove(Options { repo: repo_fd.clone(), base: "HEAD~1", pool: use_pool, command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+            assert !r.ok && r.exit_code == 1 && r.verdict == "UNPROVEN_MISSING_ON_BASE"
+            assert r.warnings.any({ w => w.contains("--carry-tests data/expected/ok") })
+        }
+
+        // 4. HIGH #3: `expectedValue.txt` (separator-free prefix) refused; `src/expectedValue.txt` control proves cleanly.
+        let repo_ev = "$dir/cs10-expected-val"
+        let _ = seeded(repo_ev, [("run.sh", "test -f expectedValue.txt\n")])?
+        put(repo_ev, "expectedValue.txt", "42\n")?
+        let r_ev = prove(Options { repo: repo_ev.clone(), base: "HEAD", command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert !r_ev.ok && r_ev.exit_code == 1 && r_ev.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_ev.warnings.any({ w => w.contains("--carry-tests expectedValue.txt") })
+        let rc_ev = prove(Options { repo: repo_ev.clone(), base: "HEAD", carry_tests: ["expectedValue.txt"], command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert !rc_ev.ok && rc_ev.exit_code == 1 && rc_ev.verdict == "BASE_ALREADY_GREEN"
+        let _ = commit_all(repo_ev, "add expectedValue.txt")?
+        let r_evc = prove(Options { repo: repo_ev.clone(), base: "HEAD~1", command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert !r_evc.ok && r_evc.exit_code == 1 && r_evc.verdict == "UNPROVEN_MISSING_ON_BASE"
+        assert r_evc.warnings.any({ w => w.contains("--carry-tests expectedValue.txt") })
+
+        let repo_ev_prod = "$dir/cs10-prod-expected"
+        let _ = seeded(repo_ev_prod, [("run.sh", "test -f src/expectedValue.txt\n")])?
+        put(repo_ev_prod, "src/expectedValue.txt", "42\n")?
+        let r_evp = prove(Options { repo: repo_ev_prod.clone(), base: "HEAD", command: ["sh", "run.sh"] }, std.sys.Clock.now())?
+        assert r_evp.ok && r_evp.exit_code == 0 && r_evp.verdict == "PROVEN_RED_TO_GREEN" && r_evp.warnings.is_empty()
+
+        // 5. HIGH #4: Scope cancellation during counterfactual verification aborts without building a PROVEN_RED_TO_GREEN receipt.
+        let repo_sig = "$dir/cs10-cancel-cf"
+        let marker = "$dir/cs10-cf-started"
+        let _ = seeded(repo_sig, [(
+            "run.sh",
+            "test -f data/expected.txt || exit 1\nif [ \"$$BPROVE_SIDE\" = base ]; then\n  echo started > \"$marker\"\n  sleep 10\nfi\n",
+        )])?
+        put(repo_sig, "data/expected.txt", "ok\n")?
+        let interrupted_ok = false
+        scope {
+            let token = std.tasks.scope_token()
+            let killer = fork {
+                if (try wait_for(marker)).is_ok() {
+                    token.cancel()
+                }
+            }
+            let res = try prepare_prove(["--repo", repo_sig.clone(), "--base", "HEAD", "--json", "--", "sh", "run.sh"], std.sys.Clock.now())
+            token.cancel()
+            std.tasks.Task.join_ok(move killer)
+            interrupted_ok = match res {
+                .Err(Refusal { why }) => why == "interrupted",
+                .Ok(_) => false,
+            }
+        }
+        assert interrupted_ok
+    }
+}

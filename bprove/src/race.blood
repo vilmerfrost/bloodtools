@@ -56,6 +56,7 @@ fn run_lane(l: Lane, race: Race, stop: std.sync.Atomic<bool>) -> Lap needs { std
 }
 
 fn run_once(l: Lane, race: Race, stop: std.sync.Atomic<bool>) -> Lap needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if std.tasks.scope_cancelled() { return Lap { ended: Ended {}, trouble: "interrupted" } }
     let program = race.command[0].clone()
     // `./test.sh` means the one of this side.
     let cmd = std.sys.command(if program.contains("/") && !program.starts_with("/") { std.path.join(l.dir, program) } else { program })

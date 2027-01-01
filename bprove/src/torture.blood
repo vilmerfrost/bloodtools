@@ -219,6 +219,7 @@ fn timeout_reaps_group(room: Room) -> str needs { std.sys.Clock, std.sys.Fs, std
 
 fn wait_for(path: str) needs { std.sys.Clock, std.sys.Fs } fails { Refusal } {
     for _ in 0..1000 {
+        if std.tasks.scope_cancelled() { fail Refusal { why: "interrupted" } }
         if (try std.sys.Fs.lstat(path)) is .Ok(st) && st.len > 0 { return }
         std.sys.Clock.sleep(std.time.Duration { ns: 10_000_000 })
     }
@@ -395,7 +396,7 @@ fn head_excerpt_sanitized(room: Room) -> str needs { std.sys.Fs, std.sys.Process
     "both base (<base>) and head (<repo>) excerpts and text output scrub checkout and HOME paths"
 }
 
-fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+fn shell_and_path_edges(room: Room) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
     let _ = wrong_app(room)?
     let canonical_repo = std.sys.Fs.resolve(room.repo) ?? room.repo.clone()
     // 1. Shell wrapper running a commit-added passing test (`sh -c 'node test.cjs'`) must fail closed.
@@ -520,6 +521,8 @@ fn shell_and_path_edges(room: Room) -> str needs { std.sys.Fs, std.sys.Process, 
     verify_qa_v0701_fixes(room, path_env)?
     // 15. Cold Stress #9 finisher: deleted failing tests and standalone data/fixture edits or additions.
     verify_cold_stress9_fixes(room, path_env)?
+    // 16. Cold Stress #10 finisher: counterfactual timeout fail-closed, file-to-dir fixture replacement, expected* prefix, and signal-interrupted receipts.
+    verify_cold_stress10_fixes(room, path_env)?
     "shell wrappers, recursive eval, counterfactual verification, dotted python/relative node imports, and assertion filtering fail closed without false rejections"
 }
 
@@ -1609,6 +1612,110 @@ fn verify_cold_stress9_fixes(room: Room, path_env: str) needs { std.sys.Fs, std.
     must(ran_ok.code == 0, "cs9-ctrl-sh exit ${ran_ok.code}: ${ran_ok.err}${ran_ok.out}")?
     let rec_ok = std.json.decode<Receipt>(ran_ok.out) catch { _ => fail Refusal { why: "cs9-ctrl-sh receipt not JSON" } }
     must(rec_ok.ok && rec_ok.verdict == "PROVEN_RED_TO_GREEN" && rec_ok.warnings.is_empty(), "cs9-ctrl-sh did not prove cleanly: ${ran_ok.out}")?
+}
+
+fn verify_cold_stress10_fixes(room: Room, path_env: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
+    let base_env: Vec<str> = ["BLOODTOOLS_TELEMETRY=0", path_env.clone()]
+
+    // 1. CRITICAL #1: Counterfactual 200ms timeout must fail closed (NEVER PROVEN_RED_TO_GREEN).
+    let repo_to = "${room.dir}/cs10-timeout"
+    let _ = seeded(repo_to, [("run.sh", "test -f data/expected.txt || exit 1\ntest -f fast || sleep 1\n")])?
+    put(repo_to, "data/expected.txt", "ok\n")?
+    put(repo_to, "fast", "1\n")?
+    for (mode, extra) in [("pool", ""), ("nopool", "--no-cow-pool")] {
+        let args: Vec<str> = ["--repo", repo_to.clone(), "--base", "HEAD", "--timeout", "200ms", "--json"]
+        if !extra.is_empty() { args.push(extra.clone()) }
+        args.push("--"); args.push("sh"); args.push("run.sh")
+        let ran = call(room, args, base_env)?
+        must(ran.code == 1, "cs10-timeout $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs10-timeout $mode receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("counterfactual verification timed out") }) && rec.warnings.any({ w => w.contains("--carry-tests data/expected.txt") }), "cs10-timeout $mode did not fail closed: ${ran.out}")?
+    }
+    no_leftovers(room)?
+
+    // 2. CRITICAL #2: Fixture file `data/expected` replaced by directory `data/expected/ok`.
+    let repo_fd = "${room.dir}/cs10-file-to-dir"
+    let _ = seeded(repo_fd, [
+        ("data/expected", "old\n"),
+        ("run.sh", "test -f data/expected/ok\n"),
+    ])?
+    std.sys.Fs.remove("$repo_fd/data/expected") catch { e => fail broken(e) }
+    put(repo_fd, "data/expected/ok", "ok\n")?
+    for (mode, extra) in [("pool", ""), ("nopool", "--no-cow-pool")] {
+        let args: Vec<str> = ["--repo", repo_fd.clone(), "--base", "HEAD", "--json"]
+        if !extra.is_empty() { args.push(extra.clone()) }
+        args.push("--"); args.push("sh"); args.push("run.sh")
+        let ran = call(room, args, base_env)?
+        must(ran.code == 1, "cs10-file-to-dir $mode exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "cs10-file-to-dir $mode receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests data/expected/ok") }), "cs10-file-to-dir $mode did not refuse: ${ran.out}")?
+    }
+    let ran_fdc = call(room, ["--repo", repo_fd.clone(), "--base", "HEAD", "--carry-tests", "data/expected/ok", "--json", "--", "sh", "run.sh"], base_env)?
+    must(ran_fdc.code == 1 && ran_fdc.out.contains("BASE_ALREADY_GREEN"), "cs10-file-to-dir carried did not return BASE_ALREADY_GREEN: ${ran_fdc.err}${ran_fdc.out}")?
+    let _ = commit_all(repo_fd, "replace data/expected file with dir")?
+    let ran_fdcom = call(room, ["--repo", repo_fd.clone(), "--base", "HEAD~1", "--json", "--", "sh", "run.sh"], base_env)?
+    must(ran_fdcom.code == 1 && ran_fdcom.out.contains("UNPROVEN_MISSING_ON_BASE") && ran_fdcom.out.contains("--carry-tests data/expected/ok"), "cs10-file-to-dir committed did not refuse: ${ran_fdcom.err}${ran_fdcom.out}")?
+    no_leftovers(room)?
+
+    // 3. HIGH #3: Separator-free `expected*`/`fixture*`/`golden*`/`snapshot*` outside prod dirs vs prod-dir control.
+    for (slug, fname) in [
+        ("cs10-ev", "expectedValue.txt"),
+        ("cs10-fx", "fixtureData.json"),
+        ("cs10-gd", "goldenResult.txt"),
+        ("cs10-sn", "snapshotV2.json"),
+    ] {
+        let repo_p = "${room.dir}/$slug"
+        let _ = seeded(repo_p, [("run.sh", "test -f $fname\n")])?
+        put(repo_p, fname, "ok\n")?
+        let ran = call(room, ["--repo", repo_p.clone(), "--base", "HEAD", "--json", "--", "sh", "run.sh"], base_env)?
+        must(ran.code == 1, "$slug exit ${ran.code}: ${ran.err}${ran.out}")?
+        let rec = std.json.decode<Receipt>(ran.out) catch { _ => fail Refusal { why: "$slug receipt not JSON" } }
+        must(!rec.ok && rec.verdict == "UNPROVEN_MISSING_ON_BASE" && rec.warnings.any({ w => w.contains("--carry-tests $fname") }), "$slug did not refuse $fname: ${ran.out}")?
+    }
+    let repo_prod = "${room.dir}/cs10-prod-ev"
+    let _ = seeded(repo_prod, [("run.sh", "test -f src/expectedValue.txt\n")])?
+    put(repo_prod, "src/expectedValue.txt", "ok\n")?
+    let ran_prod = call(room, ["--repo", repo_prod.clone(), "--base", "HEAD", "--json", "--", "sh", "run.sh"], base_env)?
+    must(ran_prod.code == 0, "cs10-prod-ev exit ${ran_prod.code}: ${ran_prod.err}${ran_prod.out}")?
+    let rec_prod = std.json.decode<Receipt>(ran_prod.out) catch { _ => fail Refusal { why: "cs10-prod-ev receipt not JSON" } }
+    must(rec_prod.ok && rec_prod.verdict == "PROVEN_RED_TO_GREEN" && rec_prod.warnings.is_empty(), "cs10-prod-ev did not prove cleanly: ${ran_prod.out}")?
+
+    // 4. HIGH #4: SIGTERM (143) and SIGINT (130) during counterfactual verification MUST NOT emit ok:true / PROVEN_RED_TO_GREEN.
+    let repo_sig = "${room.dir}/cs10-sig-cf"
+    let _ = seeded(repo_sig, [(
+        "run.sh",
+        "test -f data/expected.txt || exit 1\nif [ \"$$BPROVE_SIDE\" = base ]; then\n  echo $$$$ > \"$$OUT/cs10_cf_pid\"\n  sleep 30\nfi\n",
+    )])?
+    put(repo_sig, "data/expected.txt", "ok\n")?
+    for (signal, expected_code) in [(15i32, 143u8), (2i32, 130u8)] {
+        let out_file = "${room.out}/cs10_sig_${signal}.stdout"
+        let err_file = "${room.out}/cs10_sig_${signal}.stderr"
+        let pid_file = "${room.out}/cs10_cf_pid"
+        std.sys.Fs.remove(out_file) ?? ()
+        std.sys.Fs.remove(err_file) ?? ()
+        std.sys.Fs.remove(pid_file) ?? ()
+        let cmd = command_for(room, ["--repo", repo_sig.clone(), "--base", "HEAD", "--json", "--", "sh", "run.sh"], base_env)
+        // bsynth-ok: own_group: true + IoChild.abort reaps process group
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions {
+            stdin: .Null,
+            stdout: .File { path: out_file.clone() },
+            stderr: .File { path: err_file.clone() },
+            own_group: true,
+            reset_sigpipe: true,
+        }) catch { e => fail broken(e) }
+        let end = try {
+            wait_for(pid_file)?
+            std.sys.Process.kill(std.sys.IoChild.pid(child).to_u64(), signal) catch { std.os.Errno { .. } => fail Refusal { why: "cs10 signal $signal could not be sent" } }
+            std.sys.IoChild.wait_within(mut child, 10_000_000_000) catch { e => fail broken(e) }
+        }
+        std.sys.IoChild.abort(move child)
+        let exit_status = end? ?? fail Refusal { why: "cs10 signal $signal did not exit in 10s" }
+        must(exit_status is .Code { code: got } && got == expected_code, "cs10 signal $signal exited unexpectedly instead of $expected_code")?
+        let stdout_text = std.sys.Fs.read_text(out_file) ?? ""
+        must(stdout_text.trim().is_empty() && !stdout_text.contains("PROVEN_RED_TO_GREEN") && !stdout_text.contains("\"ok\":true"), "cs10 signal $signal emitted stdout receipt: $stdout_text")?
+        all_dead(room, ["cs10_cf_pid"])?
+        no_leftovers(room)?
+    }
 }
 
 fn private_pool(room: Room) -> str needs { std.sys.Fs, std.sys.Process, bgit.System } fails { Refusal } {
